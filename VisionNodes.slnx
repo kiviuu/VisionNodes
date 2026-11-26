@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="VisionNodes.App/VisionNodes.App.csproj" />
+  <Project Path="VisionNodes.Core.Tests/VisionNodes.Core.Tests.csproj" />
+  <Project Path="VisionNodes.Core/VisionNodes.Core.csproj" />
+</Solution>
