@@ -1,0 +1,35 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
+
+namespace VisionNodes.App.Services;
+
+/// <summary>Avalonia implementation of <see cref="IFileDialogService"/>.</summary>
+/// <param name="topLevel">The window that owns the dialogs (they open on top of it).</param>
+public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
+{
+    private static readonly FilePickerFileType Images = new("Images")
+    {
+        // Patterns are used on Windows and Linux, MIME types/UTIs on macOS and mobile.
+        Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.tif", "*.tiff", "*.webp"],
+        MimeTypes = ["image/*"],
+        AppleUniformTypeIdentifiers = ["public.image"]
+    };
+
+    public async Task<string?> OpenImageAsync()
+    {
+        // StorageProvider is Avalonia's cross-platform file access: native dialogs on every OS,
+        // always async (on some platforms the dialog runs in another process).
+        IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open image",
+            AllowMultiple = false,
+            FileTypeFilter = [Images]
+        });
+
+        // The picker returns IStorageFile, not a path: on sandboxed platforms (browser, mobile)
+        // there may be no real file system path at all. On desktop there always is one.
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+}

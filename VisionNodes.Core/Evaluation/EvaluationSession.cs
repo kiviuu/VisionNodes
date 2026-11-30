@@ -9,17 +9,19 @@ namespace VisionNodes.Core.Evaluation;
 /// <remarks>
 /// <para>Typical use from a ViewModel (UI thread):</para>
 /// <code>
-/// try
+/// using EvaluationReport? report = await _session.EvaluateAsync(_graph, selectedOutput);
+/// if (report is null)
 /// {
-///     EvaluationReport report = await _session.EvaluateAsync(_graph, selectedOutput);
-///     _currentReport?.Dispose();
-///     _currentReport = report;          // back on the UI thread here, safe to update bindings
+///     return; // a newer request replaced this one; its own await will deliver
 /// }
-/// catch (OperationCanceledException)
-/// {
-///     // A newer request replaced this one. Nothing to do, its own await will deliver.
-/// }
+/// // back on the UI thread here, safe to update bindings
 /// </code>
+/// <para>
+/// Being replaced is an EXPECTED, frequent outcome (dragging a slider replaces requests many times
+/// per second), so it is reported as null, not as an exception - the same rule as ConnectResult.
+/// Exceptions are reserved for real problems; OperationCanceledException is thrown only when the
+/// CALLER's own token was cancelled (the standard .NET convention).
+/// </para>
 /// <para>
 /// Guarantees:
 /// <list type="bullet">
@@ -61,8 +63,9 @@ public sealed class EvaluationSession : IAsyncDisposable
     /// Must be called on the thread that edits the graph (the UI thread).
     /// </summary>
     /// <param name="fullResolutionOutput">Output to copy in full size (the main viewer), or null.</param>
-    /// <exception cref="OperationCanceledException">A newer request replaced this one, or <paramref name="cancellationToken"/> fired.</exception>
-    public async Task<EvaluationReport> EvaluateAsync(Graph graph, OutputRef? fullResolutionOutput = null,
+    /// <returns>The report, or null when a newer request replaced this one.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> (the caller's token) fired.</exception>
+    public async Task<EvaluationReport?> EvaluateAsync(Graph graph, OutputRef? fullResolutionOutput = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(graph);
@@ -95,27 +98,66 @@ public sealed class EvaluationSession : IAsyncDisposable
         previous?.Dispose();
 
         CancellationToken token = cts.Token;
-        await _runLock.WaitAsync(token).ConfigureAwait(false);
+
+        // Wait for the previous run to leave the cache. If a newer request arrives meanwhile,
+        // WaitAsync is cancelled. ConfigureAwaitOptions.SuppressThrowing (.NET 8+) means:
+        // "do not throw when the awaited task is cancelled, just continue" - we then look at the
+        // task's state ourselves. No exception is created for this frequent, expected case.
+        Task wait = _runLock.WaitAsync(token);
+        await wait.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (wait.IsCanceled)
+        {
+            return Superseded(cancellationToken); // the semaphore was NOT acquired, so no Release
+        }
+
         try
         {
             // Task.Run moves the CPU-heavy work to a thread-pool thread, so the UI thread
             // stays free to draw and react to input.
             // ConfigureAwait(false): library code does not need to come back to the UI
             // thread. The CALLER's own await (without ConfigureAwait) still does.
-            EvaluationReport report = await Task.Run(() => Run(snapshot, fullResolutionOutput, token), token)
+            EvaluationReport? report = await Task.Run(() => TryRun(snapshot, fullResolutionOutput, token))
                 .ConfigureAwait(false);
 
             // Finished, but meanwhile a newer request arrived: do not deliver a stale image.
-            if (token.IsCancellationRequested)
+            if (report is not null && token.IsCancellationRequested)
             {
                 report.Dispose();
-                token.ThrowIfCancellationRequested();
+                report = null;
             }
-            return report;
+            return report ?? Superseded(cancellationToken);
         }
         finally
         {
             _runLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Outcome of a request that did not produce a report: an exception if the CALLER cancelled
+    /// (standard .NET behaviour), otherwise null ("replaced by a newer request", not an error).
+    /// </summary>
+    private static EvaluationReport? Superseded(CancellationToken callerToken)
+    {
+        callerToken.ThrowIfCancellationRequested();
+        return null;
+    }
+
+    /// <summary>
+    /// Runs on the thread pool. Catches our own cancellation INSIDE our code, so the exception
+    /// never travels into the framework's Task machinery. That matters for debugging: with
+    /// "Just My Code", Visual Studio stops on every exception that leaves user code uncaught
+    /// ("user-unhandled"), even if the framework handles it a moment later.
+    /// </summary>
+    private EvaluationReport? TryRun(GraphSnapshot snapshot, OutputRef? fullResolutionOutput, CancellationToken token)
+    {
+        try
+        {
+            return Run(snapshot, fullResolutionOutput, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return null;
         }
     }
 

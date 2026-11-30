@@ -1,0 +1,17 @@
+using System.Threading.Tasks;
+
+namespace VisionNodes.App.Services;
+
+/// <summary>
+/// File dialogs as seen by ViewModels.
+/// </summary>
+/// <remarks>
+/// In Avalonia a dialog is opened through the StorageProvider of a TopLevel (window).
+/// A ViewModel must not know about windows (it would become untestable and tied to one view),
+/// so it gets this small interface instead; the implementation lives next to the views.
+/// </remarks>
+public interface IFileDialogService
+{
+    /// <summary>Asks the user for an image file. Returns its full path, or null when cancelled.</summary>
+    Task<string?> OpenImageAsync();
+}

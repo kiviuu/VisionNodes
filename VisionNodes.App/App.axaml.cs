@@ -1,26 +1,34 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.App.Views;
+using VisionNodes.Core.Registry;
 
 namespace VisionNodes.App;
 
 public partial class App : Application
 {
+    // Loads App.axaml (theme, global styles, data templates). The XAML is compiled into the
+    // assembly at build time; this call just runs the generated code.
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
     }
 
+    // Called once Avalonia is ready: the place to create the main window.
     public override void OnFrameworkInitializationCompleted()
     {
+        // "Lifetime" = how the app lives on this platform. Desktop: classic windows, the app ends
+        // when the main window closes. (Mobile/browser have a single view instead.)
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow
-            {
-                DataContext = new MainViewModel(),
-            };
+            // Composition root: the one place where concrete classes are created and wired.
+            // The window comes first because the dialog service needs it (dialogs need an owner).
+            var window = new MainWindow();
+            window.DataContext = new MainViewModel(NodeRegistry.CreateDefault(), new FileDialogService(window));
+            desktop.MainWindow = window;
         }
 
         base.OnFrameworkInitializationCompleted();

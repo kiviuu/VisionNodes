@@ -84,6 +84,14 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Evaluates with no competing requests, so a report must come back.</summary>
+    private async Task<EvaluationReport> RunAsync(OutputRef? output = null)
+    {
+        EvaluationReport? report = await _session.EvaluateAsync(_graph, output).WaitAsync(Timeout);
+        Assert.NotNull(report);
+        return report;
+    }
+
     // ---- tests ----
 
     [Fact]
@@ -93,7 +101,7 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
         var mean = _graph.AddNode(new MeanNode());
         _graph.Connect(big.Id, "out", mean.Id, "in");
 
-        using EvaluationReport report = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+        using EvaluationReport report = await RunAsync();
 
         Assert.Equal(NodeStatus.Succeeded, report.GetOutcome(mean.Id)?.Status);
         Assert.Equal(100, report.GetNumber(mean.Id, "mean"));
@@ -109,13 +117,13 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
         var big = _graph.AddNode(new BigImageNode());
         var output = new OutputRef(big.Id, "out");
 
-        EvaluationReport first = await _session.EvaluateAsync(_graph, output).WaitAsync(Timeout);
+        EvaluationReport first = await RunAsync(output);
         Mat full = first.FullResolution!;
         Assert.Equal(new Size(1000, 500), full.Size());
 
         // Force recomputation: the cache replaces (disposes) its Mat...
         big.Invalidate();
-        using EvaluationReport second = await _session.EvaluateAsync(_graph, output).WaitAsync(Timeout);
+        using EvaluationReport second = await RunAsync(output);
 
         // ...but the first report's copy is untouched.
         Assert.False(full.IsDisposed);
@@ -128,7 +136,7 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
     {
         var labels = _graph.AddNode(new StripedLabelsNode());
 
-        using EvaluationReport report = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+        using EvaluationReport report = await RunAsync();
 
         Mat thumbnail = report.GetThumbnail(labels.Id, "out")!;
         Assert.Equal(MatType.CV_32SC1, thumbnail.Type());
@@ -147,17 +155,40 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
         var blocking = _graph.AddNode(new BlockingNode());
         _graph.Connect(source.Id, "out", blocking.Id, "in");
 
-        Task<EvaluationReport> first = _session.EvaluateAsync(_graph);
+        Task<EvaluationReport?> first = _session.EvaluateAsync(_graph);
         Assert.True(blocking.Started.Wait(Timeout), "first evaluation did not start");
 
-        Task<EvaluationReport> second = _session.EvaluateAsync(_graph);
+        Task<EvaluationReport?> second = _session.EvaluateAsync(_graph);
 
-        // The first request is abandoned while still blocked inside the node.
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Timeout));
+        // The first request is abandoned while still blocked inside the node:
+        // no exception, just "no report for you".
+        Assert.Null(await first.WaitAsync(Timeout));
 
         blocking.Release.Set();
-        using EvaluationReport report = await second.WaitAsync(Timeout);
-        Assert.Equal(NodeStatus.Succeeded, report.GetOutcome(blocking.Id)?.Status);
+        using EvaluationReport? report = await second.WaitAsync(Timeout);
+        Assert.Equal(NodeStatus.Succeeded, report?.GetOutcome(blocking.Id)?.Status);
+    }
+
+    [Fact]
+    public async Task RequestWaitingInQueue_IsSkippedWhenReplaced()
+    {
+        var source = _graph.AddNode(new ImageSourceNode());
+        var blocking = _graph.AddNode(new BlockingNode());
+        _graph.Connect(source.Id, "out", blocking.Id, "in");
+
+        Task<EvaluationReport?> first = _session.EvaluateAsync(_graph);
+        Assert.True(blocking.Started.Wait(Timeout), "first evaluation did not start");
+
+        // second waits for the lock held by first; third replaces BOTH of them.
+        Task<EvaluationReport?> second = _session.EvaluateAsync(_graph);
+        Task<EvaluationReport?> third = _session.EvaluateAsync(_graph);
+
+        Assert.Null(await first.WaitAsync(Timeout));
+        Assert.Null(await second.WaitAsync(Timeout)); // never ran: cancelled while waiting
+
+        blocking.Release.Set();
+        using EvaluationReport? report = await third.WaitAsync(Timeout);
+        Assert.NotNull(report);
     }
 
     [Fact]
@@ -176,8 +207,8 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
     {
         _graph.AddNode(new BigImageNode());
 
-        using EvaluationReport first = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
-        using EvaluationReport second = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+        using EvaluationReport first = await RunAsync();
+        using EvaluationReport second = await RunAsync();
 
         Assert.Equal(new EvaluationStats(Computed: 1, Reused: 0), first.Stats);
         Assert.Equal(new EvaluationStats(Computed: 0, Reused: 1), second.Stats);
@@ -187,7 +218,7 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
     public async Task AfterDispose_NewRequestsThrow_ButOldReportsStayValid()
     {
         var big = _graph.AddNode(new BigImageNode());
-        using EvaluationReport report = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+        using EvaluationReport report = await RunAsync();
 
         await _session.DisposeAsync();
 

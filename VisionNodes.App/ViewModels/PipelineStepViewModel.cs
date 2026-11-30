@@ -1,0 +1,73 @@
+using System;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using OpenCvSharp;
+using VisionNodes.App.Imaging;
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Registry;
+
+namespace VisionNodes.App.ViewModels;
+
+/// <summary>
+/// One step of the pipeline as shown in the list: a wrapper around a Core <see cref="Node"/>
+/// that adds what only the UI needs (title, thumbnail, status for colouring).
+/// </summary>
+/// <remarks>
+/// This is the split promised in Core: Node is UI-free, the ViewModel holds UI state.
+/// SmartExchanger mixed both into BaseNodeViewModel.
+/// </remarks>
+public partial class PipelineStepViewModel : ViewModelBase, IDisposable
+{
+    public PipelineStepViewModel(Node node, NodeDescriptor descriptor)
+    {
+        Node = node;
+        Title = descriptor.DisplayName;
+        // The first output is the one we preview (all current nodes have exactly one).
+        PreviewOutput = node.Outputs.Count > 0 ? new OutputRef(node.Id, node.Outputs[0].Id) : null;
+    }
+
+    public Node Node { get; }
+
+    public string Title { get; }
+
+    public OutputRef? PreviewOutput { get; }
+
+    // [ObservableProperty] on a PARTIAL property: the CommunityToolkit source generator writes
+    // the other half of the property (backing field + setter raising PropertyChanged), which is
+    // what bindings listen to. Without PropertyChanged, the UI would never notice a new value.
+    [ObservableProperty]
+    public partial Bitmap? Thumbnail { get; set; }
+
+    // NotifyPropertyChangedFor: when Status changes, also tell the UI that IsSucceeded/... changed,
+    // because those are computed from Status and have no setter of their own.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSucceeded), nameof(IsFailed), nameof(IsSkipped))]
+    public partial NodeStatus? Status { get; set; }
+
+    [ObservableProperty]
+    public partial string? Message { get; set; }
+
+    // Plain bools for the view: XAML can switch style classes on bools without a converter.
+    public bool IsSucceeded => Status == NodeStatus.Succeeded;
+    public bool IsFailed => Status == NodeStatus.Failed;
+    public bool IsSkipped => Status == NodeStatus.Skipped;
+
+    /// <summary>Takes the outcome and thumbnail of this step from a fresh report (UI thread).</summary>
+    public void Apply(EvaluationReport report)
+    {
+        NodeOutcome? outcome = report.GetOutcome(Node.Id);
+        Status = outcome?.Status;
+        Message = outcome?.Message;
+
+        Mat? thumbnail = PreviewOutput is { } output ? report.GetThumbnail(output.NodeId, output.PortId) : null;
+        Thumbnail = thumbnail is null ? null : MatBitmapConverter.ToBitmap(thumbnail);
+    }
+
+    // Generated hook: called by the generated setter after the value changed.
+    // An Avalonia Bitmap holds native (Skia) memory, so the replaced one must be disposed,
+    // exactly like a Mat. The Image control already shows the new one at this point.
+    partial void OnThumbnailChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
+
+    public void Dispose() => Thumbnail = null; // goes through OnThumbnailChanged
+}
