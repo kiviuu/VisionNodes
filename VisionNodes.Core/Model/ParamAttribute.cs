@@ -1,0 +1,51 @@
+namespace VisionNodes.Core.Model;
+
+/// <summary>How a parameter should be edited and stored.</summary>
+public enum ParamKind
+{
+    /// <summary>Editor chosen from the value type (slider, checkbox, combo box, text box).</summary>
+    Default,
+
+    /// <summary>A file path: file picker in the UI, stored relative to the project file.</summary>
+    FilePath,
+
+    /// <summary>A folder path: folder picker in the UI, stored relative to the project file.</summary>
+    FolderPath
+}
+
+/// <summary>
+/// Marks a node property as a user-editable parameter.
+/// Usage: <c>[Param("Sigma", Min = 0.1, Max = 50)]</c>
+/// </summary>
+/// <remarks>
+/// <para>
+/// One attribute drives three things: the UI parameter panel (editor type, label, slider range),
+/// project serialization (which properties go into the node state) and contract tests
+/// (every parameter must bump <see cref="Node.Version"/> when changed).
+/// </para>
+/// <para>
+/// Supported property types: double, int, bool, string and enums. The property needs a public
+/// getter and setter, and the setter must go through <c>SetParameter</c>.
+/// </para>
+/// <para>
+/// <see cref="Min"/>/<see cref="Max"/> are hints for the UI (slider range). Domain rules such as
+/// "Sigma must be greater than 0" are still checked by the node in Evaluate.
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+public sealed class ParamAttribute : Attribute
+{
+    public ParamAttribute(string displayName) => DisplayName = displayName;
+
+    public string DisplayName { get; }
+
+    // Attribute arguments must be compile-time constants (numbers, strings, enums, typeof(...)).
+    // double.NegativeInfinity is a const, so "no limit" can be the default.
+    public double Min { get; set; } = double.NegativeInfinity;
+
+    public double Max { get; set; } = double.PositiveInfinity;
+
+    public ParamKind Kind { get; set; } = ParamKind.Default;
+
+    public string? Description { get; set; }
+}

@@ -1,0 +1,176 @@
+using System.Text.Json;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Conversion;
+using VisionNodes.Core.Nodes.Filters;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Registry;
+using VisionNodes.Core.Serialization;
+using VisionNodes.Core.Tests.Registry;
+
+namespace VisionNodes.Core.Tests.Serialization;
+
+public sealed class GraphSerializerTests : IDisposable
+{
+    private readonly string _projectDirectory =
+        Path.Combine(Path.GetTempPath(), "VisionNodes.Tests", Guid.NewGuid().ToString("N"));
+
+    private readonly NodeRegistry _registry = NodeRegistry.CreateDefault();
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_projectDirectory))
+        {
+            Directory.Delete(_projectDirectory, recursive: true);
+        }
+    }
+
+    /// <summary>Load -> Grayscale -> Blur with non-default parameters.</summary>
+    private (Graph Graph, LoadImageNode Load, GaussianBlurNode Blur) BuildPipeline()
+    {
+        var graph = new Graph();
+        var load = graph.AddNode(new LoadImageNode
+        {
+            FilePath = Path.Combine(_projectDirectory, "images", "cells.png")
+        });
+        var gray = graph.AddNode(new GrayscaleNode());
+        var blur = graph.AddNode(new GaussianBlurNode { Sigma = 2.5, KernelRadius = 3 });
+        graph.Connect(load.Id, LoadImageNode.OutputPort, gray.Id, GrayscaleNode.InputPort);
+        graph.Connect(gray.Id, GrayscaleNode.OutputPort, blur.Id, GaussianBlurNode.InputPort);
+        return (graph, load, blur);
+    }
+
+    [Fact]
+    public async Task SaveAndLoad_ThroughFile_RestoresEverything()
+    {
+        var (graph, load, blur) = BuildPipeline();
+        var positions = new Dictionary<Guid, NodePosition> { [blur.Id] = new(300, 120) };
+        string projectFile = Path.Combine(_projectDirectory, "pipeline.vngraph");
+
+        GraphDocument saved = GraphSerializer.ToDocument(graph, _registry, _projectDirectory, positions);
+        await GraphDocumentFile.SaveAsync(projectFile, saved);
+        GraphDocument loadedDocument = await GraphDocumentFile.LoadAsync(projectFile);
+        GraphLoadResult result = GraphSerializer.FromDocument(loadedDocument, _registry, _projectDirectory);
+
+        // Same nodes (ids, types, order), same wires.
+        Assert.Equal(graph.Nodes.Select(n => (n.Id, n.GetType())), result.Graph.Nodes.Select(n => (n.Id, n.GetType())));
+        Assert.Equal(graph.Connections, result.Graph.Connections);
+
+        // Parameters.
+        var loadedBlur = (GaussianBlurNode)result.Graph.FindNode(blur.Id)!;
+        Assert.Equal((2.5, 3), (loadedBlur.Sigma, loadedBlur.KernelRadius));
+        var loadedLoad = (LoadImageNode)result.Graph.FindNode(load.Id)!;
+        Assert.Equal(load.FilePath, loadedLoad.FilePath); // full path again after loading
+
+        // Editor data and no surprises.
+        Assert.Equal(new NodePosition(300, 120), result.Positions[blur.Id]);
+        Assert.Equal(default, result.Positions[load.Id]);
+        Assert.Empty(result.Warnings);
+
+        // In the file the image path is relative, with '/', and parameter names are camelCase.
+        string json = await File.ReadAllTextAsync(projectFile);
+        Assert.Contains("\"filePath\": \"images/cells.png\"", json);
+        Assert.Contains("\"sigma\": 2.5", json);
+    }
+
+    [Fact]
+    public void AllParameterTypes_RoundTrip()
+    {
+        NodeRegistry registry = NodeRegistry.FromTypes([typeof(AllParamsNode)]);
+        var graph = new Graph();
+        var node = graph.AddNode(new AllParamsNode
+        {
+            Number = 7.25, Count = -2, Enabled = true, Mode = TestMode.Second,
+            Folder = Path.Combine(_projectDirectory, "out"), Note = "not saved"
+        });
+
+        GraphDocument document = GraphSerializer.ToDocument(graph, registry, _projectDirectory);
+        var loaded = (AllParamsNode)GraphSerializer.FromDocument(document, registry, _projectDirectory).Graph.Nodes[0];
+
+        Assert.Equal((7.25, -2, true, TestMode.Second), (loaded.Number, loaded.Count, loaded.Enabled, loaded.Mode));
+        Assert.Equal(node.Folder, loaded.Folder);
+        Assert.Equal("", loaded.Note); // properties without [Param] are not part of the state
+
+        string state = document.Nodes[0].State.GetRawText();
+        Assert.Contains("\"mode\": \"Second\"", state); // enums are stored by name
+        Assert.Contains("\"folder\": \"out\"", state);
+    }
+
+    [Fact]
+    public void MissingParameterInFile_KeepsDefault()
+    {
+        var (graph, _, blur) = BuildPipeline();
+        GraphDocument document = GraphSerializer.ToDocument(graph, _registry, _projectDirectory);
+        NodeDocument blurDocument = document.Nodes.Single(n => n.Id == blur.Id);
+        int index = document.Nodes.IndexOf(blurDocument);
+        document.Nodes[index] = new NodeDocument
+        {
+            Id = blur.Id, TypeId = blurDocument.TypeId,
+            State = JsonSerializer.SerializeToElement(new { sigma = 4.0 }) // no kernelRadius: e.g. an older file
+        };
+
+        GraphLoadResult result = GraphSerializer.FromDocument(document, _registry, _projectDirectory);
+
+        var loaded = (GaussianBlurNode)result.Graph.FindNode(blur.Id)!;
+        Assert.Equal((4.0, 0), (loaded.Sigma, loaded.KernelRadius));
+    }
+
+    [Fact]
+    public void UnknownParameter_IsWarningNotError()
+    {
+        GraphDocument document = SingleBlurDocument(new { sigma = 3.0, removedOption = true });
+
+        GraphLoadResult result = GraphSerializer.FromDocument(document, _registry, _projectDirectory);
+
+        Assert.Equal(3.0, ((GaussianBlurNode)result.Graph.Nodes[0]).Sigma);
+        Assert.Contains("removedOption", Assert.Single(result.Warnings));
+    }
+
+    [Fact]
+    public void WrongParameterType_Throws()
+    {
+        GraphDocument document = SingleBlurDocument(new { sigma = "large" });
+
+        Assert.Throws<InvalidDataException>(() => GraphSerializer.FromDocument(document, _registry, _projectDirectory));
+    }
+
+    [Fact]
+    public void UnknownNodeType_Throws()
+    {
+        var document = new GraphDocument
+        {
+            Nodes = [new NodeDocument { Id = Guid.NewGuid(), TypeId = "future.magic", State = JsonSerializer.SerializeToElement(new { }) }]
+        };
+
+        var ex = Assert.Throws<InvalidDataException>(() => GraphSerializer.FromDocument(document, _registry, _projectDirectory));
+        Assert.Contains("future.magic", ex.Message);
+    }
+
+    [Fact]
+    public void BrokenConnection_Throws()
+    {
+        var (graph, _, _) = BuildPipeline();
+        GraphDocument document = GraphSerializer.ToDocument(graph, _registry, _projectDirectory);
+        ConnectionDocument c = document.Connections[0];
+        document.Connections[0] = new ConnectionDocument
+        {
+            SourceNodeId = c.SourceNodeId, SourcePortId = "renamed-port",
+            TargetNodeId = c.TargetNodeId, TargetPortId = c.TargetPortId
+        };
+
+        Assert.Throws<InvalidDataException>(() => GraphSerializer.FromDocument(document, _registry, _projectDirectory));
+    }
+
+    [Fact]
+    public void UnregisteredNodeClass_CannotBeSaved()
+    {
+        var graph = new Graph();
+        graph.AddNode(new VisionNodes.Core.Tests.Model.ImageSourceNode()); // test double without [Node]
+
+        Assert.Throws<InvalidOperationException>(() => GraphSerializer.ToDocument(graph, _registry, _projectDirectory));
+    }
+
+    private static GraphDocument SingleBlurDocument(object state) => new()
+    {
+        Nodes = [new NodeDocument { Id = Guid.NewGuid(), TypeId = "filter.gaussian-blur", State = JsonSerializer.SerializeToElement(state) }]
+    };
+}

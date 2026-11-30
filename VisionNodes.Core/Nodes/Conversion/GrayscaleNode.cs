@@ -5,6 +5,7 @@ using VisionNodes.Core.Model;
 namespace VisionNodes.Core.Nodes.Conversion;
 
 /// <summary>Converts any image to a single-channel gray image.</summary>
+[Node("convert.grayscale", "Grayscale", Category = "Conversion", Description = "Converts a color image to gray (BT.601 luma).")]
 public sealed class GrayscaleNode : Node
 {
     public const string InputPort = "in";

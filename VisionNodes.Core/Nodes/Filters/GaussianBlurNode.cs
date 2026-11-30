@@ -5,6 +5,7 @@ using VisionNodes.Core.Model;
 namespace VisionNodes.Core.Nodes.Filters;
 
 /// <summary>Gaussian blur (low-pass filter): smooths noise and fine detail.</summary>
+[Node("filter.gaussian-blur", "Gaussian blur", Category = "Filters", Description = "Low-pass filter that smooths noise and fine detail.")]
 public sealed class GaussianBlurNode : Node
 {
     public const string InputPort = "in";
@@ -17,6 +18,7 @@ public sealed class GaussianBlurNode : Node
     }
 
     /// <summary>Standard deviation of the Gaussian, in pixels. Bigger = stronger blur. Must be &gt; 0.</summary>
+    [Param("Sigma", Min = 0.1, Max = 50, Description = "Standard deviation in pixels.")]
     public double Sigma
     {
         get => _sigma;
@@ -32,6 +34,7 @@ public sealed class GaussianBlurNode : Node
     /// A radius instead of OpenCV's "ksize": ksize must be odd, so an even value would be an error.
     /// With a radius every non-negative value is valid - the invalid state simply cannot be expressed.
     /// </remarks>
+    [Param("Kernel radius", Min = 0, Max = 50, Description = "0 = automatic (derived from Sigma).")]
     public int KernelRadius
     {
         get => _kernelRadius;

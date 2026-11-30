@@ -5,6 +5,7 @@ using VisionNodes.Core.Model;
 namespace VisionNodes.Core.Nodes.IO;
 
 /// <summary>Reads an image file from disk.</summary>
+[Node("io.load-image", "Load image", Category = "Input/Output", Description = "Reads an image file (PNG, JPEG, BMP, TIFF, ...).")]
 public sealed class LoadImageNode : Node
 {
     public const string OutputPort = "out";
@@ -15,6 +16,7 @@ public sealed class LoadImageNode : Node
     }
 
     /// <summary>Full path of the image file. Stored relative to the project in project files (ProjectPaths).</summary>
+    [Param("File", Kind = ParamKind.FilePath)]
     public string? FilePath
     {
         get => _filePath;

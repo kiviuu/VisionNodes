@@ -1,0 +1,151 @@
+using System.Reflection;
+using VisionNodes.Core.Model;
+
+namespace VisionNodes.Core.Registry;
+
+/// <summary>
+/// Catalogue of available node types, built by reflection from [Node] / [Param] attributes.
+/// Replaces SmartExchanger's NodeType enum + NodeTypeIds + NodeFactory switches:
+/// adding a node is now ONE new class with an attribute, nothing else to update.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Reflection is relatively slow, so everything is read once, when the registry is built,
+/// and cached in descriptors. Build it once at startup and share it (it is immutable,
+/// therefore thread-safe).
+/// </para>
+/// <para>
+/// All attribute mistakes (duplicate id, unsupported parameter type, missing constructor, ...)
+/// are reported when the registry is built, i.e. on the first start of the application or
+/// in the first test, not later when a user happens to open a particular project.
+/// </para>
+/// <para>
+/// Note: discovering types by reflection does not work with IL trimming / Native AOT without
+/// extra annotations. VisionNodes is not trimmed, so this is fine for now.
+/// </para>
+/// </remarks>
+public sealed class NodeRegistry
+{
+    private static readonly HashSet<Type> SupportedParameterTypes = [typeof(double), typeof(int), typeof(bool), typeof(string)];
+
+    private readonly Dictionary<string, NodeDescriptor> _byTypeId;
+    private readonly Dictionary<Type, NodeDescriptor> _byType;
+
+    private NodeRegistry(List<NodeDescriptor> descriptors)
+    {
+        // Sorted for the palette: by category, then by name.
+        Nodes = descriptors
+            .OrderBy(d => d.Category, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(d => d.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        _byTypeId = descriptors.ToDictionary(d => d.TypeId, StringComparer.Ordinal);
+        _byType = descriptors.ToDictionary(d => d.NodeType);
+    }
+
+    public IReadOnlyList<NodeDescriptor> Nodes { get; }
+
+    /// <summary>Registry with all nodes shipped in VisionNodes.Core.</summary>
+    public static NodeRegistry CreateDefault() => FromAssemblies(typeof(Node).Assembly);
+
+    /// <summary>Registers every class marked with [Node] in the given assemblies (e.g. plugins later).</summary>
+    public static NodeRegistry FromAssemblies(params Assembly[] assemblies) =>
+        FromTypes(assemblies
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t.GetCustomAttribute<NodeAttribute>(inherit: false) is not null));
+
+    /// <summary>Registers exactly the given types (handy in tests).</summary>
+    public static NodeRegistry FromTypes(IEnumerable<Type> nodeTypes)
+    {
+        ArgumentNullException.ThrowIfNull(nodeTypes);
+
+        var descriptors = new List<NodeDescriptor>();
+        var typeIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Type type in nodeTypes)
+        {
+            NodeDescriptor descriptor = Describe(type);
+            if (!typeIds.Add(descriptor.TypeId))
+            {
+                throw new InvalidOperationException($"Node type id '{descriptor.TypeId}' is used by more than one class ({type.Name}).");
+            }
+            descriptors.Add(descriptor);
+        }
+        return new NodeRegistry(descriptors);
+    }
+
+    public NodeDescriptor? Find(string typeId) => _byTypeId.GetValueOrDefault(typeId);
+
+    /// <summary>Descriptor of an existing node instance. Throws for unregistered classes.</summary>
+    public NodeDescriptor GetDescriptor(Node node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return _byType.GetValueOrDefault(node.GetType())
+            ?? throw new InvalidOperationException($"Node class '{node.GetType().Name}' is not registered (missing [Node] attribute?).");
+    }
+
+    private static NodeDescriptor Describe(Type type)
+    {
+        if (!type.IsSubclassOf(typeof(Node)) || type.IsAbstract)
+        {
+            throw new InvalidOperationException($"'{type.Name}' must be a non-abstract class derived from Node.");
+        }
+
+        // GetCustomAttribute creates the attribute object NOW: attribute constructors run only
+        // when somebody asks for them, never at program start.
+        NodeAttribute attribute = type.GetCustomAttribute<NodeAttribute>(inherit: false)
+            ?? throw new InvalidOperationException($"'{type.Name}' has no [Node] attribute.");
+
+        if (string.IsNullOrWhiteSpace(attribute.Id) || string.IsNullOrWhiteSpace(attribute.DisplayName))
+        {
+            throw new InvalidOperationException($"[Node] on '{type.Name}' needs a type id and a display name.");
+        }
+        if (type.GetConstructor(Type.EmptyTypes) is null)
+        {
+            throw new InvalidOperationException($"'{type.Name}' needs a public parameterless constructor.");
+        }
+
+        var parameters = new List<ParameterDescriptor>();
+        // MetadataToken order = declaration order in the source file in practice; GetProperties
+        // itself does not guarantee any order.
+        foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).OrderBy(p => p.MetadataToken))
+        {
+            ParamAttribute? param = property.GetCustomAttribute<ParamAttribute>(inherit: true);
+            if (param is not null)
+            {
+                Validate(type, property, param);
+                parameters.Add(new ParameterDescriptor(property, param));
+            }
+        }
+
+        return new NodeDescriptor(type, attribute, parameters);
+    }
+
+    private static void Validate(Type nodeType, PropertyInfo property, ParamAttribute param)
+    {
+        string where = $"{nodeType.Name}.{property.Name}";
+        Type valueType = property.PropertyType;
+
+        if (property.GetGetMethod() is null || property.GetSetMethod() is null)
+        {
+            throw new InvalidOperationException($"Parameter {where} needs a public getter and setter.");
+        }
+        if (!SupportedParameterTypes.Contains(valueType) && !valueType.IsEnum)
+        {
+            throw new InvalidOperationException($"Parameter {where} has unsupported type {valueType.Name}.");
+        }
+
+        bool isNumeric = valueType == typeof(double) || valueType == typeof(int);
+        bool hasRange = !double.IsNegativeInfinity(param.Min) || !double.IsPositiveInfinity(param.Max);
+        if (hasRange && !isNumeric)
+        {
+            throw new InvalidOperationException($"Parameter {where}: Min/Max only make sense for numbers.");
+        }
+        if (param.Min > param.Max)
+        {
+            throw new InvalidOperationException($"Parameter {where}: Min is greater than Max.");
+        }
+        if (param.Kind is ParamKind.FilePath or ParamKind.FolderPath && valueType != typeof(string))
+        {
+            throw new InvalidOperationException($"Parameter {where}: {param.Kind} requires a string property.");
+        }
+    }
+}
