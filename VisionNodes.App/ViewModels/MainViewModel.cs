@@ -91,6 +91,7 @@ public partial class MainViewModel : ViewModelBase
         // Steps[0] is always the Load step. Setting the path bumps Node.Version, so the
         // evaluation cache knows that this node and everything after it must be recomputed.
         ((LoadImageNode)Steps[0].Node).FilePath = path;
+        Steps[0].ReloadParameters(); // the path was set behind the panel's back: let it re-read
         SelectedStep ??= Steps[0];
         RequestRefresh();
     }
@@ -114,7 +115,7 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var step = new PipelineStepViewModel(node, descriptor);
+        var step = CreateStep(node, descriptor);
         Steps.Add(step);
         SelectedStep = step;
         RequestRefresh();
@@ -158,8 +159,13 @@ public partial class MainViewModel : ViewModelBase
     private void AddStepToGraph(Node node)
     {
         _graph.AddNode(node);
-        Steps.Add(new PipelineStepViewModel(node, _registry.GetDescriptor(node)));
+        Steps.Add(CreateStep(node, _registry.GetDescriptor(node)));
     }
+
+    // Every parameter edit ends in RequestRefresh. Passing a method as an Action ("method group")
+    // lets the step call back into this ViewModel without knowing anything about it.
+    private PipelineStepViewModel CreateStep(Node node, NodeDescriptor descriptor) =>
+        new(node, descriptor, _fileDialogs, RequestRefresh);
 
     private bool _refreshQueued;
 

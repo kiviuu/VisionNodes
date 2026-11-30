@@ -14,4 +14,7 @@ public interface IFileDialogService
 {
     /// <summary>Asks the user for an image file. Returns its full path, or null when cancelled.</summary>
     Task<string?> OpenImageAsync();
+
+    /// <summary>Asks the user for a folder. Returns its full path, or null when cancelled.</summary>
+    Task<string?> PickFolderAsync();
 }

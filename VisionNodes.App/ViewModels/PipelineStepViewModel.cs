@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.App.Imaging;
+using VisionNodes.App.Services;
+using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Registry;
@@ -19,17 +23,40 @@ namespace VisionNodes.App.ViewModels;
 /// </remarks>
 public partial class PipelineStepViewModel : ViewModelBase, IDisposable
 {
-    public PipelineStepViewModel(Node node, NodeDescriptor descriptor)
+    /// <param name="parameterChanged">Called after the user edits any parameter (MainViewModel re-evaluates).</param>
+    public PipelineStepViewModel(Node node, NodeDescriptor descriptor, IFileDialogService dialogs, Action parameterChanged)
     {
         Node = node;
         Title = descriptor.DisplayName;
+        Description = descriptor.Description;
         // The first output is the one we preview (all current nodes have exactly one).
         PreviewOutput = node.Outputs.Count > 0 ? new OutputRef(node.Id, node.Outputs[0].Id) : null;
+
+        // One editor ViewModel per [Param] property, in declaration order. Built once: the set of
+        // parameters of a node never changes, only their values do.
+        Parameters = descriptor.Parameters
+            .Select(p => ParameterViewModel.Create(node, p, dialogs, parameterChanged))
+            .ToList();
     }
 
     public Node Node { get; }
 
     public string Title { get; }
+
+    public string? Description { get; }
+
+    public IReadOnlyList<ParameterViewModel> Parameters { get; }
+
+    public bool HasParameters => Parameters.Count > 0;
+
+    /// <summary>Refreshes all editors after the node was changed from code.</summary>
+    public void ReloadParameters()
+    {
+        foreach (ParameterViewModel parameter in Parameters)
+        {
+            parameter.Reload();
+        }
+    }
 
     public OutputRef? PreviewOutput { get; }
 

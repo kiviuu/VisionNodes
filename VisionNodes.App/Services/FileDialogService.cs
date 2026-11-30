@@ -32,4 +32,14 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         // there may be no real file system path at all. On desktop there always is one.
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
+
+    public async Task<string?> PickFolderAsync()
+    {
+        IReadOnlyList<IStorageFolder> folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Select folder",
+            AllowMultiple = false
+        });
+        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+    }
 }

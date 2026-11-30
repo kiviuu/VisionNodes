@@ -1,0 +1,108 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VisionNodes.App.ViewModels"
+             xmlns:p="using:VisionNodes.App.ViewModels.Parameters"
+             x:Class="VisionNodes.App.Views.ParameterPanel"
+             x:DataType="vm:PipelineStepViewModel">
+
+    <!--
+      A UserControl is a reusable piece of UI made of other controls, with its own .axaml and
+      code-behind - like a small window without a frame. MainWindow places it and gives it a
+      DataContext (the selected step); everything inside binds to PipelineStepViewModel.
+    -->
+
+    <UserControl.DataTemplates>
+        <!--
+          DataTemplates WITHOUT a key, matched BY TYPE: whenever this control (or anything inside it)
+          has to display an object, Avalonia walks up the tree looking for the first template whose
+          DataType fits the object. So the ItemsControl below needs no ItemTemplate at all: a
+          NumberParameterViewModel gets the slider template, a BoolParameterViewModel the checkbox...
+          Search order: nearest control first, Application.DataTemplates (where ViewLocator lives) last.
+          That is why these templates win over the ViewLocator, even though the parameter ViewModels
+          derive from ViewModelBase, which ViewLocator would also accept.
+          DataType also serves as x:DataType for the compiled bindings inside the template.
+        -->
+
+        <DataTemplate DataType="p:NumberParameterViewModel">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <Grid ColumnDefinitions="*,Auto">
+                    <!--
+                      Mode=TwoWay: moving the slider writes into Value. (RangeBase.Value is two-way by
+                      default anyway; writing it out makes the intent obvious.)
+                      IsSnapToTickEnabled + TickFrequency=1: whole numbers only, for int parameters.
+                    -->
+                    <Slider Value="{Binding Value, Mode=TwoWay}"
+                            Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
+                            IsVisible="{Binding HasRange}"
+                            IsSnapToTickEnabled="{Binding IsInteger}" TickFrequency="1"
+                            Margin="0,0,8,0" />
+                    <NumericUpDown Grid.Column="1" MinWidth="120"
+                                   Value="{Binding UpDownValue, Mode=TwoWay}"
+                                   Minimum="{Binding UpDownMinimum}" Maximum="{Binding UpDownMaximum}"
+                                   Increment="{Binding Increment}" FormatString="{Binding FormatString}" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="p:BoolParameterViewModel">
+            <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                      ToolTip.Tip="{Binding Description}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="p:ChoiceParameterViewModel">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="p:TextParameterViewModel">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <!-- LostFocus: write the text when the user leaves the box, not after every keystroke. -->
+                <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="p:PathParameterViewModel">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <Grid ColumnDefinitions="*,Auto">
+                    <!--
+                      LostFocus matters even more here: with the default (PropertyChanged) every typed
+                      character would try to load a half-typed path and flash a red "file not found".
+                    -->
+                    <TextBox Text="{Binding Path, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             PlaceholderText="(none)" />
+                    <Button Grid.Column="1" Margin="6,0,0,0" Content="..."
+                            Command="{Binding BrowseCommand}" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <ScrollViewer>
+        <StackPanel Spacing="10">
+            <TextBlock Classes="header" Text="{Binding Title}" />
+            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Opacity="0.7" />
+
+            <!-- "!" in a binding path negates a bool: visible when the step has NO parameters. -->
+            <TextBlock Text="This step has no parameters." Opacity="0.7"
+                       IsVisible="{Binding !HasParameters}" />
+
+            <!--
+              ItemsControl = the most basic list: shows items, no selection, no scrolling of its own.
+              ItemsPanel decides HOW items are laid out (here: a vertical StackPanel with spacing).
+            -->
+            <ItemsControl ItemsSource="{Binding Parameters}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="14" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
