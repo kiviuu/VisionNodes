@@ -11,5 +11,10 @@
 
     <Application.Styles>
         <Fluent2Theme />
+        <!--
+          Look of the Nodify controls (editor, nodes, connectors, wires). "avares://" = a resource
+          compiled INTO an assembly (here Nodify.Avalonia.dll), not a file on disk.
+        -->
+        <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
     </Application.Styles>
 </Application>

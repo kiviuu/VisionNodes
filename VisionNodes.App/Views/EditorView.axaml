@@ -1,0 +1,142 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:editor="using:VisionNodes.App.ViewModels.Editor"
+             xmlns:nodify="using:Nodify.Avalonia"
+             xmlns:nodes="using:Nodify.Avalonia.Nodes"
+             xmlns:connections="using:Nodify.Avalonia.Connections"
+             x:Class="VisionNodes.App.Views.EditorView"
+             x:DataType="editor:EditorViewModel">
+
+    <!--
+      The ONLY file that knows Nodify. Everything it binds to is our own ViewModels, so replacing
+      the canvas library later means rewriting this file, not the ViewModels.
+    -->
+
+    <UserControl.Resources>
+        <!-- Background grid that pans and zooms with the canvas (ViewportTransform comes from the editor). -->
+        <DrawingBrush x:Key="GridBrush" TileMode="Tile" DestinationRect="0 0 20 20"
+                      Transform="{Binding ViewportTransform, ElementName=Editor}">
+            <!--
+              Property element syntax: <DrawingBrush.Drawing> says explicitly which property gets the
+              child. Writing the child directly works only for a control's "content property".
+            -->
+            <DrawingBrush.Drawing>
+                <GeometryDrawing Geometry="M0,0 L0,1 0.05,1 0.05,0.05 1,0.05 1,0 Z" Brush="#26808080" />
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+
+        <!--
+          How a wire looks. DataType = our ConnectionViewModel; the wire's end points are the anchors
+          of its two connectors, which Nodify keeps up to date while nodes move.
+        -->
+        <DataTemplate x:Key="ConnectionTemplate" DataType="editor:ConnectionViewModel">
+            <connections:Connection Source="{Binding Source.Anchor}" Target="{Binding Target.Anchor}" />
+        </DataTemplate>
+
+        <!--
+          The wire that follows the mouse while dragging. Nodify writes Source/Target (TwoWay) and
+          calls the commands; see PendingConnectionViewModel.
+        -->
+        <DataTemplate x:Key="PendingConnectionTemplate" DataType="editor:PendingConnectionViewModel">
+            <connections:PendingConnection IsVisible="{Binding IsVisible}"
+                                           Source="{Binding Source, Mode=TwoWay}"
+                                           Target="{Binding Target, Mode=TwoWay}"
+                                           StartedCommand="{Binding StartCommand}"
+                                           CompletedCommand="{Binding CompleteCommand}" />
+        </DataTemplate>
+
+        <!--
+          ItemContainer = Nodify's wrapper around every node on the canvas (it does dragging and
+          selection). A ControlTheme is Avalonia's way to restyle a control type; BasedOn keeps
+          Nodify's default look and only adds our bindings: position and selection, both two-way.
+        -->
+        <ControlTheme x:Key="NodeContainerTheme" x:DataType="editor:NodeViewModel"
+                      TargetType="nodify:ItemContainer"
+                      BasedOn="{StaticResource {x:Type nodify:ItemContainer}}">
+            <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
+            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+        </ControlTheme>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <!-- Connectors: Nodify creates one NodeInput / NodeOutput per item of the node's Input / Output lists. -->
+        <Style Selector="nodes|NodeInput" x:DataType="editor:ConnectorViewModel">
+            <Setter Property="Header" Value="{Binding Title}" />
+            <Setter Property="Anchor" Value="{Binding Anchor, Mode=TwoWay}" />
+            <Setter Property="IsConnected" Value="{Binding IsConnected}" />
+            <Setter Property="ToolTip.Tip" Value="{Binding TypeName}" />
+        </Style>
+        <Style Selector="nodes|NodeOutput" x:DataType="editor:ConnectorViewModel">
+            <Setter Property="Header" Value="{Binding Title}" />
+            <Setter Property="Anchor" Value="{Binding Anchor, Mode=TwoWay}" />
+            <Setter Property="IsConnected" Value="{Binding IsConnected}" />
+            <Setter Property="ToolTip.Tip" Value="{Binding TypeName}" />
+        </Style>
+
+        <!-- Status dot, same classes as in the old pipeline list. -->
+        <Style Selector="Ellipse.status">
+            <Setter Property="Width" Value="9" />
+            <Setter Property="Height" Value="9" />
+            <Setter Property="Fill" Value="Gray" />
+        </Style>
+        <Style Selector="Ellipse.status.succeeded">
+            <Setter Property="Fill" Value="#3FB950" />
+        </Style>
+        <Style Selector="Ellipse.status.skipped">
+            <Setter Property="Fill" Value="#D29922" />
+        </Style>
+        <Style Selector="Ellipse.status.failed">
+            <Setter Property="Fill" Value="#F85149" />
+        </Style>
+    </UserControl.Styles>
+
+    <nodify:NodifyEditor x:Name="Editor"
+                         ItemsSource="{Binding Nodes}"
+                         Connections="{Binding Connections}"
+                         PendingConnection="{Binding PendingConnection}"
+                         ConnectionTemplate="{StaticResource ConnectionTemplate}"
+                         PendingConnectionTemplate="{StaticResource PendingConnectionTemplate}"
+                         ItemContainerTheme="{StaticResource NodeContainerTheme}"
+                         ViewportLocation="{Binding ViewportLocation, Mode=TwoWay}"
+                         ViewportZoom="{Binding ViewportZoom, Mode=TwoWay}"
+                         DisconnectConnectorCommand="{Binding DisconnectConnectorCommand}"
+                         Background="{StaticResource GridBrush}">
+
+        <!-- Delete key removes the selected nodes (only while the canvas has keyboard focus). -->
+        <nodify:NodifyEditor.KeyBindings>
+            <KeyBinding Gesture="Delete" Command="{Binding DeleteSelectionCommand}" />
+        </nodify:NodifyEditor.KeyBindings>
+
+        <!--
+          How a NODE looks: matched by type, like the parameter editors. Nodify's Node control
+          draws the header, the input connectors on the left, outputs on the right and our content
+          in the middle.
+        -->
+        <nodify:NodifyEditor.DataTemplates>
+            <DataTemplate DataType="editor:NodeViewModel">
+                <nodes:Node Input="{Binding Inputs}" Output="{Binding Outputs}"
+                            ToolTip.Tip="{Binding Description}">
+                    <nodes:Node.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Ellipse Classes="status"
+                                     Classes.succeeded="{Binding IsSucceeded}"
+                                     Classes.skipped="{Binding IsSkipped}"
+                                     Classes.failed="{Binding IsFailed}"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </nodes:Node.Header>
+
+                    <StackPanel Width="150" Spacing="4">
+                        <Image Source="{Binding Thumbnail}" MaxHeight="120" Stretch="Uniform"
+                               IsVisible="{Binding Thumbnail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <TextBlock Text="{Binding Values}" FontSize="11" TextWrapping="Wrap"
+                                   IsVisible="{Binding Values, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <TextBlock Text="{Binding Message}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"
+                                   IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                </nodes:Node>
+            </DataTemplate>
+        </nodify:NodifyEditor.DataTemplates>
+    </nodify:NodifyEditor>
+</UserControl>

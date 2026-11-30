@@ -1,9 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:VisionNodes.App.ViewModels"
+             xmlns:editor="using:VisionNodes.App.ViewModels.Editor"
              xmlns:p="using:VisionNodes.App.ViewModels.Parameters"
              x:Class="VisionNodes.App.Views.ParameterPanel"
-             x:DataType="vm:PipelineStepViewModel">
+             x:DataType="editor:NodeViewModel">
 
     <!--
       A UserControl is a reusable piece of UI made of other controls, with its own .axaml and

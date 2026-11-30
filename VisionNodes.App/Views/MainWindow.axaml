@@ -7,87 +7,50 @@
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
         Title="VisionNodes"
-        Width="1280" Height="800">
+        Width="1400" Height="850">
 
     <!--
-      x:DataType tells the XAML compiler what type the DataContext will be. Every {Binding ...}
-      below is then checked AT COMPILE TIME against MainViewModel: a typo in a property name is a
-      build error, not a silent empty field at runtime. (Compiled bindings are the default in Avalonia 12.)
-      The real DataContext is set in App.axaml.cs.
+      Layout:  palette | node editor | preview + parameters of the selected node.
+      x:DataType: every {Binding} below is compiled against MainViewModel (compile-time checked).
     -->
 
     <Window.Styles>
-        <!--
-          Avalonia styles work like CSS: a selector picks controls, setters change properties.
-          "Ellipse.status" = every Ellipse with the style class "status".
-          "Ellipse.status.failed" = ... that ALSO has the class "failed" (more specific, wins).
-          WPF used Style.Triggers for this; Avalonia has no triggers, it switches classes instead.
-        -->
-        <Style Selector="Ellipse.status">
-            <Setter Property="Width" Value="10" />
-            <Setter Property="Height" Value="10" />
-            <Setter Property="Fill" Value="Gray" />
-        </Style>
-        <Style Selector="Ellipse.status.succeeded">
-            <Setter Property="Fill" Value="#3FB950" />
-        </Style>
-        <Style Selector="Ellipse.status.skipped">
-            <Setter Property="Fill" Value="#D29922" />
-        </Style>
-        <Style Selector="Ellipse.status.failed">
-            <Setter Property="Fill" Value="#F85149" />
-        </Style>
-
         <Style Selector="TextBlock.header">
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,6" />
         </Style>
     </Window.Styles>
 
-    <!--
-      DockPanel: children marked DockPanel.Dock="Top"/"Bottom" stick to that edge,
-      the LAST child fills whatever space is left.
-    -->
     <DockPanel>
 
         <!-- Toolbar -->
         <Border DockPanel.Dock="Top" Padding="8" BorderBrush="#30808080" BorderThickness="0,0,0,1">
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <!-- Command binding: click -> OpenImageCommand.Execute(); button disabled while CanExecute is false -->
                 <Button Content="Open image..." Command="{Binding OpenImageCommand}" />
-                <Button Content="Remove step" Command="{Binding RemoveStepCommand}" />
+                <Button Content="Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" />
+                <TextBlock VerticalAlignment="Center" Opacity="0.6" Margin="12,0,0,0"
+                           Text="Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected nodes · Wheel zooms, right drag pans" />
             </StackPanel>
         </Border>
 
         <!-- Status bar -->
         <Border DockPanel.Dock="Bottom" Padding="8,4" BorderBrush="#30808080" BorderThickness="0,1,0,0">
-            <TextBlock Text="{Binding StatusText}" />
+            <TextBlock Text="{Binding Editor.StatusText}" />
         </Border>
 
         <!--
-          Grid with three columns: fixed 230 px, fixed 280 px, and "*" = the rest.
-          Avalonia allows this compact attribute syntax instead of WPF's ColumnDefinition elements.
+          GridSplitter columns (Auto) let the user drag the borders between panels.
+          A splitter resizes the columns on both sides of it.
         -->
-        <Grid ColumnDefinitions="230,280,*,300">
+        <Grid ColumnDefinitions="220,Auto,*,Auto,360">
 
             <!-- Palette -->
             <DockPanel Grid.Column="0" Margin="8">
                 <TextBlock DockPanel.Dock="Top" Classes="header" Text="Palette" />
                 <Button DockPanel.Dock="Bottom" Margin="0,6,0,0" HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center"
-                        Content="Add step" Command="{Binding AddStepCommand}" />
-
-                <!--
-                  ItemsSource: the collection to show. SelectedItem: two-way by default for ListBox,
-                  so clicking an item writes it into SelectedPaletteItem, and setting the property
-                  from code selects the item.
-                -->
+                        Content="Add node" Command="{Binding AddNodeCommand}" />
                 <ListBox ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}">
-                    <!--
-                      ItemTemplate: how ONE item looks. Inside the template the DataContext is the item
-                      itself, so x:DataType switches to NodeDescriptor (a Core class - Avalonia can bind
-                      to any .NET object, it does not have to be a ViewModel).
-                    -->
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="registry:NodeDescriptor">
                             <StackPanel ToolTip.Tip="{Binding Description}">
@@ -99,60 +62,31 @@
                 </ListBox>
             </DockPanel>
 
-            <!-- Pipeline steps -->
-            <DockPanel Grid.Column="1" Margin="8">
-                <TextBlock DockPanel.Dock="Top" Classes="header" Text="Pipeline" />
-                <ListBox ItemsSource="{Binding Steps}" SelectedItem="{Binding SelectedStep}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PipelineStepViewModel">
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*">
-                                <!-- Image shows any IImage; Bitmap is one. Uniform = keep aspect ratio. -->
-                                <Image Grid.RowSpan="2" Width="64" Height="64" Margin="0,0,8,0"
-                                       Stretch="Uniform" Source="{Binding Thumbnail}" />
+            <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" Background="#20808080" />
 
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                    <!--
-                                      Classes="status" sets a fixed class; Classes.failed="{Binding IsFailed}"
-                                      adds/removes the class "failed" depending on a bool. Together with the
-                                      styles above this colours the dot without any converter.
-                                    -->
-                                    <Ellipse Classes="status"
-                                             Classes.succeeded="{Binding IsSucceeded}"
-                                             Classes.skipped="{Binding IsSkipped}"
-                                             Classes.failed="{Binding IsFailed}"
-                                             VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                </StackPanel>
+            <!-- The node editor (its DataContext is the EditorViewModel). -->
+            <views:EditorView Grid.Column="2" DataContext="{Binding Editor}" />
 
-                                <StackPanel Grid.Row="1" Grid.Column="1">
-                                    <!-- Number outputs (e.g. Otsu's threshold); hidden when there are none. -->
-                                    <TextBlock Text="{Binding Values}" FontSize="11" TextWrapping="Wrap"
-                                               IsVisible="{Binding Values, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="11" Opacity="0.7" />
-                                </StackPanel>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </DockPanel>
+            <GridSplitter Grid.Column="3" Width="4" ResizeDirection="Columns" Background="#20808080" />
 
-            <!-- Full-resolution preview of the selected step -->
-            <Border Grid.Column="2" Margin="8" Background="#18808080" CornerRadius="4">
-                <Image Source="{Binding Preview}" Stretch="Uniform" />
-            </Border>
+            <!-- Preview (top) and parameters (bottom) of the selected node. -->
+            <Grid Grid.Column="4" Margin="8" RowDefinitions="Auto,320,Auto,*">
+                <TextBlock Grid.Row="0" Classes="header" Text="Preview" />
+                <Border Grid.Row="1" Background="#18808080" CornerRadius="4">
+                    <Image Source="{Binding Editor.Preview}" Stretch="Uniform" />
+                </Border>
 
-            <!--
-              Parameters of the selected step.
-              Two elements on purpose: IsVisible is bound on the OUTER Border, whose DataContext is
-              still MainViewModel. Had it been put on ParameterPanel itself, "{Binding SelectedStep}"
-              would be resolved against the panel's OWN new DataContext (the step) - a classic pitfall.
-              ObjectConverters.IsNotNull is a ready-made converter from Avalonia: object -> bool.
-            -->
-            <Border Grid.Column="3" Margin="8"
-                    IsVisible="{Binding SelectedStep, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <!-- DataContext="{Binding SelectedStep}": from here down, everything binds to the step. -->
-                <views:ParameterPanel DataContext="{Binding SelectedStep}" />
-            </Border>
+                <GridSplitter Grid.Row="2" Height="4" Margin="0,8" ResizeDirection="Rows" Background="Transparent" />
+
+                <!--
+                  Same pitfall as before: IsVisible on the OUTER element (DataContext = MainViewModel),
+                  DataContext switched to the selected node only on the inner panel.
+                -->
+                <Border Grid.Row="3"
+                        IsVisible="{Binding Editor.SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <views:ParameterPanel DataContext="{Binding Editor.SelectedNode}" />
+                </Border>
+            </Grid>
         </Grid>
     </DockPanel>
 </Window>

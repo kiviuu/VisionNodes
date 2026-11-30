@@ -1,0 +1,39 @@
+using Avalonia;
+using CommunityToolkit.Mvvm.ComponentModel;
+using VisionNodes.Core.Model;
+
+namespace VisionNodes.App.ViewModels.Editor;
+
+/// <summary>One port of a node as shown on the canvas (a little circle you drag wires from).</summary>
+public partial class ConnectorViewModel : ViewModelBase
+{
+    public ConnectorViewModel(NodeViewModel node, PortDefinition port, bool isInput)
+    {
+        Node = node;
+        Port = port;
+        IsInput = isInput;
+    }
+
+    public NodeViewModel Node { get; }
+
+    public PortDefinition Port { get; }
+
+    public bool IsInput { get; }
+
+    public string Title => Port.DisplayName;
+
+    /// <summary>Shown as a tooltip: what kind of data the port carries.</summary>
+    public string TypeName => Port.Type.ToString();
+
+    /// <summary>
+    /// Centre of the connector in canvas coordinates. The VIEW writes it (Nodify measures where the
+    /// circle ended up after layout and while the node is dragged); wires read it to know where to
+    /// start and end. Data flows view -> ViewModel -> other views.
+    /// </summary>
+    [ObservableProperty]
+    public partial Point Anchor { get; set; }
+
+    /// <summary>Filled circle when a wire is attached, hollow otherwise.</summary>
+    [ObservableProperty]
+    public partial bool IsConnected { get; set; }
+}
