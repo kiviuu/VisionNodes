@@ -1,0 +1,123 @@
+using OpenCvSharp;
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Model;
+
+namespace VisionNodes.Core.Nodes.Morphology;
+
+/// <summary>Basic morphological operations (own enum: a stable name in project files).</summary>
+public enum MorphologyOperation
+{
+    /// <summary>Shrinks objects: a pixel stays foreground only if the WHOLE element fits inside the object.</summary>
+    Erode,
+
+    /// <summary>Grows objects: a pixel becomes foreground if the element touches the object anywhere.</summary>
+    Dilate,
+
+    /// <summary>Erode then dilate: removes small specks and thin bridges, keeps big shapes.</summary>
+    Open,
+
+    /// <summary>Dilate then erode: fills small holes and gaps, keeps big shapes.</summary>
+    Close,
+
+    /// <summary>Dilate minus erode: the outline of the objects.</summary>
+    Gradient,
+
+    /// <summary>Original minus opening: the small bright details that opening removed.</summary>
+    TopHat,
+
+    /// <summary>Closing minus original: the small holes that closing filled.</summary>
+    BlackHat
+}
+
+/// <summary>Shape of the structuring element.</summary>
+public enum StructuringElementShape
+{
+    Rectangle,
+    Ellipse,
+    Cross
+}
+
+[Node("morphology.basic", "Morphology", Category = "Morphology",
+    Description = "Erosion, dilation, opening, closing, gradient, top-hat and black-hat on a binary mask.")]
+public sealed class MorphologyNode : Node
+{
+    public const string InputPort = "in";
+    public const string OutputPort = "out";
+
+    public MorphologyNode()
+    {
+        // Mask in, mask out: every operation above maps a 0/255 image to a 0/255 image.
+        // (Morphology also works on gray images; that would be a separate node with GrayImage ports,
+        // because one port can have only one type.)
+        AddInput(InputPort, "Mask", PortType.BinaryMask);
+        AddOutput(OutputPort, "Mask", PortType.BinaryMask);
+    }
+
+    [Param("Operation")]
+    public MorphologyOperation Operation
+    {
+        get => _operation;
+        set => SetParameter(ref _operation, value);
+    }
+    private MorphologyOperation _operation = MorphologyOperation.Open;
+
+    [Param("Shape")]
+    public StructuringElementShape Shape
+    {
+        get => _shape;
+        set => SetParameter(ref _shape, value);
+    }
+    private StructuringElementShape _shape = StructuringElementShape.Ellipse;
+
+    [Param("Radius", Min = 1, Max = 25, Description = "Element size: (2 x radius + 1) pixels.")]
+    public int Radius
+    {
+        get => _radius;
+        set => SetParameter(ref _radius, value);
+    }
+    private int _radius = 1;
+
+    [Param("Iterations", Min = 1, Max = 10, Description = "How many times the operation is repeated.")]
+    public int Iterations
+    {
+        get => _iterations;
+        set => SetParameter(ref _iterations, value);
+    }
+    private int _iterations = 1;
+
+    protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+    {
+        int radius = Radius;
+        int iterations = Iterations;
+        ArgumentOutOfRangeException.ThrowIfLessThan(radius, 1, nameof(Radius));
+        ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1, nameof(Iterations));
+
+        // The structuring element is itself a small Mat (a 0/1 matrix) - native memory, so "using".
+        using Mat element = Cv2.GetStructuringElement(ToOpenCv(Shape), new Size(2 * radius + 1, 2 * radius + 1));
+
+        Cv2.MorphologyEx(inputs.GetImage(InputPort), outputs.CreateImage(OutputPort),
+            ToOpenCv(Operation), element, iterations: iterations);
+    }
+
+    // Explicit mapping instead of casting the enums: our enum values do not have to match
+    // OpenCV's numbers, and a new OpenCV member cannot silently change the meaning of a file.
+    private static MorphTypes ToOpenCv(MorphologyOperation operation) => operation switch
+    {
+        MorphologyOperation.Erode => MorphTypes.Erode,
+        MorphologyOperation.Dilate => MorphTypes.Dilate,
+        MorphologyOperation.Open => MorphTypes.Open,
+        MorphologyOperation.Close => MorphTypes.Close,
+        MorphologyOperation.Gradient => MorphTypes.Gradient,
+        MorphologyOperation.TopHat => MorphTypes.TopHat,
+        MorphologyOperation.BlackHat => MorphTypes.BlackHat,
+        _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null)
+    };
+
+    private static MorphShapes ToOpenCv(StructuringElementShape shape) => shape switch
+    {
+        StructuringElementShape.Rectangle => MorphShapes.Rect,
+        StructuringElementShape.Ellipse => MorphShapes.Ellipse,
+        StructuringElementShape.Cross => MorphShapes.Cross,
+        _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null)
+    };
+}

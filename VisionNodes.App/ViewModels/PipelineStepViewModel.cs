@@ -75,6 +75,10 @@ public partial class PipelineStepViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     public partial string? Message { get; set; }
 
+    /// <summary>Number outputs of the step, e.g. "Threshold = 117" for Otsu.</summary>
+    [ObservableProperty]
+    public partial string? Values { get; set; }
+
     // Plain bools for the view: XAML can switch style classes on bools without a converter.
     public bool IsSucceeded => Status == NodeStatus.Succeeded;
     public bool IsFailed => Status == NodeStatus.Failed;
@@ -86,6 +90,15 @@ public partial class PipelineStepViewModel : ViewModelBase, IDisposable
         NodeOutcome? outcome = report.GetOutcome(Node.Id);
         Status = outcome?.Status;
         Message = outcome?.Message;
+
+        // "G4" = at most 4 significant digits: 117, 2.5, 0.3333 - enough for a label.
+        IEnumerable<string> numbers = Node.Outputs
+            .Where(port => port.Type == PortType.Number)
+            .Select(port => (port.DisplayName, Value: report.GetNumber(Node.Id, port.Id)))
+            .Where(item => item.Value is not null)
+            .Select(item => $"{item.DisplayName} = {item.Value!.Value:G4}");
+        string joined = string.Join(", ", numbers);
+        Values = joined.Length > 0 ? joined : null;
 
         Mat? thumbnail = PreviewOutput is { } output ? report.GetThumbnail(output.NodeId, output.PortId) : null;
         Thumbnail = thumbnail is null ? null : MatBitmapConverter.ToBitmap(thumbnail);
