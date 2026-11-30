@@ -1,5 +1,4 @@
 using OpenCvSharp;
-using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Thresholding;
@@ -40,67 +39,33 @@ public class ThresholdNodesTests
         Assert.Equal(0, mask[255]);
     }
 
-    // ---- Otsu: the algorithm alone (no OpenCV, no graph) ----
+    // ---- Otsu (OpenCV) ----
 
     [Fact]
-    public void OtsuAlgorithm_TwoEqualPeaks_TakesFirstThresholdOfTheGap()
+    public void Otsu_TwoLevelImage_SeparatesLevelsAndReportsThreshold()
     {
-        // Every t from 50 to 199 separates the peaks perfectly (same variance): the first one wins.
-        var histogram = new int[256];
-        histogram[50] = 1000;
-        histogram[200] = 1000;
+        // Half 50, half 200: every t from 50 to 199 separates them equally well; OpenCV takes the first.
+        byte[] values = Enumerable.Repeat((byte)50, 50).Concat(Enumerable.Repeat((byte)200, 50)).ToArray();
+        using Mat image = GrayFrom(10, 10, values);
+        var node = new OtsuThresholdNode();
 
-        Assert.Equal(50, Otsu.ComputeThreshold(histogram));
+        using EvaluationCache cache = Run(node, image, PortType.GrayImage);
+
+        Assert.Equal(50, cache.GetNumber(node.Id, OtsuThresholdNode.ThresholdPort));
+        Assert.Equal(50, Cv2.CountNonZero(cache.GetImage(node.Id, ThresholdNodeBase.MaskPort)!));
     }
-
-    [Fact]
-    public void OtsuAlgorithm_SingleValue_ReturnsZero()
-    {
-        var histogram = new int[256];
-        histogram[90] = 500;
-
-        Assert.Equal(0, Otsu.ComputeThreshold(histogram));
-    }
-
-    [Fact]
-    public void Histogram_OfSubMatrix_CountsOnlyItsPixels()
-    {
-        // ColRange gives a NON-continuous view: AsSpan alone would return an empty span.
-        using Mat image = Ramp();
-        using Mat firstTen = image.ColRange(0, 10);
-        var histogram = new int[256];
-
-        Histogram.Compute8U(firstTen, histogram);
-
-        Assert.Equal(10, histogram.Sum());
-        Assert.Equal(1, histogram[9]);
-        Assert.Equal(0, histogram[10]);
-    }
-
-    // ---- Otsu: own implementation vs OpenCV ----
 
     [Theory]
     [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
     [InlineData(42)]
-    public void CustomOtsu_MatchesOpenCv(int seed)
+    public void Otsu_NoisyBimodal_ThresholdLiesBetweenTheTwoObjects(int seed)
     {
         using Mat image = NoisyBimodal(seed);
-        var openCvNode = new OtsuThresholdNode();
-        var customNode = new CustomOtsuThresholdNode();
+        var node = new OtsuThresholdNode();
 
-        using EvaluationCache openCv = Run(openCvNode, image, PortType.GrayImage);
-        using EvaluationCache custom = Run(customNode, image, PortType.GrayImage);
+        using EvaluationCache cache = Run(node, image, PortType.GrayImage);
 
-        double? expected = openCv.GetNumber(openCvNode.Id, OtsuThresholdNode.ThresholdPort);
-        double? actual = custom.GetNumber(customNode.Id, CustomOtsuThresholdNode.ThresholdPort);
-        Assert.Equal(expected, actual);
-        Assert.InRange(actual!.Value, 70, 170); // and it really lies between the two "objects"
-
-        // Same threshold -> identical masks, pixel for pixel.
-        Assert.Equal(Pixels(openCv.GetImage(openCvNode.Id, ThresholdNodeBase.MaskPort)!),
-                     Pixels(custom.GetImage(customNode.Id, ThresholdNodeBase.MaskPort)!));
+        Assert.InRange(cache.GetNumber(node.Id, OtsuThresholdNode.ThresholdPort)!.Value, 70, 170);
     }
 
     // ---- adaptive ----

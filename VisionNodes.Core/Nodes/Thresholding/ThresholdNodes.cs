@@ -1,5 +1,4 @@
 using OpenCvSharp;
-using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 
@@ -64,23 +63,6 @@ public sealed class OtsuThresholdNode : ThresholdNodeBase
         // and compute its own. The chosen value is returned, so we can expose it as a Number output.
         double threshold = Cv2.Threshold(inputs.GetImage(InputPort), outputs.CreateImage(MaskPort),
             0, 255, BinaryType | ThresholdTypes.Otsu);
-        outputs.SetNumber(ThresholdPort, threshold);
-    }
-}
-
-[Node("threshold.otsu-custom", "Otsu threshold (custom)", Category = "Thresholding",
-    Description = "Otsu's method implemented in VisionNodes (Algorithms/Otsu.cs), for comparison with OpenCV.")]
-public sealed class CustomOtsuThresholdNode : ThresholdNodeBase
-{
-    public const string ThresholdPort = "threshold";
-
-    public CustomOtsuThresholdNode() => AddOutput(ThresholdPort, "Threshold", PortType.Number);
-
-    protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
-    {
-        Mat gray = inputs.GetImage(InputPort);
-        int threshold = Otsu.ComputeThreshold(gray); // the algorithm: our own code
-        Cv2.Threshold(gray, outputs.CreateImage(MaskPort), threshold, 255, BinaryType); // applying it: trivial
         outputs.SetNumber(ThresholdPort, threshold);
     }
 }

@@ -2,81 +2,63 @@ using OpenCvSharp;
 
 namespace VisionNodes.Core.Algorithms;
 
-/// <summary>Area and perimeter of every object in a label map (index = label; index 0 is unused).</summary>
-public sealed record ObjectMeasurementResult(long[] Area, long[] Perimeter)
-{
-    /// <summary>Labels that actually occur in the image (label ids may have gaps).</summary>
-    public IEnumerable<int> Labels => Enumerable.Range(1, Area.Length - 1).Where(label => Area[label] > 0);
-
-    public int Count => Labels.Count();
-}
+/// <summary>Measurements of one object of a mask.</summary>
+/// <param name="Area">Number of pixels of the object (holes are not counted).</param>
+/// <param name="Perimeter">Length of the outer contour in pixels (cv::arcLength).</param>
+public readonly record struct ObjectMeasurement(int Area, double Perimeter);
 
 /// <summary>
-/// Own measurement of objects in a label map: area and perimeter in pixels, in one pass.
+/// Measures every object (8-connected component) of a binary mask using OpenCV only.
 /// </summary>
 /// <remarks>
 /// <para>
-/// AREA = number of pixels of the object. (cv::contourArea would give the area of the polygon
-/// through the boundary pixel CENTRES, which is smaller by roughly half the perimeter; a single
-/// pixel has contour area 0. For pixel images the pixel count is the natural definition.)
+/// AREA comes from cv::connectedComponentsWithStats: the pixel count of the component.
+/// (cv::contourArea would instead give the area of the polygon through the boundary pixel
+/// CENTRES - smaller by roughly half the perimeter; a one-pixel object would have area 0.)
 /// </para>
 /// <para>
-/// PERIMETER = number of BOUNDARY pixels: object pixels with at least one 4-neighbour (up, down,
-/// left, right) that is not part of the object, or that lie on the image border (the object is
-/// cut off there). This is the simplest digital perimeter and the one most often used in courses.
-/// It is not the Euclidean length: for a diagonal edge it counts one pixel per step, whereas the
-/// true length is sqrt(2) per step. cv::arcLength on a contour approximates the Euclidean length better.
+/// PERIMETER is cv::arcLength of the OUTER contour from cv::findContours (holes do not add to it).
+/// The contour runs through the centres of the boundary pixels, so a straight step counts 1 and a
+/// diagonal step counts sqrt(2) - a good approximation of the real length. Consequence: a single
+/// pixel has perimeter 0 and a 3x3 square has perimeter 8 (a square of side 2 between pixel centres).
+/// </para>
+/// <para>
+/// Pairing contours with components: every contour point lies ON the object, so the label under the
+/// first contour point tells which component the contour belongs to. Both use 8-connectivity
+/// (findContours always does), so there is exactly one outer contour per component.
 /// </para>
 /// </remarks>
 public static class ObjectMeasurements
 {
-    public static ObjectMeasurementResult Measure(Mat labels)
+    public static IReadOnlyList<ObjectMeasurement> Measure(Mat mask)
     {
-        MatGuards.RequireType(labels, MatType.CV_32SC1, nameof(labels));
+        MatGuards.RequireType(mask, MatType.CV_8UC1, nameof(mask));
 
-        Mat source = MatGuards.Continuous(labels, out Mat? copy);
-        try
+        using var labels = new Mat();
+        using var stats = new Mat();
+        using var centroids = new Mat();
+        int labelCount = Cv2.ConnectedComponentsWithStats(mask, labels, stats, centroids,
+            PixelConnectivity.Connectivity8, MatType.CV_32S);
+        stats.GetArray(out int[] table);
+        int columns = stats.Cols;
+
+        // External = outer contours only; ApproxNone = keep every boundary point (exact length).
+        Cv2.FindContours(mask, out Point[][] contours, out HierarchyIndex[] _,
+            RetrievalModes.External, ContourApproximationModes.ApproxNone);
+
+        var perimeterByLabel = new double[labelCount];
+        foreach (Point[] contour in contours)
         {
-            Cv2.MinMaxLoc(source, out double _, out double maxLabel);
-            int size = Math.Max((int)maxLabel, 0) + 1;
-            var area = new long[size];
-            var perimeter = new long[size];
-
-            int width = source.Cols;   // read once: every Cols/Rows access is a native call
-            int height = source.Rows;
-            ReadOnlySpan<int> ids = source.AsSpan<int>();
-
-            for (int y = 0; y < height; y++)
-            {
-                int row = y * width; // index of the first pixel of this row in the flat span
-                for (int x = 0; x < width; x++)
-                {
-                    int id = ids[row + x];
-                    if (id <= 0)
-                    {
-                        continue; // background (0) or watershed boundary (-1)
-                    }
-                    area[id]++;
-
-                    bool onBoundary =
-                        x == 0 || x == width - 1 || y == 0 || y == height - 1 ||
-                        ids[row + x - 1] != id ||      // left
-                        ids[row + x + 1] != id ||      // right
-                        ids[row - width + x] != id ||  // up
-                        ids[row + width + x] != id;    // down
-                    // "||" short-circuits: when x == 0 the "left" index (which would be invalid)
-                    // is never evaluated. The order of the conditions is what makes this safe.
-                    if (onBoundary)
-                    {
-                        perimeter[id]++;
-                    }
-                }
-            }
-            return new ObjectMeasurementResult(area, perimeter);
+            int label = labels.At<int>(contour[0].Y, contour[0].X);
+            perimeterByLabel[label] = Cv2.ArcLength(contour, closed: true);
         }
-        finally
+
+        var result = new List<ObjectMeasurement>(labelCount - 1);
+        for (int label = 1; label < labelCount; label++) // label 0 = background
         {
-            copy?.Dispose();
+            int area = table[label * columns + (int)ConnectedComponentsTypes.Area];
+            result.Add(new ObjectMeasurement(area, perimeterByLabel[label]));
         }
+        return result;
     }
 }

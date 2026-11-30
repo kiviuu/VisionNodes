@@ -91,18 +91,26 @@ public partial class PipelineStepViewModel : ViewModelBase, IDisposable
         Status = outcome?.Status;
         Message = outcome?.Message;
 
-        // "G4" = at most 4 significant digits: 117, 2.5, 0.3333 - enough for a label.
         IEnumerable<string> numbers = Node.Outputs
             .Where(port => port.Type == PortType.Number)
             .Select(port => (port.DisplayName, Value: report.GetNumber(Node.Id, port.Id)))
             .Where(item => item.Value is not null)
-            .Select(item => $"{item.DisplayName} = {item.Value!.Value:G4}");
-        string joined = string.Join(", ", numbers);
+            .Select(item => $"{item.DisplayName} = {FormatNumber(item.Value!.Value)}");
+        // One value per line: the column is narrow, and a long single line would be cut off.
+        string joined = string.Join(Environment.NewLine, numbers);
         Values = joined.Length > 0 ? joined : null;
 
         Mat? thumbnail = PreviewOutput is { } output ? report.GetThumbnail(output.NodeId, output.PortId) : null;
         Thumbnail = thumbnail is null ? null : MatBitmapConverter.ToBitmap(thumbnail);
     }
+
+    /// <summary>
+    /// Whole numbers with thousands separators ("233 456"), others with at most 2 decimals ("40,17").
+    /// The previous "G4" format switched to scientific notation above 9999 ("2,335E+05").
+    /// Both use the current culture, so a Polish system shows a decimal comma and space separators.
+    /// </summary>
+    private static string FormatNumber(double value) =>
+        value == Math.Floor(value) && Math.Abs(value) < 1e15 ? value.ToString("N0") : value.ToString("0.##");
 
     // Generated hook: called by the generated setter after the value changed.
     // An Avalonia Bitmap holds native (Skia) memory, so the replaced one must be disposed,

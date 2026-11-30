@@ -126,7 +126,7 @@
 
                                 <StackPanel Grid.Row="1" Grid.Column="1">
                                     <!-- Number outputs (e.g. Otsu's threshold); hidden when there are none. -->
-                                    <TextBlock Text="{Binding Values}" FontSize="11"
+                                    <TextBlock Text="{Binding Values}" FontSize="11" TextWrapping="Wrap"
                                                IsVisible="{Binding Values, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                     <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="11" Opacity="0.7" />
                                 </StackPanel>

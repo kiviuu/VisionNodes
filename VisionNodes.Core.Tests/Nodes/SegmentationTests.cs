@@ -74,38 +74,45 @@ public class SegmentationTests
     // ---- measurements (algorithm) ----
 
     [Fact]
-    public void Measure_AreaAndBoundaryPixels()
+    public void Measure_PixelAreaAndContourLength()
     {
-        // Label 1: 3x3 square -> area 9, perimeter 8 (only the centre pixel is interior).
-        // Label 2: single pixel -> area 1, perimeter 1.
-        using Mat labels = Draw(MatType.CV_32SC1, 10, (new Rect(2, 2, 3, 3), 1), (new Rect(7, 7, 1, 1), 2));
+        // 3x3 square: 9 pixels; its contour joins the centres of the boundary pixels -> a square
+        // of side 2 -> perimeter 8. Single pixel: area 1, contour of one point -> perimeter 0.
+        using Mat mask = Mask(new Rect(2, 2, 3, 3), new Rect(12, 12, 1, 1));
 
-        ObjectMeasurementResult result = ObjectMeasurements.Measure(labels);
+        IReadOnlyList<ObjectMeasurement> objects = ObjectMeasurements.Measure(mask);
 
-        Assert.Equal(2, result.Count);
-        Assert.Equal((9L, 8L), (result.Area[1], result.Perimeter[1]));
-        Assert.Equal((1L, 1L), (result.Area[2], result.Perimeter[2]));
+        Assert.Equal(2, objects.Count);
+        Assert.Contains(new ObjectMeasurement(9, 8), objects);
+        Assert.Contains(new ObjectMeasurement(1, 0), objects);
     }
 
     [Fact]
-    public void Measure_ObjectTouchingImageBorder_CountsBorderPixelsAsPerimeter()
+    public void Measure_DiagonalStepsCountSqrt2()
     {
-        // The whole 4x4 image is one object: every pixel except the inner 2x2 is on the image border.
-        using Mat labels = Draw(MatType.CV_32SC1, 4, (new Rect(0, 0, 4, 4), 1));
+        // A diagonal line of 5 pixels: 4 diagonal steps there and 4 back (a closed contour).
+        using Mat mask = Mask();
+        for (int i = 0; i < 5; i++)
+        {
+            mask.Set(5 + i, 5 + i, (byte)255);
+        }
 
-        ObjectMeasurementResult result = ObjectMeasurements.Measure(labels);
+        ObjectMeasurement line = Assert.Single(ObjectMeasurements.Measure(mask));
 
-        Assert.Equal((16L, 12L), (result.Area[1], result.Perimeter[1]));
+        Assert.Equal(5, line.Area);
+        Assert.Equal(8 * Math.Sqrt(2), line.Perimeter, precision: 6);
     }
 
     [Fact]
-    public void Measure_IgnoresGapsInLabelNumbers()
+    public void Measure_HolesDoNotCountAsArea()
     {
-        using Mat labels = Draw(MatType.CV_32SC1, 10, (new Rect(0, 0, 2, 2), 1), (new Rect(5, 5, 2, 2), 4));
+        using Mat mask = Mask(new Rect(2, 2, 7, 7));
+        mask.Set(5, 5, (byte)0); // one-pixel hole
 
-        ObjectMeasurementResult result = ObjectMeasurements.Measure(labels);
+        ObjectMeasurement ring = Assert.Single(ObjectMeasurements.Measure(mask));
 
-        Assert.Equal([1, 4], result.Labels);
+        Assert.Equal(48, ring.Area);
+        Assert.Equal(24, ring.Perimeter); // outer contour only: square of side 6
     }
 
     // ---- measurements (node) ----
@@ -113,10 +120,10 @@ public class SegmentationTests
     [Fact]
     public void MeasureNode_NoObjects_ReportsZeroInsteadOfNaN()
     {
-        using var empty = new Mat(10, 10, MatType.CV_32SC1, Scalar.All(0));
+        using var empty = new Mat(10, 10, MatType.CV_8UC1, Scalar.All(0));
         var node = new MeasureObjectsNode();
 
-        using EvaluationCache cache = Run(node, empty, PortType.Labels);
+        using EvaluationCache cache = Run(node, empty, PortType.BinaryMask);
 
         Assert.Equal(0, cache.GetNumber(node.Id, MeasureObjectsNode.CountPort));
         Assert.Equal(0, cache.GetNumber(node.Id, MeasureObjectsNode.MeanAreaPort));
@@ -156,11 +163,13 @@ public class SegmentationTests
         var components = graph.AddNode(new ConnectedComponentsNode());
         var measure = graph.AddNode(new MeasureObjectsNode());
         graph.Connect(source.Id, "out", otsu.Id, ThresholdNodeBase.InputPort);
+        // The mask feeds TWO nodes (fan-out): labelling and measuring are independent branches.
         graph.Connect(otsu.Id, ThresholdNodeBase.MaskPort, components.Id, ConnectedComponentsNode.InputPort);
-        graph.Connect(components.Id, ConnectedComponentsNode.LabelsPort, measure.Id, MeasureObjectsNode.InputPort);
+        graph.Connect(otsu.Id, ThresholdNodeBase.MaskPort, measure.Id, MeasureObjectsNode.InputPort);
 
         using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
 
+        Assert.Equal(3, cache.GetNumber(components.Id, ConnectedComponentsNode.CountPort));
         Assert.Equal(3, cache.GetNumber(measure.Id, MeasureObjectsNode.CountPort));
         Assert.Equal(200, cache.GetNumber(measure.Id, MeasureObjectsNode.TotalAreaPort));
         Assert.Equal(200.0 / 3, cache.GetNumber(measure.Id, MeasureObjectsNode.MeanAreaPort));
