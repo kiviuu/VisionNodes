@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -15,27 +16,33 @@ using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
+using VisionNodes.Core.Serialization;
 
 namespace VisionNodes.App.ViewModels.Editor;
 
 /// <summary>
-/// The node editor: keeps the Core <see cref="Graph"/> and the canvas ViewModels in sync and
-/// re-evaluates the graph after every change.
+/// The node editor: keeps the Core <see cref="Graph"/> and the canvas ViewModels in sync,
+/// re-evaluates the graph after every change and records undo history.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Rule: every edit goes to the Core graph FIRST, and the ViewModels follow only if Core accepted it.
-/// The graph validates (types, one wire per input, no cycles), the ViewModels just mirror the result.
+/// Rule 1: every edit goes to the Core graph FIRST, and the ViewModels follow only if Core accepted it.
+/// Rule 2: every user edit runs inside <see cref="Edit"/>, which records it in the undo history.
+/// Rule 3: replacing the whole graph (New, Open, Undo, Redo) always goes through <see cref="ReplaceGraph"/>.
 /// </para>
 /// <para>No Nodify types here: the view (EditorView.axaml) is the only place that knows the canvas library.</para>
 /// </remarks>
 public partial class EditorViewModel : ViewModelBase
 {
+    private static readonly Point DefaultLoadPosition = new(60, 120);
+    private static readonly Point DefaultOutputPosition = new(480, 120);
+
     private readonly NodeRegistry _registry;
     private readonly IFileDialogService _dialogs;
-    private readonly Graph _graph = new();
     private readonly EvaluationSession _session = new(thumbnailSize: 160);
-    private readonly NodeViewModel _outputNode;
+    private readonly EditorHistory _history;
+    private Graph _graph = new();
+    private NodeViewModel _outputNode = null!; // set by ReplaceGraph in the constructor
     private bool _refreshQueued;
 
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs)
@@ -46,11 +53,11 @@ public partial class EditorViewModel : ViewModelBase
         SelectedNodes.CollectionChanged += OnSelectedNodesChanged;
         AddNodeMenu = BuildAddNodeMenu(registry);
 
-        // Starting graph: Load image -> Output, already wired, so opening an image shows it at once.
-        NodeViewModel load = AddNode(new LoadImageNode(), new Point(60, 120));
-        _outputNode = AddNode(new OutputNode(), new Point(480, 120));
-        Connect(load.Outputs[0], _outputNode.Inputs[0]);
-        SelectedNodes.Clear(); // start with nothing selected -> the preview shows the Output
+        ReplaceGraph(CreateDefaultGraph());
+
+        // The history starts AFTER the default graph exists: its first snapshot is "the new document".
+        _history = new EditorHistory(CaptureSnapshot, RestoreSnapshot);
+        _history.Changed += OnHistoryChanged;
     }
 
     /// <summary>Nodes on the canvas (Nodify's ItemsSource).</summary>
@@ -61,8 +68,7 @@ public partial class EditorViewModel : ViewModelBase
 
     /// <summary>
     /// The editor's selection, bound to Nodify's SelectedItems. Avalonia keeps a bound SelectedItems
-    /// collection and the control's selection model in sync in BOTH directions: clicking a node adds
-    /// it here, and Clear() + Add() here selects exactly that node on the canvas.
+    /// collection and the control's selection model in sync in BOTH directions.
     /// </summary>
     public ObservableCollection<NodeViewModel> SelectedNodes { get; } = new();
 
@@ -87,25 +93,136 @@ public partial class EditorViewModel : ViewModelBase
     [ObservableProperty]
     public partial Bitmap? Preview { get; set; }
 
+    /// <summary>Last message for the user (left side of the status bar).</summary>
     [ObservableProperty]
     public partial string StatusText { get; set; } = "Open an image to start.";
+
+    /// <summary>
+    /// Result of the last evaluation (right side of the status bar). Separate from StatusText, so a
+    /// re-evaluation right after "Undone: ..." or "Saved ..." does not wipe that message.
+    /// </summary>
+    [ObservableProperty]
+    public partial string EvaluationInfo { get; set; } = "";
+
+    /// <summary>Unsaved changes exist (shown as "*" in the window title).</summary>
+    public bool IsDirty => _history.IsDirty;
+
+    /// <summary>Menu text, e.g. "Undo Add node".</summary>
+    public string UndoText => _history.UndoDescription is { } d ? $"Undo {d}" : "Undo";
+
+    public string RedoText => _history.RedoDescription is { } d ? $"Redo {d}" : "Redo";
+
+    // ---- documents (used by MainViewModel) ----
+
+    /// <summary>Starts a new, empty document: Load image -> Output.</summary>
+    public void NewDocument()
+    {
+        ReplaceGraph(CreateDefaultGraph());
+        _history.Reset(markSaved: true);
+    }
+
+    /// <summary>The current graph as a document; file paths relative to <paramref name="projectDirectory"/>.</summary>
+    public GraphDocument CaptureDocument(string? projectDirectory) =>
+        GraphSerializer.ToDocument(_graph, _registry, projectDirectory,
+            Nodes.ToDictionary(n => n.Node.Id, n => new NodePosition(n.Location.X, n.Location.Y)));
+
+    /// <summary>Replaces the editor content with a loaded document. Returns warnings to show to the user.</summary>
+    /// <exception cref="System.IO.InvalidDataException">The document cannot be turned into a graph.</exception>
+    public IReadOnlyList<string> LoadDocument(GraphDocument document, string projectDirectory)
+    {
+        // FromDocument throws before anything is touched, so a broken file leaves the editor as it was.
+        GraphLoadResult loaded = GraphSerializer.FromDocument(document, _registry, projectDirectory);
+        var warnings = loaded.Warnings.ToList(); // ReplaceGraph may add its own (missing Output...)
+        ReplaceGraph(loaded, warnings);
+        _history.Reset(markSaved: true);
+        return warnings;
+    }
+
+    /// <summary>The current state has been written to disk.</summary>
+    public void MarkSaved() => _history.MarkSaved();
+
+    // ---- undo / redo ----
+
+    [RelayCommand(CanExecute = nameof(CanUndo))]
+    private void Undo()
+    {
+        string? description = _history.UndoDescription;
+        _history.Undo();
+        StatusText = $"Undone: {description}.";
+    }
+
+    private bool CanUndo() => _history.CanUndo;
+
+    [RelayCommand(CanExecute = nameof(CanRedo))]
+    private void Redo()
+    {
+        string? description = _history.RedoDescription;
+        _history.Redo();
+        StatusText = $"Redone: {description}.";
+    }
+
+    private bool CanRedo() => _history.CanRedo;
+
+    private void OnHistoryChanged(object? sender, EventArgs e)
+    {
+        UndoCommand.NotifyCanExecuteChanged();
+        RedoCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsDirty));
+        OnPropertyChanged(nameof(UndoText));
+        OnPropertyChanged(nameof(RedoText));
+    }
+
+    /// <summary>
+    /// Runs one user edit and records it as one undo step. A parameter burst still waiting in the
+    /// history timer is recorded FIRST, as its own step, so the two never merge.
+    /// </summary>
+    private void Edit(string description, Action change)
+    {
+        _history.FlushPending();
+        change();
+        _history.Commit(description); // records nothing if the edit changed nothing (e.g. rejected wire)
+    }
+
+    /// <summary>Nodify finished dragging nodes (ItemsDragCompletedCommand): the move is one undo step.</summary>
+    [RelayCommand]
+    private void NodesMoved() => _history.Commit("Move nodes");
+
+    private void OnParameterChanged()
+    {
+        RequestRefresh();
+        _history.CommitLater("Change parameter"); // merged with the rest of the slider drag
+    }
+
+    /// <summary>Snapshot for the history: the document with ABSOLUTE paths, as a JSON string.</summary>
+    private string CaptureSnapshot() =>
+        JsonSerializer.Serialize(CaptureDocument(projectDirectory: null), GraphJsonOptions.Instance);
+
+    private void RestoreSnapshot(string snapshot)
+    {
+        // Keep the selection across undo/redo: the restored nodes have the same ids.
+        HashSet<Guid> selected = SelectedNodes.Select(n => n.Node.Id).ToHashSet();
+        GraphDocument document = JsonSerializer.Deserialize<GraphDocument>(snapshot, GraphJsonOptions.Instance)!;
+        ReplaceGraph(GraphSerializer.FromDocument(document, _registry, projectDirectory: null), selectIds: selected);
+    }
 
     // ---- adding nodes ----
 
     /// <summary>Adds a node in the visible part of the canvas (palette button / double-click).</summary>
-    public NodeViewModel AddNode(NodeDescriptor descriptor)
+    public void AddNode(NodeDescriptor descriptor)
     {
         // Cascade new nodes a little, so several added in a row do not hide each other.
         double offset = 40 + 30 * (Nodes.Count % 8);
-        return AddNode(descriptor.Create(), ViewportLocation + new Point(offset + 200, offset));
+        Edit($"Add {descriptor.DisplayName}",
+            () => AddNode(descriptor.Create(), ViewportLocation + new Point(offset + 200, offset)));
     }
 
     /// <summary>Context menu: adds the node exactly where the user right-clicked.</summary>
     [RelayCommand]
-    private void AddNodeAtMenuLocation(NodeDescriptor descriptor) => AddNode(descriptor.Create(), MenuLocation);
+    private void AddNodeAtMenuLocation(NodeDescriptor descriptor) =>
+        Edit($"Add {descriptor.DisplayName}", () => AddNode(descriptor.Create(), MenuLocation));
 
     /// <summary>"Open image": reuse the selected Load node, or the first empty one, or create a new one.</summary>
-    public void OpenImage(string path)
+    public void OpenImage(string path) => Edit("Open image", () =>
     {
         NodeViewModel loadNode = SelectedNode?.Node is LoadImageNode
             ? SelectedNode
@@ -115,22 +232,24 @@ public partial class EditorViewModel : ViewModelBase
         ((LoadImageNode)loadNode.Node).FilePath = path;
         loadNode.ReloadParameters(); // the path was set behind the panel's back
         RequestRefresh();
-    }
+    });
 
     private NodeViewModel AddNode(Node node, Point location)
     {
         _graph.AddNode(node);
-        var viewModel = new NodeViewModel(node, _registry.GetDescriptor(node), location, _dialogs, RequestRefresh);
+        NodeViewModel viewModel = CreateNodeViewModel(node, location);
         Nodes.Add(viewModel);
 
-        // Select ONLY the new node. (Before, the previous selection stayed and the new node was added
-        // to it, so a later move or delete unexpectedly affected several nodes.)
+        // Select ONLY the new node.
         SelectedNodes.Clear();
         SelectedNodes.Add(viewModel);
 
         RequestRefresh();
         return viewModel;
     }
+
+    private NodeViewModel CreateNodeViewModel(Node node, Point location) =>
+        new(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged);
 
     /// <summary>
     /// One submenu per category, one entry per node type. Every entry runs the same command with its
@@ -148,7 +267,10 @@ public partial class EditorViewModel : ViewModelBase
     // ---- connecting ----
 
     /// <summary>Called when a wire is dropped on a connector (see PendingConnectionViewModel).</summary>
-    public void Connect(ConnectorViewModel first, ConnectorViewModel second)
+    public void Connect(ConnectorViewModel first, ConnectorViewModel second) =>
+        Edit("Connect", () => ConnectCore(first, second));
+
+    private void ConnectCore(ConnectorViewModel first, ConnectorViewModel second)
     {
         // The user may drag in either direction: from an output to an input or the other way round.
         if (first.IsInput == second.IsInput)
@@ -178,8 +300,7 @@ public partial class EditorViewModel : ViewModelBase
 
     /// <summary>
     /// A wire is being dragged from <paramref name="source"/>: grey out every connector that could not
-    /// accept it. Uses exactly the same Core check as the real connection (Graph.CanConnect), so what
-    /// looks connectable IS connectable.
+    /// accept it. Uses the same Core check as the real connection (Graph.CanConnect).
     /// </summary>
     public void BeginConnectionDrag(ConnectorViewModel source)
     {
@@ -216,19 +337,22 @@ public partial class EditorViewModel : ViewModelBase
         {
             return;
         }
-        foreach (ConnectionViewModel connection in Connections.Where(c => c.Source == connector || c.Target == connector).ToList())
+        Edit("Disconnect", () =>
         {
-            _graph.Disconnect(connection.Model);
-            Connections.Remove(connection);
-        }
-        UpdateConnectedFlags();
-        RequestRefresh();
+            foreach (ConnectionViewModel connection in Connections.Where(c => c.Source == connector || c.Target == connector).ToList())
+            {
+                _graph.Disconnect(connection.Model);
+                Connections.Remove(connection);
+            }
+            UpdateConnectedFlags();
+            RequestRefresh();
+        });
     }
 
     // ---- deleting ----
 
     [RelayCommand]
-    private void DeleteSelection()
+    private void DeleteSelection() => Edit("Delete", () =>
     {
         List<NodeViewModel> toDelete = SelectedNodes.Where(n => !n.IsOutput).ToList(); // Output stays
         if (toDelete.Count < SelectedNodes.Count)
@@ -246,6 +370,88 @@ public partial class EditorViewModel : ViewModelBase
         }
         UpdateConnectedFlags();
         RequestRefresh();
+    });
+
+    // ---- replacing the whole graph (New, Open, Undo, Redo) ----
+
+    /// <summary>"Load image -> Output", already wired, so opening an image shows it at once.</summary>
+    private static GraphLoadResult CreateDefaultGraph()
+    {
+        var graph = new Graph();
+        var load = graph.AddNode(new LoadImageNode());
+        var output = graph.AddNode(new OutputNode());
+        graph.Connect(load.Id, LoadImageNode.OutputPort, output.Id, OutputNode.InputPort);
+
+        var positions = new Dictionary<Guid, NodePosition>
+        {
+            [load.Id] = new(DefaultLoadPosition.X, DefaultLoadPosition.Y),
+            [output.Id] = new(DefaultOutputPosition.X, DefaultOutputPosition.Y)
+        };
+        return new GraphLoadResult(graph, positions, []);
+    }
+
+    /// <summary>
+    /// Throws away all canvas ViewModels and builds new ones for <paramref name="loaded"/>.
+    /// The single place where a whole graph is swapped, so New, Open, Undo and Redo all behave alike.
+    /// </summary>
+    private void ReplaceGraph(GraphLoadResult loaded, List<string>? warnings = null, IReadOnlySet<Guid>? selectIds = null)
+    {
+        foreach (NodeViewModel node in Nodes)
+        {
+            node.Dispose(); // releases thumbnails (native memory)
+        }
+        SelectedNodes.Clear();
+        Connections.Clear();
+        Nodes.Clear();
+
+        _graph = loaded.Graph;
+        var positions = new Dictionary<Guid, NodePosition>(loaded.Positions);
+        OutputNode output = EnsureSingleOutput(_graph, positions, warnings ?? []);
+
+        foreach (Node node in _graph.Nodes)
+        {
+            NodePosition p = positions.GetValueOrDefault(node.Id);
+            Nodes.Add(CreateNodeViewModel(node, new Point(p.X, p.Y)));
+        }
+        _outputNode = Nodes.First(n => n.Node == output);
+
+        // Wires: find the two connector ViewModels for each Core connection.
+        Dictionary<Guid, NodeViewModel> byId = Nodes.ToDictionary(n => n.Node.Id);
+        foreach (Connection connection in _graph.Connections)
+        {
+            ConnectorViewModel source = byId[connection.SourceNodeId].Outputs.First(c => c.Port.Id == connection.SourcePortId);
+            ConnectorViewModel target = byId[connection.TargetNodeId].Inputs.First(c => c.Port.Id == connection.TargetPortId);
+            Connections.Add(new ConnectionViewModel(source, target, connection));
+        }
+        UpdateConnectedFlags();
+
+        foreach (NodeViewModel node in Nodes.Where(n => selectIds?.Contains(n.Node.Id) == true))
+        {
+            SelectedNodes.Add(node);
+        }
+        RequestRefresh();
+    }
+
+    /// <summary>
+    /// The editor rule "exactly one Output" applied to a loaded graph: add one if missing (e.g. a hand
+    /// written file), drop extra ones. The graph itself allows any number (see OutputNode).
+    /// </summary>
+    private static OutputNode EnsureSingleOutput(Graph graph, Dictionary<Guid, NodePosition> positions, List<string> warnings)
+    {
+        List<OutputNode> outputs = graph.Nodes.OfType<OutputNode>().ToList();
+        if (outputs.Count == 0)
+        {
+            OutputNode added = graph.AddNode(new OutputNode());
+            positions[added.Id] = new NodePosition(DefaultOutputPosition.X, DefaultOutputPosition.Y);
+            warnings.Add("The project had no Output node; one was added.");
+            return added;
+        }
+        foreach (OutputNode extra in outputs.Skip(1))
+        {
+            graph.RemoveNode(extra.Id);
+            warnings.Add("The project had more than one Output node; extra ones were removed.");
+        }
+        return outputs[0];
     }
 
     // ---- helpers ----
@@ -309,7 +515,6 @@ public partial class EditorViewModel : ViewModelBase
 
     private async Task RefreshAsync()
     {
-        StatusText = "Processing...";
         try
         {
             // Nothing selected -> show the pipeline result (the Output node's input).
@@ -325,8 +530,8 @@ public partial class EditorViewModel : ViewModelBase
                 node.Apply(report, PreviewSourceOf(node));
             }
             Preview = report.FullResolution is { } full ? MatBitmapConverter.ToBitmap(full) : null;
-            StatusText = $"Done: {report.Stats.Computed} computed, {report.Stats.Reused} reused."
-                         + (SelectedNode is null ? " Preview: Output." : $" Preview: {SelectedNode.Title}.");
+            EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused · Preview: "
+                             + (SelectedNode?.Title ?? "Output");
         }
         catch (Exception ex)
         {

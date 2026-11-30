@@ -17,4 +17,10 @@ public interface IFileDialogService
 
     /// <summary>Asks the user for a folder. Returns its full path, or null when cancelled.</summary>
     Task<string?> PickFolderAsync();
+
+    /// <summary>Asks for a VisionNodes project to open. Returns its full path, or null when cancelled.</summary>
+    Task<string?> OpenProjectAsync();
+
+    /// <summary>Asks where to save the project. Returns the full path, or null when cancelled.</summary>
+    Task<string?> SaveProjectAsync(string suggestedFileName);
 }

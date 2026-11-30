@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,23 +10,30 @@ using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels.Editor;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
+using VisionNodes.Core.Serialization;
 
 namespace VisionNodes.App.ViewModels;
 
 /// <summary>
-/// The main window: palette and toolbar around the node editor.
+/// The main window: palette, menu and the project file (new / open / save) around the node editor.
 /// All graph logic lives in <see cref="EditorViewModel"/>.
 /// </summary>
 public partial class MainViewModel : ViewModelBase
 {
     private readonly IFileDialogService _fileDialogs;
+    private readonly IMessageDialogService _messages;
 
-    public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs)
+    public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages)
     {
         _fileDialogs = fileDialogs;
+        _messages = messages;
+
         // Every node type except Output: there is exactly one, created by the editor and never deleted.
         Palette = registry.Nodes.Where(d => d.NodeType != typeof(OutputNode)).ToList();
         Editor = new EditorViewModel(registry, fileDialogs);
+
+        // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
+        Editor.PropertyChanged += OnEditorPropertyChanged;
     }
 
     public EditorViewModel Editor { get; }
@@ -33,6 +43,26 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddNodeCommand))]
     public partial NodeDescriptor? SelectedPaletteItem { get; set; }
+
+    /// <summary>Full path of the open project file; null for a document that was never saved.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DocumentName), nameof(WindowTitle))]
+    public partial string? ProjectPath { get; set; }
+
+    public string DocumentName => ProjectPath is null ? "Untitled" : Path.GetFileNameWithoutExtension(ProjectPath);
+
+    /// <summary>"*Pipeline - VisionNodes" - the usual way desktop apps show unsaved changes.</summary>
+    public string WindowTitle => $"{(Editor.IsDirty ? "*" : "")}{DocumentName} - VisionNodes";
+
+    private void OnEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(EditorViewModel.IsDirty))
+        {
+            OnPropertyChanged(nameof(WindowTitle));
+        }
+    }
+
+    // ---- nodes ----
 
     [RelayCommand(CanExecute = nameof(CanAddNode))]
     private void AddNode() => Editor.AddNode(SelectedPaletteItem!);
@@ -47,5 +77,104 @@ public partial class MainViewModel : ViewModelBase
         {
             Editor.OpenImage(path);
         }
+    }
+
+    // ---- project file ----
+
+    [RelayCommand]
+    private async Task NewProjectAsync()
+    {
+        if (!await ConfirmDiscardChangesAsync())
+        {
+            return;
+        }
+        Editor.NewDocument();
+        ProjectPath = null;
+        Editor.StatusText = "New project.";
+    }
+
+    [RelayCommand]
+    private async Task OpenProjectAsync()
+    {
+        if (!await ConfirmDiscardChangesAsync())
+        {
+            return;
+        }
+        string? path = await _fileDialogs.OpenProjectAsync();
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            GraphDocument document = await GraphDocumentFile.LoadAsync(path);
+            IReadOnlyList<string> warnings = Editor.LoadDocument(document, Path.GetDirectoryName(path)!);
+            ProjectPath = path;
+            Editor.StatusText = warnings.Count == 0
+                ? $"Opened {Path.GetFileName(path)}."
+                : $"Opened {Path.GetFileName(path)} with {warnings.Count} warning(s): {string.Join(" ", warnings)}";
+        }
+        // The exceptions Core documents for broken or unreadable files - not "catch everything":
+        // a real bug should still surface instead of being shown as "cannot open".
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException
+                                       or UnauthorizedAccessException)
+        {
+            Editor.StatusText = $"Cannot open {Path.GetFileName(path)}: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private Task SaveAsync() => SaveCoreAsync(saveAs: false);
+
+    [RelayCommand]
+    private Task SaveAsAsync() => SaveCoreAsync(saveAs: true);
+
+    /// <returns>True when the project was saved (false: cancelled or failed).</returns>
+    private async Task<bool> SaveCoreAsync(bool saveAs)
+    {
+        string? path = ProjectPath;
+        if (saveAs || path is null)
+        {
+            path = await _fileDialogs.SaveProjectAsync($"{DocumentName}.{FileDialogService.ProjectExtension}");
+            if (path is null)
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            // Paths of images are stored relative to the project folder, so the folder can be moved.
+            GraphDocument document = Editor.CaptureDocument(Path.GetDirectoryName(path)!);
+            await GraphDocumentFile.SaveAsync(path, document); // atomic: temp file + rename
+            Editor.MarkSaved();
+            ProjectPath = path;
+            Editor.StatusText = $"Saved {Path.GetFileName(path)}.";
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Editor.StatusText = $"Cannot save {Path.GetFileName(path)}: {ex.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// "Save changes before continuing?" Returns true when it is OK to throw the current document away
+    /// (nothing unsaved, saved now, or the user chose "Don't save").
+    /// </summary>
+    public async Task<bool> ConfirmDiscardChangesAsync()
+    {
+        if (!Editor.IsDirty)
+        {
+            return true;
+        }
+        return await _messages.AskSaveChangesAsync(DocumentName) switch
+        {
+            UnsavedChangesChoice.Save => await SaveCoreAsync(saveAs: false),
+            UnsavedChangesChoice.DontSave => true,
+            _ => false
+        };
     }
 }

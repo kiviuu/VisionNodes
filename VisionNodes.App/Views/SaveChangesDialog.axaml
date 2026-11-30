@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="VisionNodes.App.Views.SaveChangesDialog"
+        Title="VisionNodes"
+        SizeToContent="WidthAndHeight"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <!--
+      A modal dialog is an ordinary Window:
+      - SizeToContent: the window takes the size of its content (no fixed Width/Height),
+      - CenterOwner: opens centred on the window passed to ShowDialog,
+      - the result is given back with Close(value) in code-behind.
+      No ViewModel: the dialog has no state worth binding, three buttons are enough.
+    -->
+
+    <StackPanel Margin="20" Spacing="16" MaxWidth="420">
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <!-- IsDefault: Enter presses this button. IsCancel: Escape presses this one. -->
+            <Button Content="Save" IsDefault="True" Click="OnSave" />
+            <Button Content="Don't save" Click="OnDontSave" />
+            <Button Content="Cancel" IsCancel="True" Click="OnCancel" />
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -160,6 +160,7 @@
                          ViewportLocation="{Binding ViewportLocation, Mode=TwoWay}"
                          ViewportZoom="{Binding ViewportZoom, Mode=TwoWay}"
                          DisconnectConnectorCommand="{Binding DisconnectConnectorCommand}"
+                         ItemsDragCompletedCommand="{Binding NodesMovedCommand}"
                          Background="{StaticResource GridBrush}">
 
         <!-- Delete key removes the selected nodes (only while the canvas has keyboard focus). -->

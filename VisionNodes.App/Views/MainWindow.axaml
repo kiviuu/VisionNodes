@@ -6,11 +6,11 @@
         x:Class="VisionNodes.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
-        Title="VisionNodes"
+        Title="{Binding WindowTitle}"
         Width="1400" Height="850">
 
     <!--
-      Layout:  palette | node editor | preview + parameters of the selected node.
+      Layout:  menu / palette | node editor | preview + parameters of the selected node / status bar.
       x:DataType: every {Binding} below is compiled against MainViewModel (compile-time checked).
     -->
 
@@ -21,21 +21,57 @@
         </Style>
     </Window.Styles>
 
+    <!--
+      Keyboard shortcuts for the whole window. They work through the normal (bubbling) key events,
+      so a focused TextBox handles its own Ctrl+Z (undo typing) first and the editor's Undo only
+      runs when the key reaches the window. (Delete stays on the canvas: see EditorView.)
+    -->
+    <Window.KeyBindings>
+        <KeyBinding Gesture="Ctrl+N" Command="{Binding NewProjectCommand}" />
+        <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenProjectCommand}" />
+        <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+S" Command="{Binding SaveAsCommand}" />
+        <KeyBinding Gesture="Ctrl+Z" Command="{Binding Editor.UndoCommand}" />
+        <KeyBinding Gesture="Ctrl+Y" Command="{Binding Editor.RedoCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding Editor.RedoCommand}" />
+    </Window.KeyBindings>
+
     <DockPanel>
 
-        <!-- Toolbar -->
-        <Border DockPanel.Dock="Top" Padding="8" BorderBrush="#30808080" BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Open image..." Command="{Binding OpenImageCommand}" />
-                <Button Content="Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" />
-                <TextBlock VerticalAlignment="Center" Opacity="0.6" Margin="12,0,0,0"
-                           Text="Right-click canvas: add node · Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected · Wheel zooms, right drag pans" />
-            </StackPanel>
+        <!--
+          Menu bar. "_" before a letter = access key (Alt+F opens File). InputGesture only DISPLAYS the
+          shortcut next to the item; the shortcut itself is the KeyBinding above.
+        -->
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="_File">
+                <MenuItem Header="_New project" Command="{Binding NewProjectCommand}" InputGesture="Ctrl+N" />
+                <MenuItem Header="_Open project..." Command="{Binding OpenProjectCommand}" InputGesture="Ctrl+O" />
+                <MenuItem Header="_Save" Command="{Binding SaveCommand}" InputGesture="Ctrl+S" />
+                <MenuItem Header="Save _as..." Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
+                <Separator />
+                <MenuItem Header="Open _image..." Command="{Binding OpenImageCommand}" />
+            </MenuItem>
+            <MenuItem Header="_Edit">
+                <!-- The headers come from the history: "Undo Add Gaussian blur". -->
+                <MenuItem Header="{Binding Editor.UndoText}" Command="{Binding Editor.UndoCommand}" InputGesture="Ctrl+Z" />
+                <MenuItem Header="{Binding Editor.RedoText}" Command="{Binding Editor.RedoCommand}" InputGesture="Ctrl+Y" />
+                <Separator />
+                <MenuItem Header="_Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" InputGesture="Delete" />
+            </MenuItem>
+        </Menu>
+
+        <!-- Hints -->
+        <Border DockPanel.Dock="Top" Padding="8,4" BorderBrush="#30808080" BorderThickness="0,0,0,1">
+            <TextBlock Opacity="0.6" FontSize="12"
+                       Text="Right-click canvas: add node · Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected · Wheel zooms, right drag pans" />
         </Border>
 
-        <!-- Status bar -->
+        <!-- Status bar: message on the left, last evaluation on the right. -->
         <Border DockPanel.Dock="Bottom" Padding="8,4" BorderBrush="#30808080" BorderThickness="0,1,0,0">
-            <TextBlock Text="{Binding Editor.StatusText}" />
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Editor.EvaluationInfo}" Opacity="0.7" />
+                <TextBlock Text="{Binding Editor.StatusText}" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
         </Border>
 
         <!--

@@ -9,12 +9,22 @@ namespace VisionNodes.App.Services;
 /// <param name="topLevel">The window that owns the dialogs (they open on top of it).</param>
 public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
 {
+    /// <summary>File extension of VisionNodes projects (a JSON GraphDocument inside).</summary>
+    public const string ProjectExtension = "vnproj";
+
     private static readonly FilePickerFileType Images = new("Images")
     {
         // Patterns are used on Windows and Linux, MIME types/UTIs on macOS and mobile.
         Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.tif", "*.tiff", "*.webp"],
         MimeTypes = ["image/*"],
         AppleUniformTypeIdentifiers = ["public.image"]
+    };
+
+    private static readonly FilePickerFileType Projects = new("VisionNodes project")
+    {
+        Patterns = [$"*.{ProjectExtension}"],
+        MimeTypes = ["application/json"],
+        AppleUniformTypeIdentifiers = ["public.json"]
     };
 
     public async Task<string?> OpenImageAsync()
@@ -41,5 +51,29 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
             AllowMultiple = false
         });
         return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+    }
+
+    public async Task<string?> OpenProjectAsync()
+    {
+        IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open project",
+            AllowMultiple = false,
+            FileTypeFilter = [Projects]
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    public async Task<string?> SaveProjectAsync(string suggestedFileName)
+    {
+        IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save project",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = ProjectExtension, // added when the user types a name without extension
+            FileTypeChoices = [Projects],
+            ShowOverwritePrompt = true           // the OS asks "replace existing file?"
+        });
+        return file?.TryGetLocalPath();
     }
 }
