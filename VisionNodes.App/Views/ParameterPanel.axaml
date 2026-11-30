@@ -32,10 +32,10 @@
                       default anyway; writing it out makes the intent obvious.)
                       IsSnapToTickEnabled + TickFrequency=1: whole numbers only, for int parameters.
                     -->
-                    <Slider Value="{Binding Value, Mode=TwoWay}"
-                            Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
+                    <Slider Value="{Binding SliderValue, Mode=TwoWay}"
+                            Minimum="{Binding SliderMinimum}" Maximum="{Binding SliderMaximum}"
                             IsVisible="{Binding HasRange}"
-                            IsSnapToTickEnabled="{Binding IsInteger}" TickFrequency="1"
+                            IsSnapToTickEnabled="{Binding SnapToTicks}" TickFrequency="1"
                             Margin="0,0,8,0" />
                     <NumericUpDown Grid.Column="1" MinWidth="120"
                                    Value="{Binding UpDownValue, Mode=TwoWay}"

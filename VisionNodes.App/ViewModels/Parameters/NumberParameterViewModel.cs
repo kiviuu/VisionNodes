@@ -14,8 +14,14 @@ public sealed class NumberParameterViewModel : ParameterViewModel
     {
         IsInteger = descriptor.ValueType == typeof(int);
         HasRange = double.IsFinite(descriptor.Min) && double.IsFinite(descriptor.Max);
+        IsLogarithmic = descriptor.IsLogarithmic; // the registry guarantees 0 < Min <= Max < infinity
         Minimum = HasRange ? descriptor.Min : 0;
         Maximum = HasRange ? descriptor.Max : 1;
+
+        // A logarithmic slider simply works on ln(value): moving it by a fixed distance multiplies
+        // the value by a fixed factor. The slider never sees the real value, only its logarithm.
+        SliderMinimum = IsLogarithmic ? Math.Log(Minimum) : Minimum;
+        SliderMaximum = IsLogarithmic ? Math.Log(Maximum) : Maximum;
 
         // NumericUpDown works with decimal (exact base-10 numbers, no 0.1 + 0.2 surprises).
         // Infinite limits cannot be converted to decimal, so "no limit" becomes decimal's own range.
@@ -35,6 +41,22 @@ public sealed class NumberParameterViewModel : ParameterViewModel
 
     public double Maximum { get; }
 
+    public bool IsLogarithmic { get; }
+
+    /// <summary>Ticks make sense only for whole numbers on a linear slider.</summary>
+    public bool SnapToTicks => IsInteger && !IsLogarithmic;
+
+    public double SliderMinimum { get; }
+
+    public double SliderMaximum { get; }
+
+    /// <summary>Bound to the Slider: the value itself, or its natural logarithm on a logarithmic scale.</summary>
+    public double SliderValue
+    {
+        get => IsLogarithmic ? Math.Log(Value) : Value;
+        set => Value = IsLogarithmic ? Math.Exp(value) : value;
+    }
+
     public decimal UpDownMinimum { get; }
 
     public decimal UpDownMaximum { get; }
@@ -43,7 +65,7 @@ public sealed class NumberParameterViewModel : ParameterViewModel
 
     public string FormatString { get; }
 
-    /// <summary>Bound to the Slider (which uses double).</summary>
+    /// <summary>The real parameter value (double view of a double or int parameter).</summary>
     public double Value
     {
         get => Convert.ToDouble(GetValue());
@@ -56,7 +78,8 @@ public sealed class NumberParameterViewModel : ParameterViewModel
             object typed = IsInteger ? (object)(int)Math.Round(value) : value;
             if (SetValue(typed))
             {
-                // The same value is shown by two controls; tell the other one too.
+                // The same value is shown by two controls; tell both of them.
+                OnPropertyChanged(nameof(SliderValue));
                 OnPropertyChanged(nameof(UpDownValue));
             }
         }
@@ -78,6 +101,7 @@ public sealed class NumberParameterViewModel : ParameterViewModel
     public override void Reload()
     {
         OnPropertyChanged(nameof(Value));
+        OnPropertyChanged(nameof(SliderValue));
         OnPropertyChanged(nameof(UpDownValue));
     }
 }

@@ -65,6 +65,13 @@ internal sealed class ReadOnlyParamNode : PortsOnlyNode
     public double Value => 1;
 }
 
+[Node("test.log-from-zero", "Logarithmic from zero")]
+internal sealed class LogFromZeroNode : PortsOnlyNode
+{
+    [Param("Value", Min = 0, Max = 10, Logarithmic = true)] // log(0) = -infinity
+    public double Value { get; set; }
+}
+
 [Node("test.no-default-ctor", "No default ctor")]
 internal sealed class NoDefaultCtorNode : PortsOnlyNode
 {
@@ -136,6 +143,7 @@ public class NodeRegistryTests
     [InlineData(typeof(ListParamNode))]
     [InlineData(typeof(RangeOnBoolNode))]
     [InlineData(typeof(ReadOnlyParamNode))]
+    [InlineData(typeof(LogFromZeroNode))]
     [InlineData(typeof(NoDefaultCtorNode))]
     [InlineData(typeof(ImageFilterNode))] // no [Node] attribute
     public void InvalidNodeClasses_AreRejectedAtRegistration(Type nodeType)

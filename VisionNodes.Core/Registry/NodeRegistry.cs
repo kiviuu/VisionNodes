@@ -147,5 +147,10 @@ public sealed class NodeRegistry
         {
             throw new InvalidOperationException($"Parameter {where}: {param.Kind} requires a string property.");
         }
+        // log(0) is -infinity and log of a negative number does not exist.
+        if (param.Logarithmic && (!isNumeric || !(param.Min > 0) || !double.IsFinite(param.Max)))
+        {
+            throw new InvalidOperationException($"Parameter {where}: a logarithmic scale needs a number with 0 < Min <= Max < infinity.");
+        }
     }
 }

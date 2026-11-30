@@ -19,7 +19,11 @@ public sealed class ParameterDescriptor
         Min = attribute.Min;
         Max = attribute.Max;
         Kind = attribute.Kind;
+        IsLogarithmic = attribute.Logarithmic;
     }
+
+    /// <summary>The UI slider should use a logarithmic scale (see <see cref="ParamAttribute.Logarithmic"/>).</summary>
+    public bool IsLogarithmic { get; }
 
     /// <summary>Property name, e.g. "Sigma". Also the key in the saved node state (camelCase).</summary>
     public string Name => _property.Name;

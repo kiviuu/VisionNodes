@@ -45,6 +45,13 @@ public sealed class ParamAttribute : Attribute
 
     public double Max { get; set; } = double.PositiveInfinity;
 
+    /// <summary>
+    /// Slider moves on a logarithmic scale: equal slider steps multiply the value by equal factors
+    /// (0.1 -> 1 takes as much slider as 1 -> 10). Right for parameters whose useful values span
+    /// orders of magnitude, like a blur sigma. Requires a finite range with Min &gt; 0.
+    /// </summary>
+    public bool Logarithmic { get; set; }
+
     public ParamKind Kind { get; set; } = ParamKind.Default;
 
     public string? Description { get; set; }

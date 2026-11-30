@@ -18,7 +18,9 @@ public sealed class GaussianBlurNode : Node
     }
 
     /// <summary>Standard deviation of the Gaussian, in pixels. Bigger = stronger blur. Must be &gt; 0.</summary>
-    [Param("Sigma", Min = 0.1, Max = 50, Description = "Standard deviation in pixels.")]
+    // Logarithmic: the visible difference between sigma 0.5 and 1 is as large as between 10 and 20.
+    // On a linear 0.1..50 slider all the interesting values were squeezed into the first few percent.
+    [Param("Sigma", Min = 0.1, Max = 20, Logarithmic = true, Description = "Standard deviation in pixels.")]
     public double Sigma
     {
         get => _sigma;
@@ -33,8 +35,11 @@ public sealed class GaussianBlurNode : Node
     /// <remarks>
     /// A radius instead of OpenCV's "ksize": ksize must be odd, so an even value would be an error.
     /// With a radius every non-negative value is valid - the invalid state simply cannot be expressed.
+    /// The radius only CUTS the Gaussian; it does not make the blur stronger. Beyond about 3 * sigma
+    /// the weights are below 1 % of the centre weight, so a bigger radius changes nothing visible.
     /// </remarks>
-    [Param("Kernel radius", Min = 0, Max = 50, Description = "0 = automatic (derived from Sigma).")]
+    [Param("Kernel radius", Min = 0, Max = 30,
+        Description = "0 = automatic. Truncates the Gaussian: values above ~3 x Sigma change nothing.")]
     public int KernelRadius
     {
         get => _kernelRadius;
