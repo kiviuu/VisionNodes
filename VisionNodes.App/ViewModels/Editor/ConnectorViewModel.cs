@@ -36,4 +36,11 @@ public partial class ConnectorViewModel : ViewModelBase
     /// <summary>Filled circle when a wire is attached, hollow otherwise.</summary>
     [ObservableProperty]
     public partial bool IsConnected { get; set; }
+
+    /// <summary>
+    /// True while a wire is being dragged and this connector could NOT accept it (wrong direction,
+    /// incompatible type, would create a cycle...). The view greys it out and ignores drops on it.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsDimmed { get; set; }
 }

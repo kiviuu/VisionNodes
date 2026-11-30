@@ -9,6 +9,7 @@ using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
 // Both Avalonia and OpenCvSharp define "Point". Importing the whole OpenCvSharp namespace would make
 // every "Point" ambiguous (error CS0104), so only the one OpenCV type used here is imported, as an alias.
@@ -27,16 +28,13 @@ namespace VisionNodes.App.ViewModels.Editor;
 /// </remarks>
 public partial class NodeViewModel : ViewModelBase, IDisposable
 {
-    private readonly Action<NodeViewModel> _selectionChanged;
-
     public NodeViewModel(Node node, NodeDescriptor descriptor, Point location, IFileDialogService dialogs,
-        Action parameterChanged, Action<NodeViewModel> selectionChanged)
+        Action parameterChanged)
     {
         Node = node;
         Title = descriptor.DisplayName;
         Description = descriptor.Description;
         Location = location;
-        _selectionChanged = selectionChanged;
 
         // Ports never change after the node is created, so plain lists are enough (no ObservableCollection).
         Inputs = node.Inputs.Select(p => new ConnectorViewModel(this, p, isInput: true)).ToList();
@@ -66,14 +64,15 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
 
     public bool HasParameters => Parameters.Count > 0;
 
+    /// <summary>The node's own first image output (null for nodes without one, like Output).</summary>
     public OutputRef? PreviewOutput { get; }
+
+    /// <summary>The special, undeletable pipeline result node.</summary>
+    public bool IsOutput => Node is OutputNode;
 
     /// <summary>Top-left corner on the canvas. Two-way: Nodify writes it while the node is dragged.</summary>
     [ObservableProperty]
     public partial Point Location { get; set; }
-
-    [ObservableProperty]
-    public partial bool IsSelected { get; set; }
 
     // [ObservableProperty] on a PARTIAL property: the CommunityToolkit source generator writes
     // the other half of the property (backing field + setter raising PropertyChanged).
@@ -106,7 +105,11 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Takes the outcome, numbers and thumbnail of this node from a fresh report (UI thread).</summary>
-    public void Apply(EvaluationReport report)
+    /// <param name="previewSource">
+    /// Whose image to show as the thumbnail. Usually <see cref="PreviewOutput"/>; for the Output node
+    /// the editor passes the output wired INTO it (it has no image of its own).
+    /// </param>
+    public void Apply(EvaluationReport report, OutputRef? previewSource)
     {
         NodeOutcome? outcome = report.GetOutcome(Node.Id);
         Status = outcome?.Status;
@@ -120,7 +123,7 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
         string joined = string.Join(Environment.NewLine, numbers);
         Values = joined.Length > 0 ? joined : null;
 
-        Mat? thumbnail = PreviewOutput is { } output ? report.GetThumbnail(output.NodeId, output.PortId) : null;
+        Mat? thumbnail = previewSource is { } source ? report.GetThumbnail(source.NodeId, source.PortId) : null;
         Thumbnail = thumbnail is null ? null : MatBitmapConverter.ToBitmap(thumbnail);
     }
 
@@ -130,10 +133,6 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
     /// </summary>
     private static string FormatNumber(double value) =>
         value == Math.Floor(value) && Math.Abs(value) < 1e15 ? value.ToString("N0") : value.ToString("0.##");
-
-    // The editor keeps track of "the" selected node (for the preview and the parameter panel).
-    // Selection is changed by Nodify (click, rubber band) through the IsSelected binding.
-    partial void OnIsSelectedChanged(bool value) => _selectionChanged(this);
 
     // An Avalonia Bitmap holds native (Skia) memory: dispose the replaced one.
     partial void OnThumbnailChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();

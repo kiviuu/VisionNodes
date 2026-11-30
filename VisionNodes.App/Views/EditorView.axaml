@@ -13,6 +13,13 @@
     -->
 
     <UserControl.Resources>
+        <!-- One colour per port type, used by connectors AND wires (a wire takes its source's colour). -->
+        <SolidColorBrush x:Key="PortImageBrush" Color="#4FA3E0" />
+        <SolidColorBrush x:Key="PortGrayBrush" Color="#B4B4B4" />
+        <SolidColorBrush x:Key="PortMaskBrush" Color="#F0C04A" />
+        <SolidColorBrush x:Key="PortLabelsBrush" Color="#C678DD" />
+        <SolidColorBrush x:Key="PortNumberBrush" Color="#7CC67C" />
+
         <!-- Background grid that pans and zooms with the canvas (ViewportTransform comes from the editor). -->
         <DrawingBrush x:Key="GridBrush" TileMode="Tile" DestinationRect="0 0 20 20"
                       Transform="{Binding ViewportTransform, ElementName=Editor}">
@@ -26,19 +33,17 @@
         </DrawingBrush>
 
         <!--
-          How a wire looks. DataType = our ConnectionViewModel; the wire's end points are the anchors
-          of its two connectors, which Nodify keeps up to date while nodes move.
+          A wire: from the anchor of its output connector to the anchor of its input connector.
+          Tag carries the port type name only so that the styles below can colour the wire.
         -->
         <DataTemplate x:Key="ConnectionTemplate" DataType="editor:ConnectionViewModel">
-            <connections:Connection Source="{Binding Source.Anchor}" Target="{Binding Target.Anchor}" />
+            <connections:Connection Source="{Binding Source.Anchor}" Target="{Binding Target.Anchor}"
+                                    Tag="{Binding Source.TypeName}" />
         </DataTemplate>
 
-        <!--
-          The wire that follows the mouse while dragging. Nodify writes Source/Target (TwoWay) and
-          calls the commands; see PendingConnectionViewModel.
-        -->
+        <!-- The wire that follows the mouse while dragging (see PendingConnectionViewModel). -->
         <DataTemplate x:Key="PendingConnectionTemplate" DataType="editor:PendingConnectionViewModel">
-            <connections:PendingConnection IsVisible="{Binding IsVisible}"
+            <connections:PendingConnection IsVisible="{Binding IsVisible, Mode=TwoWay}"
                                            Source="{Binding Source, Mode=TwoWay}"
                                            Target="{Binding Target, Mode=TwoWay}"
                                            StartedCommand="{Binding StartCommand}"
@@ -46,15 +51,14 @@
         </DataTemplate>
 
         <!--
-          ItemContainer = Nodify's wrapper around every node on the canvas (it does dragging and
-          selection). A ControlTheme is Avalonia's way to restyle a control type; BasedOn keeps
-          Nodify's default look and only adds our bindings: position and selection, both two-way.
+          ItemContainer = Nodify's wrapper around every node (dragging, selection). A ControlTheme
+          restyles a control type; BasedOn keeps Nodify's default look. Only the position is bound:
+          SELECTION is not bound per node any more - it goes through SelectedItems on the editor.
         -->
         <ControlTheme x:Key="NodeContainerTheme" x:DataType="editor:NodeViewModel"
                       TargetType="nodify:ItemContainer"
                       BasedOn="{StaticResource {x:Type nodify:ItemContainer}}">
             <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
-            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
         </ControlTheme>
     </UserControl.Resources>
 
@@ -65,15 +69,70 @@
             <Setter Property="Anchor" Value="{Binding Anchor, Mode=TwoWay}" />
             <Setter Property="IsConnected" Value="{Binding IsConnected}" />
             <Setter Property="ToolTip.Tip" Value="{Binding TypeName}" />
+            <Setter Property="Tag" Value="{Binding TypeName}" />
+            <!-- Disabled = cannot be the target of the wire being dragged (greyed out, drop ignored). -->
+            <Setter Property="IsEnabled" Value="{Binding !IsDimmed}" />
         </Style>
         <Style Selector="nodes|NodeOutput" x:DataType="editor:ConnectorViewModel">
             <Setter Property="Header" Value="{Binding Title}" />
             <Setter Property="Anchor" Value="{Binding Anchor, Mode=TwoWay}" />
             <Setter Property="IsConnected" Value="{Binding IsConnected}" />
             <Setter Property="ToolTip.Tip" Value="{Binding TypeName}" />
+            <Setter Property="Tag" Value="{Binding TypeName}" />
+            <Setter Property="IsEnabled" Value="{Binding !IsDimmed}" />
         </Style>
 
-        <!-- Status dot, same classes as in the old pipeline list. -->
+        <!--
+          Colour by port type. "[Tag=BinaryMask]" is a PROPERTY selector: it matches controls whose Tag
+          currently equals "BinaryMask", and re-evaluates when Tag changes. Nodify's connector template
+          draws the circle with BorderBrush, so that is the property to set.
+          ":is(nodes|Connector)" would also work; listing both types keeps it explicit.
+        -->
+        <Style Selector="nodes|NodeInput[Tag=Image], nodes|NodeOutput[Tag=Image]">
+            <Setter Property="BorderBrush" Value="{StaticResource PortImageBrush}" />
+        </Style>
+        <Style Selector="nodes|NodeInput[Tag=GrayImage], nodes|NodeOutput[Tag=GrayImage]">
+            <Setter Property="BorderBrush" Value="{StaticResource PortGrayBrush}" />
+        </Style>
+        <Style Selector="nodes|NodeInput[Tag=BinaryMask], nodes|NodeOutput[Tag=BinaryMask]">
+            <Setter Property="BorderBrush" Value="{StaticResource PortMaskBrush}" />
+        </Style>
+        <Style Selector="nodes|NodeInput[Tag=Labels], nodes|NodeOutput[Tag=Labels]">
+            <Setter Property="BorderBrush" Value="{StaticResource PortLabelsBrush}" />
+        </Style>
+        <Style Selector="nodes|NodeInput[Tag=Number], nodes|NodeOutput[Tag=Number]">
+            <Setter Property="BorderBrush" Value="{StaticResource PortNumberBrush}" />
+        </Style>
+
+        <!-- ":disabled" is a pseudo-class Avalonia sets on controls with IsEnabled = false. -->
+        <Style Selector="nodes|NodeInput:disabled, nodes|NodeOutput:disabled">
+            <Setter Property="Opacity" Value="0.25" />
+        </Style>
+
+        <!-- Wires in the colour of the data they carry. -->
+        <Style Selector="connections|Connection[Tag=Image]">
+            <Setter Property="Stroke" Value="{StaticResource PortImageBrush}" />
+        </Style>
+        <Style Selector="connections|Connection[Tag=GrayImage]">
+            <Setter Property="Stroke" Value="{StaticResource PortGrayBrush}" />
+        </Style>
+        <Style Selector="connections|Connection[Tag=BinaryMask]">
+            <Setter Property="Stroke" Value="{StaticResource PortMaskBrush}" />
+        </Style>
+        <Style Selector="connections|Connection[Tag=Labels]">
+            <Setter Property="Stroke" Value="{StaticResource PortLabelsBrush}" />
+        </Style>
+        <Style Selector="connections|Connection[Tag=Number]">
+            <Setter Property="Stroke" Value="{StaticResource PortNumberBrush}" />
+        </Style>
+
+        <!-- The Output node stands out with an accent border. -->
+        <Style Selector="nodes|Node.output">
+            <Setter Property="BorderBrush" Value="#A855F7" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+
+        <!-- Status dot. -->
         <Style Selector="Ellipse.status">
             <Setter Property="Width" Value="9" />
             <Setter Property="Height" Value="9" />
@@ -92,6 +151,7 @@
 
     <nodify:NodifyEditor x:Name="Editor"
                          ItemsSource="{Binding Nodes}"
+                         SelectedItems="{Binding SelectedNodes}"
                          Connections="{Binding Connections}"
                          PendingConnection="{Binding PendingConnection}"
                          ConnectionTemplate="{StaticResource ConnectionTemplate}"
@@ -108,13 +168,30 @@
         </nodify:NodifyEditor.KeyBindings>
 
         <!--
-          How a NODE looks: matched by type, like the parameter editors. Nodify's Node control
-          draws the header, the input connectors on the left, outputs on the right and our content
-          in the middle.
+          Right click (without dragging) on the canvas: "add node here". The items come from
+          EditorViewModel.AddNodeMenu; the style maps each MenuItemViewModel onto a MenuItem.
+          The menu is OPENED from code-behind (EditorView.axaml.cs explains why). Defining it here
+          still matters: with a ContextMenu present, Nodify suppresses its right-click actions so
+          that a click can show a menu and only a drag pans.
         -->
+        <nodify:NodifyEditor.ContextMenu>
+            <ContextMenu ItemsSource="{Binding AddNodeMenu}">
+                <ContextMenu.Styles>
+                    <Style Selector="MenuItem" x:DataType="editor:MenuItemViewModel">
+                        <Setter Property="Header" Value="{Binding Header}" />
+                        <Setter Property="ItemsSource" Value="{Binding Items}" />
+                        <Setter Property="Command" Value="{Binding Command}" />
+                        <Setter Property="CommandParameter" Value="{Binding CommandParameter}" />
+                    </Style>
+                </ContextMenu.Styles>
+            </ContextMenu>
+        </nodify:NodifyEditor.ContextMenu>
+
+        <!-- How a NODE looks: matched by type. -->
         <nodify:NodifyEditor.DataTemplates>
             <DataTemplate DataType="editor:NodeViewModel">
                 <nodes:Node Input="{Binding Inputs}" Output="{Binding Outputs}"
+                            Classes.output="{Binding IsOutput}"
                             ToolTip.Tip="{Binding Description}">
                     <nodes:Node.Header>
                         <StackPanel Orientation="Horizontal" Spacing="6">

@@ -29,7 +29,7 @@
                 <Button Content="Open image..." Command="{Binding OpenImageCommand}" />
                 <Button Content="Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" />
                 <TextBlock VerticalAlignment="Center" Opacity="0.6" Margin="12,0,0,0"
-                           Text="Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected nodes · Wheel zooms, right drag pans" />
+                           Text="Right-click canvas: add node · Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected · Wheel zooms, right drag pans" />
             </StackPanel>
         </Border>
 
@@ -50,7 +50,9 @@
                 <Button DockPanel.Dock="Bottom" Margin="0,6,0,0" HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center"
                         Content="Add node" Command="{Binding AddNodeCommand}" />
-                <ListBox ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}">
+                <!-- DoubleTapped: an EVENT handled in code-behind (MainWindow.axaml.cs) - double-click adds the node. -->
+                <ListBox ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}"
+                         DoubleTapped="OnPaletteDoubleTapped">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="registry:NodeDescriptor">
                             <StackPanel ToolTip.Tip="{Binding Description}">

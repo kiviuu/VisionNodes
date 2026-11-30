@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels.Editor;
+using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
 
 namespace VisionNodes.App.ViewModels;
@@ -19,7 +21,8 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs)
     {
         _fileDialogs = fileDialogs;
-        Palette = registry.Nodes; // every node type: on a canvas any node can be placed anywhere
+        // Every node type except Output: there is exactly one, created by the editor and never deleted.
+        Palette = registry.Nodes.Where(d => d.NodeType != typeof(OutputNode)).ToList();
         Editor = new EditorViewModel(registry, fileDialogs);
     }
 

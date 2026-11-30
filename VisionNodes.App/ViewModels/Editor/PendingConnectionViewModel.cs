@@ -8,9 +8,10 @@ namespace VisionNodes.App.ViewModels.Editor;
 /// </summary>
 /// <remarks>
 /// Nodify drives it: when dragging starts it sets <see cref="Source"/> (the connector's DataContext,
-/// i.e. our ConnectorViewModel) and runs <see cref="StartCommand"/>; when the mouse is released over
-/// another connector it sets <see cref="Target"/> and runs <see cref="CompleteCommand"/>.
-/// The commands live here (not on the editor) so the XAML template can bind to them directly.
+/// i.e. our ConnectorViewModel), sets <see cref="IsVisible"/> and runs <see cref="StartCommand"/>;
+/// when the mouse is released over another connector it sets <see cref="Target"/> and runs
+/// <see cref="CompleteCommand"/>. In every case (also when cancelled) it sets IsVisible back to false,
+/// which is therefore the reliable "drag ended" signal.
 /// </remarks>
 public partial class PendingConnectionViewModel(EditorViewModel editor) : ViewModelBase
 {
@@ -24,16 +25,29 @@ public partial class PendingConnectionViewModel(EditorViewModel editor) : ViewMo
     public partial bool IsVisible { get; set; }
 
     [RelayCommand]
-    private void Start(ConnectorViewModel? source) => IsVisible = true;
+    private void Start(ConnectorViewModel? source)
+    {
+        if (source is not null)
+        {
+            editor.BeginConnectionDrag(source); // grey out the connectors that cannot accept this wire
+        }
+    }
 
     /// <param name="target">The connector under the mouse, or null when dropped on empty canvas.</param>
     [RelayCommand]
     private void Complete(ConnectorViewModel? target)
     {
-        IsVisible = false;
         if (Source is not null && target is not null)
         {
             editor.Connect(Source, target);
+        }
+    }
+
+    partial void OnIsVisibleChanged(bool value)
+    {
+        if (!value)
+        {
+            editor.EndConnectionDrag();
         }
     }
 }
