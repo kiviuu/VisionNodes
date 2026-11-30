@@ -104,10 +104,7 @@ public static class Histogram
     /// <summary>Counts pixel values of an 8-bit single-channel image into 256 bins.</summary>
     public static void Compute8U(Mat gray, Span<int> histogram)
     {
-        if (gray.Type() != MatType.CV_8UC1)
-        {
-            throw new ArgumentException($"Expected CV_8UC1, got {gray.Type()}.", nameof(gray));
-        }
+        MatGuards.RequireType(gray, MatType.CV_8UC1, nameof(gray));
         if (histogram.Length != 256)
         {
             throw new ArgumentException("Expected 256 bins.", nameof(histogram));
@@ -115,18 +112,11 @@ public static class Histogram
         histogram.Clear();
 
         // A sub-matrix (ROI) is not continuous: its rows are separate pieces of a larger buffer.
-        // AsSpan would then SILENTLY return an empty span and we would count nothing, so copy
-        // such a Mat into one continuous block first. (Our nodes always produce continuous Mats.)
-        Mat source = gray;
-        Mat? copy = null;
+        // AsSpan would then SILENTLY return an empty span and we would count nothing, so such a
+        // Mat is copied into one continuous block first. (Our nodes always produce continuous Mats.)
+        Mat source = MatGuards.Continuous(gray, out Mat? copy);
         try
         {
-            if (!gray.IsContinuous())
-            {
-                copy = gray.Clone();
-                source = copy;
-            }
-
             // Span<byte> over the native pixel buffer: no copy into a managed array and bounds-checked
             // access, almost as fast as raw pointers but without "unsafe" code.
             ReadOnlySpan<byte> pixels = source.AsSpan<byte>();

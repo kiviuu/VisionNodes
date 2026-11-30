@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
 
 namespace VisionNodes.App.Imaging;
 
@@ -63,8 +64,17 @@ public static class MatBitmapConverter
                 return result;
             }
 
-            // Not 8-bit (e.g. 32-bit labels): stretch the value range to 0..255 so that
-            // something visible appears. Proper label colouring comes later.
+            // A label map: one colour per object - the same function the "Colorize labels" node
+            // uses, so the preview and a saved visualisation look identical.
+            if (source.Type() == MatType.CV_32SC1)
+            {
+                using var colored = new Mat();
+                LabelColors.Colorize(source, colored);
+                ConvertChannels(colored, result);
+                return result;
+            }
+
+            // Any other non-8-bit image: stretch the value range to 0..255 so that something visible appears.
             using var scaled = new Mat();
             Cv2.Normalize(source, scaled, 0, 255, NormTypes.MinMax, (int)MatType.CV_8U);
             ConvertChannels(scaled, result);
