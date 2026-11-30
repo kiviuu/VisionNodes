@@ -169,6 +169,20 @@ public sealed class GraphSerializerTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => GraphSerializer.ToDocument(graph, _registry, _projectDirectory));
     }
 
+    [Fact]
+    public void WithoutProjectDirectory_PathsStayAbsolute()
+    {
+        // In-memory snapshots (undo history) must not depend on where the project is saved.
+        var (graph, load, _) = BuildPipeline();
+
+        GraphDocument document = GraphSerializer.ToDocument(graph, _registry, projectDirectory: null);
+        var restored = (LoadImageNode)GraphSerializer.FromDocument(document, _registry, projectDirectory: null)
+            .Graph.FindNode(load.Id)!;
+
+        Assert.Contains(load.FilePath!.Replace("\\", "\\\\"), document.Nodes[0].State.GetRawText());
+        Assert.Equal(load.FilePath, restored.FilePath);
+    }
+
     private static GraphDocument SingleBlurDocument(object state) => new()
     {
         Nodes = [new NodeDocument { Id = Guid.NewGuid(), TypeId = "filter.gaussian-blur", State = JsonSerializer.SerializeToElement(state) }]

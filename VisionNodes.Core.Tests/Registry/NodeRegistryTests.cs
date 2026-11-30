@@ -135,7 +135,7 @@ public class NodeRegistryTests
         d.FindParameter("Mode")!.SetValue(node, TestMode.Third);
 
         Assert.Equal(TestMode.Third, node.Mode);
-        Assert.Equal(1, node.Version);
+        Assert.NotEqual(0, node.Version); // changed (versions come from a global counter, so not "1")
     }
 
     // [Theory] with typeof(...) arguments: typeof is a compile-time constant, so it is allowed in attributes.

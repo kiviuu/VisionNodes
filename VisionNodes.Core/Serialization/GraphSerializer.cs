@@ -24,14 +24,17 @@ public sealed record GraphLoadResult(
 /// </remarks>
 public static class GraphSerializer
 {
-    /// <param name="projectDirectory">Folder of the project file; file/folder parameters are stored relative to it.</param>
+    /// <param name="projectDirectory">
+    /// Folder of the project file; file/folder parameters are stored relative to it.
+    /// Null = keep paths absolute (in-memory snapshots, e.g. undo history: they must stay valid even if
+    /// the project is later saved to another folder).
+    /// </param>
     /// <param name="positions">Canvas positions from the editor; missing nodes get (0, 0).</param>
-    public static GraphDocument ToDocument(Graph graph, NodeRegistry registry, string projectDirectory,
+    public static GraphDocument ToDocument(Graph graph, NodeRegistry registry, string? projectDirectory,
         IReadOnlyDictionary<Guid, NodePosition>? positions = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(registry);
-        ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
 
         var nodes = new List<NodeDocument>(graph.Nodes.Count);
         foreach (Node node in graph.Nodes)
@@ -66,11 +69,10 @@ public static class GraphSerializer
     /// loaded faithfully (unknown node type, broken connection, wrong parameter value).
     /// Unknown parameters are only reported as warnings.
     /// </summary>
-    public static GraphLoadResult FromDocument(GraphDocument document, NodeRegistry registry, string projectDirectory)
+    public static GraphLoadResult FromDocument(GraphDocument document, NodeRegistry registry, string? projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(registry);
-        ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
 
         // Structure first (ids, required fields, dangling connections): after this,
         // Graph.Connect cannot be called with an unknown node id.
@@ -111,13 +113,14 @@ public static class GraphSerializer
         return new GraphLoadResult(graph, positions, warnings);
     }
 
-    private static JsonElement CaptureState(Node node, NodeDescriptor descriptor, string projectDirectory)
+    private static JsonElement CaptureState(Node node, NodeDescriptor descriptor, string? projectDirectory)
     {
         var state = new Dictionary<string, object?>();
         foreach (ParameterDescriptor parameter in descriptor.Parameters)
         {
             object? value = parameter.GetValue(node);
-            if (parameter.Kind is ParamKind.FilePath or ParamKind.FolderPath)
+            // No project folder (in-memory snapshot): leave the path absolute.
+            if (parameter.Kind is ParamKind.FilePath or ParamKind.FolderPath && projectDirectory is not null)
             {
                 value = ProjectPaths.ToStoredPath((string?)value, projectDirectory);
             }
@@ -130,7 +133,7 @@ public static class GraphSerializer
         return JsonSerializer.SerializeToElement(state, GraphJsonOptions.Instance);
     }
 
-    private static void RestoreState(Node node, NodeDescriptor descriptor, JsonElement state, string projectDirectory,
+    private static void RestoreState(Node node, NodeDescriptor descriptor, JsonElement state, string? projectDirectory,
         List<string> warnings)
     {
         if (state.ValueKind != JsonValueKind.Object)
@@ -161,7 +164,7 @@ public static class GraphSerializer
             }
 
             if (parameter.Kind is ParamKind.FilePath or ParamKind.FolderPath && value is string stored &&
-                !string.IsNullOrWhiteSpace(stored))
+                !string.IsNullOrWhiteSpace(stored) && projectDirectory is not null)
             {
                 value = ProjectPaths.ResolveStoredPath(stored, projectDirectory);
             }

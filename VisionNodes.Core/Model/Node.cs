@@ -31,21 +31,35 @@ public abstract class Node
     public Guid Id { get; internal set; } = Guid.NewGuid();
 
     /// <summary>
-    /// Parameter revision: grows by one every time a parameter actually changes.
+    /// Parameter revision: changes every time a parameter actually changes.
     /// The evaluation cache compares it with the revision it computed the node for,
     /// so nobody has to remember to "mark the node dirty" by hand.
     /// </summary>
     /// <remarks>
-    /// Like the graph, parameters are changed only from the UI thread, so a plain
-    /// increment is enough (no Interlocked needed).
+    /// <para>
+    /// Values come from ONE counter shared by all nodes, not from a per-node "++".
+    /// Undo and "Open project" create NEW node instances with the SAME ids. With a per-node counter
+    /// a restored node could reach version 1 with a different parameter value than the cached
+    /// entry that also says "version 1" for this id - and the cache would serve a stale image.
+    /// A global counter never hands out the same number twice, so that cannot happen.
+    /// (0 = "parameters never changed", i.e. the defaults - the same state for every instance.)
+    /// </para>
+    /// <para>
+    /// Interlocked.Increment: parameters are edited on the UI thread, but nodes may also be created
+    /// and configured on worker threads (batch, project loading), and the counter is shared.
+    /// </para>
     /// </remarks>
     public long Version { get; private set; }
+
+    private static long s_lastVersion;
+
+    private static long NextVersion() => Interlocked.Increment(ref s_lastVersion);
 
     /// <summary>
     /// Forces recomputation of this node (and everything downstream) on the next evaluation,
     /// e.g. when the loaded image file was changed on disk by another program.
     /// </summary>
-    public void Invalidate() => Version++;
+    public void Invalidate() => Version = NextVersion();
 
     /// <summary>
     /// Setter helper for parameters. Usage in a derived class:
@@ -66,7 +80,7 @@ public abstract class Node
             return false;
         }
         field = value;
-        Version++;
+        Version = NextVersion();
         return true;
     }
 
