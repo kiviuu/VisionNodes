@@ -1,0 +1,229 @@
+namespace VisionNodes.Core.Model;
+
+/// <summary>
+/// Definition of a processing pipeline: a set of nodes and the connections between them.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The graph enforces its rules on every change, so it can never be in an invalid state:
+/// every connection goes from an existing output to an existing input of a compatible type,
+/// each input has at most one incoming connection, and there are no cycles.
+/// (Outputs may fan out to any number of inputs.)
+/// </para>
+/// <para>
+/// Not thread-safe: the graph is edited from the UI thread only. Evaluation (later step)
+/// will work on a read-only snapshot, so a background computation never sees a graph
+/// that is being modified at the same time.
+/// </para>
+/// <para>
+/// Two kinds of errors, two mechanisms:
+/// <list type="bullet">
+/// <item>user errors (wrong wire) → <see cref="ConnectResult"/>,</item>
+/// <item>programmer errors (null, node from outside this graph, duplicate id) → exceptions.</item>
+/// </list>
+/// </para>
+/// </remarks>
+public sealed class Graph
+{
+    // Two structures for nodes: the list keeps insertion order (stable order in saved
+    // files and in the UI), the dictionary gives O(1) lookup by id. Dictionary enumeration
+    // order is not guaranteed after removals, so it cannot replace the list.
+    private readonly List<Node> _nodes = new();
+    private readonly Dictionary<Guid, Node> _nodesById = new();
+
+    // A plain list with linear scans. A typical graph has tens of connections, so extra
+    // indexes would only add bookkeeping that must be kept in sync (a classic bug source).
+    private readonly List<Connection> _connections = new();
+
+    public IReadOnlyList<Node> Nodes => _nodes;
+
+    public IReadOnlyList<Connection> Connections => _connections;
+
+    /// <summary>
+    /// Adds a node and returns it. Generic so the caller keeps the concrete type:
+    /// <c>var blur = graph.AddNode(new GaussianBlurNode());</c>
+    /// </summary>
+    public TNode AddNode<TNode>(TNode node) where TNode : Node
+    {
+        ArgumentNullException.ThrowIfNull(node);
+
+        if (_nodesById.ContainsKey(node.Id))
+        {
+            throw new InvalidOperationException($"The graph already contains a node with id '{node.Id}'.");
+        }
+
+        _nodes.Add(node);
+        _nodesById.Add(node.Id, node);
+        return node;
+    }
+
+    /// <summary>
+    /// Removes a node together with all its connections.
+    /// Returns the removed connections, so undo can put them back.
+    /// </summary>
+    public IReadOnlyList<Connection> RemoveNode(Guid nodeId)
+    {
+        Node node = GetNode(nodeId, nameof(nodeId));
+
+        // Remove connections first: a connection must never point to a missing node,
+        // not even for a moment.
+        var removed = _connections
+            .Where(c => c.SourceNodeId == nodeId || c.TargetNodeId == nodeId)
+            .ToList();
+        _connections.RemoveAll(c => c.SourceNodeId == nodeId || c.TargetNodeId == nodeId);
+
+        _nodes.Remove(node);
+        _nodesById.Remove(nodeId);
+        return removed;
+    }
+
+    public Node? FindNode(Guid nodeId) => _nodesById.GetValueOrDefault(nodeId);
+
+    /// <summary>
+    /// Checks whether a connection would be accepted, WITHOUT changing the graph.
+    /// Intended for live feedback while the user drags a wire.
+    /// </summary>
+    public ConnectResult CanConnect(Guid sourceNodeId, string sourcePortId, Guid targetNodeId, string targetPortId,
+        bool replaceExisting = false) =>
+        Check(sourceNodeId, sourcePortId, targetNodeId, targetPortId, replaceExisting);
+
+    /// <summary>
+    /// Connects an output to an input if all rules allow it.
+    /// </summary>
+    /// <param name="replaceExisting">
+    /// When the target input is already connected: false rejects the new wire,
+    /// true replaces the old one (the usual behaviour of node editors when you drop
+    /// a wire on an occupied input). The replaced connection is reported in the result.
+    /// </param>
+    public ConnectResult Connect(Guid sourceNodeId, string sourcePortId, Guid targetNodeId, string targetPortId,
+        bool replaceExisting = false)
+    {
+        ConnectResult result = Check(sourceNodeId, sourcePortId, targetNodeId, targetPortId, replaceExisting);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+
+        if (result.Replaced is not null)
+        {
+            _connections.Remove(result.Replaced);
+        }
+        _connections.Add(result.Connection!);
+        return result;
+    }
+
+    /// <summary>Removes a connection. Returns false if it did not exist.</summary>
+    public bool Disconnect(Connection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        // Works thanks to record value equality: a freshly created Connection with the
+        // same fields finds and removes the stored one.
+        return _connections.Remove(connection);
+    }
+
+    /// <summary>Returns the connection feeding the given input, or null if the input is free.</summary>
+    public Connection? GetInputConnection(Guid nodeId, string inputPortId) =>
+        _connections.FirstOrDefault(c => c.TargetNodeId == nodeId &&
+                                         string.Equals(c.TargetPortId, inputPortId, StringComparison.Ordinal));
+
+    private ConnectResult Check(Guid sourceNodeId, string sourcePortId, Guid targetNodeId, string targetPortId,
+        bool replaceExisting)
+    {
+        // Programmer errors first -> exceptions.
+        Node source = GetNode(sourceNodeId, nameof(sourceNodeId));
+        Node target = GetNode(targetNodeId, nameof(targetNodeId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePortId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetPortId);
+
+        // User errors -> results. The order goes from cheapest/most obvious to most expensive,
+        // so the user sees the most relevant reason (and the cycle search runs last).
+        if (sourceNodeId == targetNodeId)
+        {
+            return ConnectResult.Failure(ConnectionError.SameNode, "A node cannot be connected to itself.");
+        }
+
+        PortDefinition? output = source.FindOutput(sourcePortId);
+        if (output is null)
+        {
+            return ConnectResult.Failure(ConnectionError.SourcePortNotFound,
+                $"Node '{source.GetType().Name}' has no output port '{sourcePortId}'.");
+        }
+
+        PortDefinition? input = target.FindInput(targetPortId);
+        if (input is null)
+        {
+            return ConnectResult.Failure(ConnectionError.TargetPortNotFound,
+                $"Node '{target.GetType().Name}' has no input port '{targetPortId}'.");
+        }
+
+        if (!output.Type.CanConnectTo(input.Type))
+        {
+            return ConnectResult.Failure(ConnectionError.IncompatibleTypes,
+                $"Output '{output.DisplayName}' ({output.Type}) cannot be connected to input '{input.DisplayName}' ({input.Type}).");
+        }
+
+        var connection = new Connection(sourceNodeId, sourcePortId, targetNodeId, targetPortId);
+        Connection? existing = GetInputConnection(targetNodeId, targetPortId);
+
+        if (existing == connection) // record ==: compares values, not references
+        {
+            return ConnectResult.Failure(ConnectionError.AlreadyExists, "These ports are already connected.");
+        }
+
+        if (existing is not null && !replaceExisting)
+        {
+            return ConnectResult.Failure(ConnectionError.TargetAlreadyConnected,
+                $"Input '{input.DisplayName}' is already connected.");
+        }
+
+        // Adding source -> target closes a cycle exactly when target can already reach source.
+        // The replaced connection (if any) ENTERS target, so it can never lie on a path that
+        // STARTS at target; that is why we do not need to exclude it from the search.
+        if (IsReachable(from: targetNodeId, to: sourceNodeId))
+        {
+            return ConnectResult.Failure(ConnectionError.WouldCreateCycle,
+                "This connection would create a cycle.");
+        }
+
+        return ConnectResult.Success(connection, existing);
+    }
+
+    /// <summary>
+    /// Depth-first search along connection directions: can data flow from <paramref name="from"/> to <paramref name="to"/>?
+    /// </summary>
+    private bool IsReachable(Guid from, Guid to)
+    {
+        // Iterative DFS with an explicit stack instead of recursion: no risk of
+        // StackOverflowException on long chains, and easy to step through in the debugger.
+        var visited = new HashSet<Guid>();
+        var stack = new Stack<Guid>();
+        stack.Push(from);
+
+        while (stack.Count > 0)
+        {
+            Guid current = stack.Pop();
+            if (current == to)
+            {
+                return true;
+            }
+            // HashSet.Add returns false if already present: one call = check + mark.
+            if (!visited.Add(current))
+            {
+                continue;
+            }
+            foreach (Connection c in _connections)
+            {
+                if (c.SourceNodeId == current)
+                {
+                    stack.Push(c.TargetNodeId);
+                }
+            }
+        }
+        return false;
+    }
+
+    private Node GetNode(Guid nodeId, string paramName) =>
+        _nodesById.TryGetValue(nodeId, out Node? node)
+            ? node
+            : throw new ArgumentException($"Node '{nodeId}' does not belong to this graph.", paramName);
+}
