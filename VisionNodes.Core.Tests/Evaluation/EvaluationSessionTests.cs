@@ -1,0 +1,197 @@
+using OpenCvSharp;
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Tests.Model;
+
+namespace VisionNodes.Core.Tests.Evaluation;
+
+// IAsyncLifetime = async setup/teardown in xUnit (needed because the session disposes asynchronously).
+public sealed class EvaluationSessionTests : IAsyncLifetime
+{
+    // Safety net: an async test that deadlocks should fail, not hang the whole test run.
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    private readonly Graph _graph = new();
+    private readonly EvaluationSession _session = new(thumbnailSize: 64);
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _session.DisposeAsync();
+
+    // ---- test doubles ----
+
+    /// <summary>Produces a large (1000 x 500) gray image, to see thumbnails being scaled.</summary>
+    private sealed class BigImageNode : Node
+    {
+        public BigImageNode() => AddOutput("out", "Image", PortType.GrayImage);
+
+        protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken) =>
+            outputs.SetImage("out", new Mat(500, 1000, MatType.CV_8UC1, Scalar.All(100)));
+    }
+
+    /// <summary>Label map with vertical stripes of labels 0 and 5, every 2 pixels.</summary>
+    private sealed class StripedLabelsNode : Node
+    {
+        public StripedLabelsNode() => AddOutput("out", "Labels", PortType.Labels);
+
+        protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+        {
+            var labels = new Mat(200, 200, MatType.CV_32SC1, Scalar.All(0));
+            for (int x = 0; x < 200; x += 4)
+            {
+                // ColRange returns a NEW Mat header (a view sharing the pixels of "labels").
+                // The header itself is a native object and must be disposed too.
+                using Mat stripe = labels.ColRange(x, x + 2);
+                stripe.SetTo(Scalar.All(5));
+            }
+            outputs.SetImage("out", labels);
+        }
+    }
+
+    /// <summary>Outputs the mean intensity of its input as a Number.</summary>
+    private sealed class MeanNode : Node
+    {
+        public MeanNode()
+        {
+            AddInput("in", "Image", PortType.Image);
+            AddOutput("mean", "Mean", PortType.Number);
+        }
+
+        protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken) =>
+            outputs.SetNumber("mean", Cv2.Mean(inputs.GetImage("in")).Val0);
+    }
+
+    /// <summary>
+    /// Signals that it started, then blocks until released or cancelled.
+    /// The events are shared with snapshot copies because MemberwiseClone copies references.
+    /// </summary>
+    private sealed class BlockingNode : Node
+    {
+        public ManualResetEventSlim Started { get; } = new();
+        public ManualResetEventSlim Release { get; } = new();
+
+        public BlockingNode()
+        {
+            AddInput("in", "Image", PortType.Image);
+            AddOutput("out", "Result", PortType.Image);
+        }
+
+        protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+        {
+            Started.Set();
+            Release.Wait(cancellationToken); // throws OperationCanceledException when cancelled
+            inputs.GetImage("in").CopyTo(outputs.CreateImage("out"));
+        }
+    }
+
+    // ---- tests ----
+
+    [Fact]
+    public async Task Report_ContainsOutcomesThumbnailsAndNumbers()
+    {
+        var big = _graph.AddNode(new BigImageNode());
+        var mean = _graph.AddNode(new MeanNode());
+        _graph.Connect(big.Id, "out", mean.Id, "in");
+
+        using EvaluationReport report = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+
+        Assert.Equal(NodeStatus.Succeeded, report.GetOutcome(mean.Id)?.Status);
+        Assert.Equal(100, report.GetNumber(mean.Id, "mean"));
+
+        Mat thumbnail = report.GetThumbnail(big.Id, "out")!;
+        Assert.Equal(new Size(64, 32), thumbnail.Size()); // longer side 64, aspect ratio kept
+        Assert.Null(report.FullResolution);
+    }
+
+    [Fact]
+    public async Task FullResolution_IsAnIndependentCopy()
+    {
+        var big = _graph.AddNode(new BigImageNode());
+        var output = new OutputRef(big.Id, "out");
+
+        EvaluationReport first = await _session.EvaluateAsync(_graph, output).WaitAsync(Timeout);
+        Mat full = first.FullResolution!;
+        Assert.Equal(new Size(1000, 500), full.Size());
+
+        // Force recomputation: the cache replaces (disposes) its Mat...
+        big.Invalidate();
+        using EvaluationReport second = await _session.EvaluateAsync(_graph, output).WaitAsync(Timeout);
+
+        // ...but the first report's copy is untouched.
+        Assert.False(full.IsDisposed);
+        first.Dispose();
+        Assert.True(full.IsDisposed);
+    }
+
+    [Fact]
+    public async Task LabelThumbnails_UseNearestNeighbour()
+    {
+        var labels = _graph.AddNode(new StripedLabelsNode());
+
+        using EvaluationReport report = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+
+        Mat thumbnail = report.GetThumbnail(labels.Id, "out")!;
+        Assert.Equal(MatType.CV_32SC1, thumbnail.Type());
+        // Averaging would create values between 0 and 5 (objects that do not exist).
+        int width = thumbnail.Width; // every Mat.Width read is a call into native code
+        for (int x = 0; x < width; x++)
+        {
+            Assert.Contains(thumbnail.At<int>(0, x), new[] { 0, 5 });
+        }
+    }
+
+    [Fact]
+    public async Task NewRequest_CancelsThePreviousOne()
+    {
+        var source = _graph.AddNode(new ImageSourceNode());
+        var blocking = _graph.AddNode(new BlockingNode());
+        _graph.Connect(source.Id, "out", blocking.Id, "in");
+
+        Task<EvaluationReport> first = _session.EvaluateAsync(_graph);
+        Assert.True(blocking.Started.Wait(Timeout), "first evaluation did not start");
+
+        Task<EvaluationReport> second = _session.EvaluateAsync(_graph);
+
+        // The first request is abandoned while still blocked inside the node.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Timeout));
+
+        blocking.Release.Set();
+        using EvaluationReport report = await second.WaitAsync(Timeout);
+        Assert.Equal(NodeStatus.Succeeded, report.GetOutcome(blocking.Id)?.Status);
+    }
+
+    [Fact]
+    public async Task CallerToken_CancelsRequest()
+    {
+        _graph.AddNode(new ImageSourceNode());
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _session.EvaluateAsync(_graph, cancellationToken: cts.Token).WaitAsync(Timeout));
+    }
+
+    [Fact]
+    public async Task SecondRequestWithoutChanges_ReusesCache()
+    {
+        _graph.AddNode(new BigImageNode());
+
+        using EvaluationReport first = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+        using EvaluationReport second = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+
+        Assert.Equal(new EvaluationStats(Computed: 1, Reused: 0), first.Stats);
+        Assert.Equal(new EvaluationStats(Computed: 0, Reused: 1), second.Stats);
+    }
+
+    [Fact]
+    public async Task AfterDispose_NewRequestsThrow_ButOldReportsStayValid()
+    {
+        var big = _graph.AddNode(new BigImageNode());
+        using EvaluationReport report = await _session.EvaluateAsync(_graph).WaitAsync(Timeout);
+
+        await _session.DisposeAsync();
+
+        Assert.False(report.GetThumbnail(big.Id, "out")!.IsDisposed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => _session.EvaluateAsync(_graph));
+    }
+}

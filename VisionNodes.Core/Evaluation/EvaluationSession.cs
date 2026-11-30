@@ -1,0 +1,243 @@
+using OpenCvSharp;
+using VisionNodes.Core.Model;
+
+namespace VisionNodes.Core.Evaluation;
+
+/// <summary>
+/// Background evaluation for the interactive editor: "the latest request wins".
+/// </summary>
+/// <remarks>
+/// <para>Typical use from a ViewModel (UI thread):</para>
+/// <code>
+/// try
+/// {
+///     EvaluationReport report = await _session.EvaluateAsync(_graph, selectedOutput);
+///     _currentReport?.Dispose();
+///     _currentReport = report;          // back on the UI thread here, safe to update bindings
+/// }
+/// catch (OperationCanceledException)
+/// {
+///     // A newer request replaced this one. Nothing to do, its own await will deliver.
+/// }
+/// </code>
+/// <para>
+/// Guarantees:
+/// <list type="bullet">
+/// <item>a new request cancels the previous one (no CPU wasted on results nobody will see),</item>
+/// <item>only one evaluation touches the cache at a time (SemaphoreSlim),</item>
+/// <item>a superseded request never delivers a report (so an old image cannot overwrite a newer one),</item>
+/// <item>reports contain copies, so the UI never shares a Mat with the background thread.</item>
+/// </list>
+/// </para>
+/// </remarks>
+public sealed class EvaluationSession : IAsyncDisposable
+{
+    private readonly int _thumbnailSize;
+
+    // Execution state; touched ONLY by the run that holds _runLock.
+    private readonly EvaluationCache _cache = new();
+    private readonly Dictionary<OutputRef, CachedThumbnail> _thumbnails = new();
+
+    // SemaphoreSlim(1, 1) used as an ASYNC lock. A C# "lock" cannot be used here: it is tied
+    // to the thread that took it, and code after "await" may continue on a different thread,
+    // so the compiler forbids "await" inside a lock block. WaitAsync also lets a waiting
+    // request be cancelled while it waits.
+    private readonly SemaphoreSlim _runLock = new(1, 1);
+
+    // Protects _current and _disposed. Held only for a few instructions, never across await.
+    private readonly object _gate = new();
+    private CancellationTokenSource? _current;
+    private bool _disposed;
+
+    /// <param name="thumbnailSize">Longer side of node preview thumbnails, in pixels.</param>
+    public EvaluationSession(int thumbnailSize = 256)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(thumbnailSize, 16);
+        _thumbnailSize = thumbnailSize;
+    }
+
+    /// <summary>
+    /// Evaluates the current state of <paramref name="graph"/> in the background.
+    /// Must be called on the thread that edits the graph (the UI thread).
+    /// </summary>
+    /// <param name="fullResolutionOutput">Output to copy in full size (the main viewer), or null.</param>
+    /// <exception cref="OperationCanceledException">A newer request replaced this one, or <paramref name="cancellationToken"/> fired.</exception>
+    public async Task<EvaluationReport> EvaluateAsync(Graph graph, OutputRef? fullResolutionOutput = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+
+        // Everything before the first "await" runs synchronously on the CALLER's thread.
+        // That is why the snapshot is taken here: on the UI thread, while nobody else
+        // can be editing the graph.
+        GraphSnapshot snapshot = graph.CreateSnapshot();
+
+        // Linked: cancelled when EITHER the caller's token fires OR we cancel it ourselves.
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationTokenSource? previous;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                cts.Dispose();
+                throw new ObjectDisposedException(nameof(EvaluationSession));
+            }
+            previous = _current;
+            _current = cts;
+        }
+
+        // Cancel the previous request OUTSIDE the lock: Cancel() runs callbacks (task
+        // continuations) synchronously, and running foreign code while holding a lock
+        // is a classic recipe for deadlocks.
+        // Each CTS is disposed exactly once, by whoever takes it out of _current.
+        // Disposing after Cancel is safe: the token stays "cancelled" forever.
+        previous?.Cancel();
+        previous?.Dispose();
+
+        CancellationToken token = cts.Token;
+        await _runLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            // Task.Run moves the CPU-heavy work to a thread-pool thread, so the UI thread
+            // stays free to draw and react to input.
+            // ConfigureAwait(false): library code does not need to come back to the UI
+            // thread. The CALLER's own await (without ConfigureAwait) still does.
+            EvaluationReport report = await Task.Run(() => Run(snapshot, fullResolutionOutput, token), token)
+                .ConfigureAwait(false);
+
+            // Finished, but meanwhile a newer request arrived: do not deliver a stale image.
+            if (token.IsCancellationRequested)
+            {
+                report.Dispose();
+                token.ThrowIfCancellationRequested();
+            }
+            return report;
+        }
+        finally
+        {
+            _runLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Cancels the running evaluation, waits for it to stop and releases all images.
+    /// Async because waiting for a long node (seconds) must not freeze the UI thread.
+    /// Reports already handed out stay valid: they own their own copies.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        CancellationTokenSource? current;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            current = _current;
+            _current = null;
+        }
+        current?.Cancel();
+        current?.Dispose();
+
+        // Wait until the running evaluation (if any) has left the cache, then never release:
+        // nobody may touch the cache after this point.
+        await _runLock.WaitAsync().ConfigureAwait(false);
+        _cache.Dispose();
+        foreach (CachedThumbnail thumbnail in _thumbnails.Values)
+        {
+            thumbnail.Image.Dispose();
+        }
+        _thumbnails.Clear();
+    }
+
+    /// <summary>Runs on a thread-pool thread while holding _runLock.</summary>
+    private EvaluationReport Run(GraphSnapshot snapshot, OutputRef? fullResolutionOutput, CancellationToken token)
+    {
+        EvaluationStats stats = GraphEvaluator.Evaluate(snapshot, _cache, token);
+        token.ThrowIfCancellationRequested();
+
+        var outcomes = new Dictionary<Guid, NodeOutcome>();
+        var thumbnails = new Dictionary<OutputRef, Mat>();
+        var numbers = new Dictionary<OutputRef, double>();
+        Mat? fullResolution = null;
+        try
+        {
+            var usedThumbnails = new HashSet<OutputRef>();
+            foreach (Node node in snapshot.Nodes)
+            {
+                CacheEntry? entry = _cache.GetEntry(node.Id);
+                if (entry is null)
+                {
+                    continue;
+                }
+                outcomes.Add(node.Id, entry.Outcome);
+
+                foreach (PortDefinition port in node.Outputs)
+                {
+                    var key = new OutputRef(node.Id, port.Id);
+                    switch (entry.Outputs.GetValueOrDefault(port.Id))
+                    {
+                        case double number:
+                            numbers.Add(key, number);
+                            break;
+                        case Mat image:
+                            usedThumbnails.Add(key);
+                            // Clone of a ~256 px thumbnail costs microseconds; the resize
+                            // itself happens only when the node was recomputed.
+                            thumbnails.Add(key, GetThumbnail(key, port.Type, image, entry.Stamp).Clone());
+                            if (key == fullResolutionOutput)
+                            {
+                                fullResolution = image.Clone();
+                            }
+                            break;
+                    }
+                }
+            }
+            DropUnusedThumbnails(usedThumbnails);
+
+            return new EvaluationReport(stats, outcomes, thumbnails, numbers, fullResolutionOutput, fullResolution);
+        }
+        catch
+        {
+            // The report was never created, so its copies are still ours to free.
+            foreach (Mat thumbnail in thumbnails.Values)
+            {
+                thumbnail.Dispose();
+            }
+            fullResolution?.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Returns the session's own thumbnail for an output, recreating it only when the
+    /// cache entry changed. Same stamp idea as in the cache: equal stamp = same image.
+    /// </summary>
+    private Mat GetThumbnail(OutputRef key, PortType type, Mat source, long stamp)
+    {
+        if (_thumbnails.TryGetValue(key, out CachedThumbnail? cached))
+        {
+            if (cached.Stamp == stamp)
+            {
+                return cached.Image;
+            }
+            cached.Image.Dispose();
+        }
+
+        Mat image = Thumbnails.Create(source, type, _thumbnailSize);
+        _thumbnails[key] = new CachedThumbnail(stamp, image);
+        return image;
+    }
+
+    private void DropUnusedThumbnails(HashSet<OutputRef> used)
+    {
+        foreach (OutputRef key in _thumbnails.Keys.Where(k => !used.Contains(k)).ToList())
+        {
+            _thumbnails[key].Image.Dispose();
+            _thumbnails.Remove(key);
+        }
+    }
+
+    private sealed record CachedThumbnail(long Stamp, Mat Image);
+}

@@ -1,0 +1,79 @@
+using OpenCvSharp;
+
+namespace VisionNodes.Core.Evaluation;
+
+/// <summary>Identifies one output port of one node.</summary>
+public readonly record struct OutputRef(Guid NodeId, string PortId);
+
+/// <summary>
+/// What the editor needs to display after one evaluation: outcomes, numbers,
+/// thumbnails of every image output and, optionally, one output in full resolution.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Every Mat in the report is a COPY owned by the report, never a Mat from the cache.
+/// That is the whole point: the UI may draw from the report for as long as it likes,
+/// while the next evaluation runs in the background and freely replaces cache entries.
+/// Sharing cache Mats with the UI would mean the background thread could dispose an
+/// image in the middle of drawing it.
+/// </para>
+/// <para>
+/// The UI keeps the latest report and disposes the previous one when a new one arrives.
+/// </para>
+/// </remarks>
+public sealed class EvaluationReport : IDisposable
+{
+    private readonly IReadOnlyDictionary<Guid, NodeOutcome> _outcomes;
+    private readonly IReadOnlyDictionary<OutputRef, Mat> _thumbnails;
+    private readonly IReadOnlyDictionary<OutputRef, double> _numbers;
+    private bool _disposed;
+
+    internal EvaluationReport(
+        EvaluationStats stats,
+        IReadOnlyDictionary<Guid, NodeOutcome> outcomes,
+        IReadOnlyDictionary<OutputRef, Mat> thumbnails,
+        IReadOnlyDictionary<OutputRef, double> numbers,
+        OutputRef? fullResolutionOutput,
+        Mat? fullResolution)
+    {
+        Stats = stats;
+        _outcomes = outcomes;
+        _thumbnails = thumbnails;
+        _numbers = numbers;
+        FullResolutionOutput = fullResolutionOutput;
+        FullResolution = fullResolution;
+    }
+
+    public EvaluationStats Stats { get; }
+
+    /// <summary>The output that was requested in full resolution (for the main viewer).</summary>
+    public OutputRef? FullResolutionOutput { get; }
+
+    /// <summary>Full-resolution copy of <see cref="FullResolutionOutput"/>, or null if it was not produced.</summary>
+    public Mat? FullResolution { get; }
+
+    public NodeOutcome? GetOutcome(Guid nodeId) => _outcomes.GetValueOrDefault(nodeId);
+
+    public Mat? GetThumbnail(Guid nodeId, string portId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _thumbnails.GetValueOrDefault(new OutputRef(nodeId, portId));
+    }
+
+    public double? GetNumber(Guid nodeId, string portId) =>
+        _numbers.TryGetValue(new OutputRef(nodeId, portId), out double value) ? value : null;
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        _disposed = true;
+        foreach (Mat thumbnail in _thumbnails.Values)
+        {
+            thumbnail.Dispose();
+        }
+        FullResolution?.Dispose();
+    }
+}
