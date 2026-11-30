@@ -18,8 +18,8 @@ namespace VisionNodes.Core.Model;
 /// <para>
 /// Two kinds of errors, two mechanisms:
 /// <list type="bullet">
-/// <item>user errors (wrong wire) → <see cref="ConnectResult"/>,</item>
-/// <item>programmer errors (null, node from outside this graph, duplicate id) → exceptions.</item>
+/// <item>user errors (wrong wire) -> <see cref="ConnectResult"/>,</item>
+/// <item>programmer errors (null, node from outside this graph, duplicate id) -> exceptions.</item>
 /// </list>
 /// </para>
 /// </remarks>

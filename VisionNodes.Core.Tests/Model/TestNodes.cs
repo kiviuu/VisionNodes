@@ -30,6 +30,17 @@ internal sealed class ToGrayNode : Node
     }
 }
 
+/// <summary>Two image inputs, one output (like "Blend" or "Subtract").</summary>
+internal sealed class ImageBlendNode : Node
+{
+    public ImageBlendNode()
+    {
+        AddInput("a", "A", PortType.Image);
+        AddInput("b", "B", PortType.Image);
+        AddOutput("out", "Result", PortType.Image);
+    }
+}
+
 /// <summary>Mask in, mask out (like "Erode").</summary>
 internal sealed class MaskFilterNode : Node
 {
