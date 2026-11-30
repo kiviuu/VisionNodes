@@ -1,0 +1,37 @@
+namespace VisionNodes.Core.Model;
+
+/// <summary>
+/// Immutable copy of a <see cref="Graph"/> at one moment: what the evaluator actually runs.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The editor keeps changing the live graph on the UI thread. If a background evaluation
+/// read that graph directly, it could see half of a change (a connection removed, its
+/// replacement not yet added) or a parameter changing between two lines of a node.
+/// A snapshot removes the problem instead of guarding it with locks: nobody can modify it,
+/// so any number of threads may read it at the same time.
+/// </para>
+/// <para>
+/// Nodes are copies (<see cref="Node.CreateSnapshot"/>) with the same ids, so results
+/// computed from the snapshot map 1:1 onto the nodes of the live graph.
+/// </para>
+/// </remarks>
+public sealed class GraphSnapshot
+{
+    // Immutability makes an index cheap and safe: unlike in Graph, it can never go out of sync.
+    private readonly Dictionary<(Guid NodeId, string PortId), Connection> _connectionByInput;
+
+    internal GraphSnapshot(IReadOnlyList<Node> nodes, IReadOnlyList<Connection> connections)
+    {
+        Nodes = nodes;
+        Connections = connections;
+        _connectionByInput = connections.ToDictionary(c => (c.TargetNodeId, c.TargetPortId));
+    }
+
+    public IReadOnlyList<Node> Nodes { get; }
+
+    public IReadOnlyList<Connection> Connections { get; }
+
+    public Connection? GetInputConnection(Guid nodeId, string inputPortId) =>
+        _connectionByInput.GetValueOrDefault((nodeId, inputPortId));
+}

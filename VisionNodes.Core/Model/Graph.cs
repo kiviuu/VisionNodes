@@ -80,6 +80,13 @@ public sealed class Graph
     public Node? FindNode(Guid nodeId) => _nodesById.GetValueOrDefault(nodeId);
 
     /// <summary>
+    /// Creates an immutable copy for evaluation. Call it on the thread that edits the graph
+    /// (the UI thread), BEFORE handing work to a background thread.
+    /// </summary>
+    public GraphSnapshot CreateSnapshot() =>
+        new(_nodes.Select(n => n.CreateSnapshot()).ToList(), _connections.ToList());
+
+    /// <summary>
     /// Checks whether a connection would be accepted, WITHOUT changing the graph.
     /// Intended for live feedback while the user drags a wire.
     /// </summary>

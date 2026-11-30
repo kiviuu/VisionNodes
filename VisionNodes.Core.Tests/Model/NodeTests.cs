@@ -5,7 +5,7 @@ namespace VisionNodes.Core.Tests.Model;
 public class NodeTests
 {
     // Test doubles: minimal nodes that only declare ports.
-    private sealed class BlurLikeNode : Node
+    private sealed class BlurLikeNode : PortsOnlyNode
     {
         public BlurLikeNode()
         {
@@ -14,7 +14,7 @@ public class NodeTests
         }
     }
 
-    private sealed class DuplicateInputNode : Node
+    private sealed class DuplicateInputNode : PortsOnlyNode
     {
         public DuplicateInputNode()
         {
@@ -23,7 +23,7 @@ public class NodeTests
         }
     }
 
-    private sealed class SameIdInAndOutNode : Node
+    private sealed class SameIdInAndOutNode : PortsOnlyNode
     {
         public SameIdInAndOutNode()
         {
