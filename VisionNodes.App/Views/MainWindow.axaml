@@ -171,18 +171,68 @@
 
             <GridSplitter Grid.Column="3" Width="4" ResizeDirection="Columns" Background="#20808080" />
 
-            <!-- Preview (top) and parameters (bottom) of the selected node. -->
-            <Grid Grid.Column="4" Margin="8" RowDefinitions="Auto,320,Auto,*">
-                <DockPanel Grid.Row="0">
-                    <Button DockPanel.Dock="Right" Content="Save image..." Padding="8,2" Margin="0,0,0,6"
-                            Command="{Binding Editor.ExportImageCommand}" />
-                    <TextBlock Classes="header" Text="Preview" VerticalAlignment="Center" />
-                </DockPanel>
-                <Border Grid.Row="1" Background="#18808080" CornerRadius="4">
-                    <Image Source="{Binding Editor.Preview}" Stretch="Uniform" />
-                </Border>
+            <!--
+              Preview (top) and parameters (bottom) of the selected node.
+              Both rows are STAR-sized ("3*" and "2*" = 3 : 2 of the free height), so on a big screen the
+              preview grows with the window instead of staying at a fixed pixel height. The GridSplitter
+              between them changes that ratio; MinHeight keeps both usable.
+              A GridSplitter resizes exactly the two rows next to it - so nothing else may sit between
+              the preview row and the splitter (the pixel-info line lives INSIDE the preview row).
+            -->
+            <Grid Grid.Column="4" Margin="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="3*" MinHeight="160" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="2*" MinHeight="120" />
+                </Grid.RowDefinitions>
 
-                <GridSplitter Grid.Row="2" Height="4" Margin="0,8" ResizeDirection="Rows" Background="Transparent" />
+                <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                    <!--
+                      Click="..." = an EVENT handler in the code-behind (MainWindow.axaml.cs), not a Command:
+                      zoom is pure view state, there is nothing for a ViewModel to do here.
+                    -->
+                    <Button DockPanel.Dock="Right" Content="Save image..." Padding="8,2" Margin="6,0,0,0"
+                            Command="{Binding Editor.ExportImageCommand}" />
+                    <Button DockPanel.Dock="Right" Content="1:1" Padding="8,2" Margin="6,0,0,0"
+                            Click="OnPreviewActualPixels" ToolTip.Tip="One image pixel = one screen pixel" />
+                    <Button DockPanel.Dock="Right" Content="Fit" Padding="8,2"
+                            Click="OnPreviewFit" ToolTip.Tip="Whole image (or double-click the preview)" />
+                    <TextBlock Classes="header" Text="Preview" VerticalAlignment="Center" Margin="0" />
+                </DockPanel>
+
+                <!-- The preview row: the viewer fills it, the info line is docked at its bottom. -->
+                <DockPanel Grid.Row="1">
+                    <!--
+                      Pixel value on the left, image size / type and zoom on the right.
+                      "#PreviewViewer.ZoomPercent" binds to a property of the NAMED element (x:Name below)
+                      instead of the DataContext - the zoom is not in any ViewModel.
+                    -->
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                        <TextBlock DockPanel.Dock="Right" Opacity="0.7" FontSize="12"
+                                   Text="{Binding #PreviewViewer.ZoomPercent, StringFormat={}{0:0}%}" Margin="8,0,0,0" />
+                        <TextBlock DockPanel.Dock="Right" Opacity="0.7" FontSize="12" Text="{Binding Editor.PreviewInfo}" />
+                        <TextBlock FontSize="12" Text="{Binding Editor.PixelInfo}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+
+                    <Border Background="#18808080" CornerRadius="4">
+                        <!--
+                          Our own control (Controls/ImageViewer.cs). Mode=OneWayToSource: data flows from the
+                          CONTROL to the ViewModel - the viewer knows which pixel is under the mouse, the
+                          ViewModel looks up its value in the full-resolution image.
+                        -->
+                        <controls:ImageViewer x:Name="PreviewViewer" Source="{Binding Editor.Preview}"
+                                              Background="Transparent"
+                                              HoveredPixel="{Binding Editor.HoveredPixel, Mode=OneWayToSource}"
+                                              ToolTip.Tip="Wheel: zoom · Drag: pan · Double-click: fit" />
+                    </Border>
+                </DockPanel>
+
+                <!--
+                  Visible (the same colour as the column splitters) and 6 px tall: only the splitter itself
+                  can be grabbed, not its margin - a 4 px transparent strip was hard to find.
+                -->
+                <GridSplitter Grid.Row="2" Height="6" Margin="0,4" ResizeDirection="Rows" Background="#20808080" />
 
                 <!--
                   Same pitfall as before: IsVisible on the OUTER element (DataContext = MainViewModel),

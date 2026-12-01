@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using VisionNodes.App.Controls;
 using VisionNodes.App.Imaging;
 using VisionNodes.App.Services;
 using VisionNodes.Core.Evaluation;
@@ -18,6 +19,9 @@ using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Serialization;
+// Alias instead of "using OpenCvSharp": OpenCvSharp also has Point, Size, Rect... which would clash
+// with Avalonia's types of the same names used in this file.
+using Mat = OpenCvSharp.Mat;
 
 namespace VisionNodes.App.ViewModels.Editor;
 
@@ -45,6 +49,14 @@ public partial class EditorViewModel : ViewModelBase
     private Graph _graph = new();
     private NodeViewModel _outputNode = null!; // set by ReplaceGraph in the constructor
     private bool _refreshQueued;
+
+    // The full-resolution image behind Preview (owned, disposed when replaced) and the type of the port
+    // it came from: the bitmap is always BGRA, the real pixel values are only here.
+    private Mat? _previewImage;
+    private PortType? _previewType;
+
+    // Incremented by every refresh: lets a refresh notice that a newer one has started meanwhile.
+    private int _refreshGeneration;
 
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs)
     {
@@ -93,6 +105,18 @@ public partial class EditorViewModel : ViewModelBase
 
     [ObservableProperty]
     public partial Bitmap? Preview { get; set; }
+
+    /// <summary>Image pixel under the mouse in the preview; written by the view (ImageViewer, OneWayToSource).</summary>
+    [ObservableProperty]
+    public partial PixelPoint? HoveredPixel { get; set; }
+
+    /// <summary>"x 120, y 45:  R 30  G 200  B 12" - the value of the hovered pixel.</summary>
+    [ObservableProperty]
+    public partial string PixelInfo { get; set; } = "";
+
+    /// <summary>"640 × 480 · Gray image" - what the preview shows.</summary>
+    [ObservableProperty]
+    public partial string PreviewInfo { get; set; } = "";
 
     /// <summary>Last message for the user (left side of the status bar).</summary>
     [ObservableProperty]
@@ -575,6 +599,31 @@ public partial class EditorViewModel : ViewModelBase
 
     partial void OnPreviewChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
 
+    partial void OnHoveredPixelChanged(PixelPoint? value) => UpdatePixelInfo();
+
+    /// <summary>Shows a new preview image; the previous image and bitmap are disposed.</summary>
+    private void SetPreview(Mat? image, Bitmap? bitmap, PortType? type)
+    {
+        Mat? previous = _previewImage;
+        _previewImage = image;
+        _previewType = type;
+        Preview = bitmap; // OnPreviewChanged disposes the previous bitmap
+        previous?.Dispose();
+
+        PreviewInfo = image is null || type is null
+            ? ""
+            : $"{image.Width} × {image.Height} · {PortTypeStyle.DisplayName(type.Value)}";
+        // The mouse may stand still over the preview while the image under it changes (slider moved).
+        UpdatePixelInfo();
+    }
+
+    private void UpdatePixelInfo()
+    {
+        PixelInfo = _previewImage is { } image && HoveredPixel is { } p && p.X < image.Width && p.Y < image.Height
+            ? $"x {p.X}, y {p.Y}:  {PixelInspector.Describe(image, p.X, p.Y, _previewType)}"
+            : "";
+    }
+
     /// <summary>
     /// What a node's thumbnail / the preview shows: its own first image output, or - for the Output
     /// node - the output wired into it, looked up in the graph.
@@ -608,10 +657,12 @@ public partial class EditorViewModel : ViewModelBase
 
     private async Task RefreshAsync()
     {
+        int generation = ++_refreshGeneration;
         try
         {
             // Nothing selected -> show the pipeline result (the Output node's input).
             OutputRef? fullResolution = PreviewSourceOf(SelectedNode ?? _outputNode);
+            PortType? previewType = fullResolution is { } output ? _graph.GetOutputType(output.NodeId, output.PortId) : null;
             using EvaluationReport? report = await _session.EvaluateAsync(_graph, fullResolution);
             if (report is null)
             {
@@ -622,9 +673,39 @@ public partial class EditorViewModel : ViewModelBase
             {
                 node.Apply(report, PreviewSourceOf(node));
             }
-            Preview = report.FullResolution is { } full ? MatBitmapConverter.ToBitmap(full) : null;
             EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused · Preview: "
                              + (SelectedNode?.Title ?? "Output");
+
+            // The image is TAKEN out of the report: the report is disposed when this method ends, the preview
+            // keeps the image (for pixel values) until the next one replaces it.
+            Mat? image = report.TakeFullResolution();
+            Bitmap? bitmap = null;
+            try
+            {
+                // Converting a large photo (colour conversion + copy of ~50 MB for 12 Mpx) takes tens of
+                // milliseconds: done on the thread pool, the UI thread stays free (slider drags stay smooth).
+                // Reading the Mat there is safe: nobody else writes it and it is disposed only on the UI
+                // thread, after this await, when a NEWER image replaces it.
+                if (image is not null)
+                {
+                    bitmap = await Task.Run(() => MatBitmapConverter.ToBitmap(image));
+                }
+            }
+            catch
+            {
+                image?.Dispose();
+                throw;
+            }
+
+            // While we were converting, a newer refresh may have started (and may even finish first, e.g.
+            // with a smaller image). Its result replaces ours; showing ours now would put an OLD image on top.
+            if (generation != _refreshGeneration)
+            {
+                bitmap?.Dispose();
+                image?.Dispose();
+                return;
+            }
+            SetPreview(image, bitmap, previewType);
         }
         catch (Exception ex)
         {

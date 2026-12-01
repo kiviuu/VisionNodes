@@ -50,7 +50,23 @@ public sealed class EvaluationReport : IDisposable
     public OutputRef? FullResolutionOutput { get; }
 
     /// <summary>Full-resolution copy of <see cref="FullResolutionOutput"/>, or null if it was not produced.</summary>
-    public Mat? FullResolution { get; }
+    public Mat? FullResolution { get; private set; }
+
+    /// <summary>
+    /// Moves the full-resolution image OUT of the report: from now on the caller owns it (and disposes it),
+    /// and the report no longer does. Returns null if there is none or it was already taken.
+    /// </summary>
+    /// <remarks>
+    /// The editor keeps the previewed image after the report is gone - to read pixel values under the
+    /// mouse. Taking it avoids one more full-size copy (Clone) per evaluation.
+    /// </remarks>
+    public Mat? TakeFullResolution()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Mat? image = FullResolution;
+        FullResolution = null;
+        return image;
+    }
 
     public NodeOutcome? GetOutcome(Guid nodeId) => _outcomes.GetValueOrDefault(nodeId);
 

@@ -158,6 +158,11 @@ public partial class MainWindow : Window
         }
     }
 
+    // Preview toolbar: the zoom belongs to the viewer control itself, so the buttons just call it.
+    private void OnPreviewFit(object? sender, RoutedEventArgs e) => PreviewViewer.ZoomToFit();
+
+    private void OnPreviewActualPixels(object? sender, RoutedEventArgs e) => PreviewViewer.ZoomToActualPixels();
+
     /// <summary>
     /// Closing with unsaved changes asks "Save changes?" first.
     /// </summary>

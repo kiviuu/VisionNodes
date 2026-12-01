@@ -132,6 +132,26 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TakeFullResolution_MovesOwnershipToTheCaller()
+    {
+        var big = _graph.AddNode(new BigImageNode());
+
+        Mat taken;
+        using (EvaluationReport report = await RunAsync(new OutputRef(big.Id, "out")))
+        {
+            taken = report.TakeFullResolution()!;
+            Assert.Null(report.FullResolution);       // the report no longer has it...
+            Assert.Null(report.TakeFullResolution()); // ...so it cannot be taken twice
+        }
+
+        using (taken)
+        {
+            Assert.False(taken.IsDisposed); // disposing the report did not touch it
+            Assert.Equal(new Size(1000, 500), taken.Size());
+        }
+    }
+
+    [Fact]
     public async Task LabelThumbnails_UseNearestNeighbour()
     {
         var labels = _graph.AddNode(new StripedLabelsNode());
