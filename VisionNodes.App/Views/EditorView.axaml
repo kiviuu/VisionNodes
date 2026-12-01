@@ -161,7 +161,9 @@
                          ViewportZoom="{Binding ViewportZoom, Mode=TwoWay}"
                          DisconnectConnectorCommand="{Binding DisconnectConnectorCommand}"
                          ItemsDragCompletedCommand="{Binding NodesMovedCommand}"
+                         DragDrop.AllowDrop="True"
                          Background="{StaticResource GridBrush}">
+        <!-- DragDrop.AllowDrop: this control accepts drops (palette entries); handled in code-behind. -->
 
         <!-- Delete key removes the selected nodes (only while the canvas has keyboard focus). -->
         <nodify:NodifyEditor.KeyBindings>
@@ -212,6 +214,13 @@
                                    IsVisible="{Binding Values, Converter={x:Static ObjectConverters.IsNotNull}}" />
                         <TextBlock Text="{Binding Message}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"
                                    IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <!--
+                          Only on the Output node: save the pipeline result. CommandParameter="{Binding}"
+                          passes the node's own ViewModel (the DataContext itself).
+                        -->
+                        <Button Content="Save image..." HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Command="{Binding ExportCommand}" CommandParameter="{Binding}"
+                                IsVisible="{Binding IsOutput}" />
                     </StackPanel>
                 </nodes:Node>
             </DataTemplate>

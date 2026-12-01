@@ -34,6 +34,7 @@
         <KeyBinding Gesture="Ctrl+Z" Command="{Binding Editor.UndoCommand}" />
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding Editor.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding Editor.RedoCommand}" />
+        <KeyBinding Gesture="Ctrl+E" Command="{Binding Editor.ExportImageCommand}" />
     </Window.KeyBindings>
 
     <DockPanel>
@@ -50,6 +51,8 @@
                 <MenuItem Header="Save _as..." Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
                 <Separator />
                 <MenuItem Header="Open _image..." Command="{Binding OpenImageCommand}" />
+                <!-- No CommandParameter = null = "export what the preview shows". -->
+                <MenuItem Header="_Export image..." Command="{Binding Editor.ExportImageCommand}" InputGesture="Ctrl+E" />
             </MenuItem>
             <MenuItem Header="_Edit">
                 <!-- The headers come from the history: "Undo Add Gaussian blur". -->
@@ -87,7 +90,11 @@
                         HorizontalContentAlignment="Center"
                         Content="Add node" Command="{Binding AddNodeCommand}" />
                 <!-- DoubleTapped: an EVENT handled in code-behind (MainWindow.axaml.cs) - double-click adds the node. -->
-                <ListBox ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}"
+                <!--
+                  x:Name: the code-behind needs the control itself to listen to its pointer events
+                  (dragging an entry onto the canvas starts there).
+                -->
+                <ListBox x:Name="PaletteList" ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}"
                          DoubleTapped="OnPaletteDoubleTapped">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="registry:NodeDescriptor">
@@ -109,7 +116,11 @@
 
             <!-- Preview (top) and parameters (bottom) of the selected node. -->
             <Grid Grid.Column="4" Margin="8" RowDefinitions="Auto,320,Auto,*">
-                <TextBlock Grid.Row="0" Classes="header" Text="Preview" />
+                <DockPanel Grid.Row="0">
+                    <Button DockPanel.Dock="Right" Content="Save image..." Padding="8,2" Margin="0,0,0,6"
+                            Command="{Binding Editor.ExportImageCommand}" />
+                    <TextBlock Classes="header" Text="Preview" VerticalAlignment="Center" />
+                </DockPanel>
                 <Border Grid.Row="1" Background="#18808080" CornerRadius="4">
                     <Image Source="{Binding Editor.Preview}" Stretch="Uniform" />
                 </Border>

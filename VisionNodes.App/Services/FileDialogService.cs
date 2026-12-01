@@ -64,6 +64,26 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
+    public async Task<string?> SaveImageAsync(string suggestedFileName)
+    {
+        // One entry per format: the user picks the format in the dialog's "Save as type" list.
+        IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export image",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = "png",
+            ShowOverwritePrompt = true,
+            FileTypeChoices =
+            [
+                new FilePickerFileType("PNG (lossless)") { Patterns = ["*.png"], MimeTypes = ["image/png"] },
+                new FilePickerFileType("JPEG") { Patterns = ["*.jpg", "*.jpeg"], MimeTypes = ["image/jpeg"] },
+                new FilePickerFileType("TIFF") { Patterns = ["*.tif", "*.tiff"], MimeTypes = ["image/tiff"] },
+                new FilePickerFileType("BMP") { Patterns = ["*.bmp"], MimeTypes = ["image/bmp"] }
+            ]
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<string?> SaveProjectAsync(string suggestedFileName)
     {
         IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

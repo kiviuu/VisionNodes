@@ -13,6 +13,7 @@ using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Imaging;
 using VisionNodes.App.Services;
 using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
@@ -249,7 +250,65 @@ public partial class EditorViewModel : ViewModelBase
     }
 
     private NodeViewModel CreateNodeViewModel(Node node, Point location) =>
-        new(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged);
+        new(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged, ExportImageCommand);
+
+    /// <summary>A palette entry was dropped on the canvas at <paramref name="location"/> (canvas coordinates).</summary>
+    public void AddNodeAt(NodeDescriptor descriptor, Point location) =>
+        Edit($"Add {descriptor.DisplayName}", () => AddNode(descriptor.Create(), location));
+
+    // ---- exporting images ----
+
+    /// <summary>
+    /// Saves the full-resolution image of <paramref name="node"/> - or, without a parameter (menu),
+    /// of whatever the preview shows: the selected node, or the Output when nothing is selected.
+    /// </summary>
+    /// <remarks>
+    /// The image is requested from the evaluation session again instead of being kept around: the
+    /// cache makes that request cheap (nothing is recomputed unless something changed), and keeping a
+    /// full-resolution copy of every preview "just in case" would waste a lot of memory.
+    /// </remarks>
+    [RelayCommand]
+    private async Task ExportImageAsync(NodeViewModel? node)
+    {
+        NodeViewModel target = node ?? SelectedNode ?? _outputNode;
+        if (PreviewSourceOf(target) is not { } source)
+        {
+            StatusText = $"'{target.Title}' has no image to export.";
+            return;
+        }
+
+        string? path = await _dialogs.SaveImageAsync($"{(target.IsOutput ? "output" : target.Title)}.png");
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using EvaluationReport? report = await _session.EvaluateAsync(_graph, source);
+            if (report?.FullResolution is not { } image)
+            {
+                StatusText = report is null
+                    ? "Export interrupted by another update - please try again."
+                    : $"Nothing to export: '{target.Title}' did not produce an image ({report.GetOutcome(source.NodeId)?.Message}).";
+                return;
+            }
+
+            // Encoding a large PNG/TIFF takes noticeable time: do it on the thread pool, not the UI thread.
+            await Task.Run(() => ImageFile.Save(image, path));
+            StatusText = $"Exported {System.IO.Path.GetFileName(path)}.";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException
+                                       or NotSupportedException or InvalidOperationException)
+        {
+            StatusText = $"Cannot export: {ex.Message}";
+        }
+        finally
+        {
+            // Our request replaced any evaluation that was running; let the previews catch up.
+            RequestRefresh();
+        }
+    }
 
     /// <summary>
     /// One submenu per category, one entry per node type. Every entry runs the same command with its

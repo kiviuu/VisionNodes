@@ -23,4 +23,7 @@ public interface IFileDialogService
 
     /// <summary>Asks where to save the project. Returns the full path, or null when cancelled.</summary>
     Task<string?> SaveProjectAsync(string suggestedFileName);
+
+    /// <summary>Asks where to export an image (the extension chooses the format). Null when cancelled.</summary>
+    Task<string?> SaveImageAsync(string suggestedFileName);
 }

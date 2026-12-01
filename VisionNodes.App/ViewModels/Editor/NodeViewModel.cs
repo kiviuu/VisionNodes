@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -28,10 +29,16 @@ namespace VisionNodes.App.ViewModels.Editor;
 /// </remarks>
 public partial class NodeViewModel : ViewModelBase, IDisposable
 {
+    /// <param name="exportCommand">
+    /// The editor's "export image" command. A node's template cannot reach the editor's DataContext
+    /// easily, so the command is handed to every node and the template binds to <see cref="ExportCommand"/>
+    /// with the node itself as the parameter.
+    /// </param>
     public NodeViewModel(Node node, NodeDescriptor descriptor, Point location, IFileDialogService dialogs,
-        Action parameterChanged)
+        Action parameterChanged, ICommand exportCommand)
     {
         Node = node;
+        ExportCommand = exportCommand;
         Title = descriptor.DisplayName;
         Description = descriptor.Description;
         Location = location;
@@ -51,6 +58,9 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
     }
 
     public Node Node { get; }
+
+    /// <summary>Exports this node's image (used by the "Save image..." button on the Output node).</summary>
+    public ICommand ExportCommand { get; }
 
     public string Title { get; }
 

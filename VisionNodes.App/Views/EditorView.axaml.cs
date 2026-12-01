@@ -32,6 +32,29 @@ public partial class EditorView : UserControl
         // be called. With this flag we still get them, after Nodify has done its work.
         AddHandler(PointerPressedEvent, OnAnyPointerPressed, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, OnAnyPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+
+        // Drops of palette entries (the drag starts in MainWindow). DragOver decides what the mouse
+        // cursor shows while hovering; Drop does the work.
+        AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        // "Copy" cursor for node types, "not allowed" for anything else (e.g. files from Explorer).
+        e.DragEffects = e.DataTransfer.TryGetValue(DragFormats.NodeType) is not null
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        if (DataContext is EditorViewModel editor && e.DataTransfer.TryGetValue(DragFormats.NodeType) is { } nodeType)
+        {
+            // GetLocationInsideEditor converts the mouse position into canvas coordinates (pan + zoom).
+            editor.AddNodeAt(nodeType, Editor.GetLocationInsideEditor(e));
+            e.Handled = true;
+        }
     }
 
     private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
