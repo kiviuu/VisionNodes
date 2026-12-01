@@ -1,6 +1,7 @@
 using System.Globalization;
 using OpenCvSharp;
 using OpenCvSharp.XImgProc;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 
@@ -80,14 +81,15 @@ public sealed class HitOrMissNode : Node
     }
     private HitOrMissPattern _pattern = HitOrMissPattern.EndPoints;
 
-    /// <summary>Row by row, e.g. "-1 -1 -1  -1 1 1  -1 -1 -1" (a 3x3 template; any odd square size works).</summary>
-    [Param("Custom kernel", Description = "Used with Pattern = Custom. Values row by row: 1 = foreground, -1 = background, 0 = any.")]
+    /// <summary>One row per line (or rows separated by ';'); any odd size works. See KernelText.</summary>
+    [Param("Custom kernel", Kind = ParamKind.Kernel,
+        Description = "Used with Pattern = Custom. One row per line: 1 = foreground, -1 = background, 0 = any.")]
     public string CustomKernel
     {
         get => _customKernel;
         set => SetParameter(ref _customKernel, value);
     }
-    private string _customKernel = "-1 -1 -1  -1 1 1  -1 -1 -1";
+    private string _customKernel = "-1 -1 -1\n-1  1  1\n-1 -1 -1";
 
     [Param("Rotations", Description = "Custom pattern only: also match the kernel rotated by 90, 180 and 270 degrees.")]
     public bool Rotations
@@ -159,44 +161,42 @@ public sealed class HitOrMissNode : Node
         return templates;
     }
 
-    /// <summary>Clockwise: element [r, c] moves to [c, n - 1 - r].</summary>
+    /// <summary>Clockwise: element [r, c] moves to [c, rows - 1 - r] (a 3 x 5 template becomes 5 x 3).</summary>
     private static int[,] Rotate90(int[,] template)
     {
-        int n = template.GetLength(0);
-        var rotated = new int[n, n];
-        for (int r = 0; r < n; r++)
+        int rows = template.GetLength(0), columns = template.GetLength(1);
+        var rotated = new int[columns, rows];
+        for (int r = 0; r < rows; r++)
         {
-            for (int c = 0; c < n; c++)
+            for (int c = 0; c < columns; c++)
             {
-                rotated[c, n - 1 - r] = template[r, c];
+                rotated[c, rows - 1 - r] = template[r, c];
             }
         }
         return rotated;
     }
 
     /// <summary>
-    /// Parses "1 0 -1 ..." into a square template. Separators: spaces, commas, semicolons, new lines.
+    /// Parses the typed template (format: see KernelText) and checks that it holds only -1, 0 and 1.
     /// A bad value is a user error, so it throws with a readable message (shown on the node).
     /// </summary>
     internal static int[,] ParseKernel(string text)
     {
-        string[] parts = (text ?? "").Split([' ', ',', ';', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        int size = (int)Math.Round(Math.Sqrt(parts.Length));
-        if (parts.Length == 0 || size * size != parts.Length || size % 2 == 0)
-        {
-            throw new FormatException($"Custom kernel needs 9, 25, 49... values (an odd square), got {parts.Length}.");
-        }
+        double[,] values = KernelText.Parse(text, "Custom kernel");
 
-        var template = new int[size, size];
-        for (int i = 0; i < parts.Length; i++)
+        var template = new int[values.GetLength(0), values.GetLength(1)];
+        for (int r = 0; r < values.GetLength(0); r++)
         {
-            // InvariantCulture: "-1" must parse the same way on every system language.
-            if (!int.TryParse(parts[i], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value) ||
-                value is < -1 or > 1)
+            for (int c = 0; c < values.GetLength(1); c++)
             {
-                throw new FormatException($"Custom kernel value '{parts[i]}' is not -1, 0 or 1.");
+                double value = values[r, c];
+                if (value is not (-1 or 0 or 1))
+                {
+                    throw new FormatException(
+                        $"Custom kernel value '{value.ToString(CultureInfo.InvariantCulture)}' is not -1, 0 or 1.");
+                }
+                template[r, c] = (int)value;
             }
-            template[i / size, i % size] = value;
         }
         return template;
     }
@@ -204,8 +204,7 @@ public sealed class HitOrMissNode : Node
     /// <summary>OpenCV expects the template as a small int Mat (CV_32SC1).</summary>
     private static Mat ToKernel(int[,] template)
     {
-        int n = template.GetLength(0);
-        var kernel = new Mat(n, n, MatType.CV_32SC1);
+        var kernel = new Mat(template.GetLength(0), template.GetLength(1), MatType.CV_32SC1);
         // A rectangular int[,] is one continuous block in memory, row by row - exactly the layout
         // SetArray copies into the Mat. Cast<int> flattens it in the same order.
         kernel.SetArray(template.Cast<int>().ToArray());

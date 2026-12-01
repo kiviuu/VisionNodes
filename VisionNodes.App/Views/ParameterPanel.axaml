@@ -61,8 +61,14 @@
         <DataTemplate DataType="p:TextParameterViewModel">
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
-                <!-- LostFocus: write the text when the user leaves the box, not after every keystroke. -->
-                <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                <!--
+                  LostFocus: write the text when the user leaves the box, not after every keystroke.
+                  For a kernel that also means a half-typed matrix never turns the node red.
+                  Classes.kernel="{Binding IsKernel}" adds the style class "kernel" while IsKernel is true;
+                  the style below then makes the box multi-line with a fixed-width font.
+                -->
+                <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                         Classes.kernel="{Binding IsKernel}" />
             </StackPanel>
         </DataTemplate>
 
@@ -82,6 +88,19 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.DataTemplates>
+
+    <UserControl.Styles>
+        <!--
+          Kernel text box: Enter inserts a new line (AcceptsReturn) instead of being ignored, so a matrix
+          can be typed row by row. A fixed-width (monospace) font keeps the columns under each other.
+          FontFamily accepts a list: the first font installed on the system wins (Windows / macOS / Linux).
+        -->
+        <Style Selector="TextBox.kernel">
+            <Setter Property="AcceptsReturn" Value="True" />
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono" />
+            <Setter Property="MinHeight" Value="72" />
+        </Style>
+    </UserControl.Styles>
 
     <ScrollViewer>
         <StackPanel Spacing="10">

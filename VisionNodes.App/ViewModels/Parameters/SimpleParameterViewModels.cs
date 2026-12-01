@@ -50,7 +50,7 @@ public sealed class ChoiceParameterViewModel : ParameterViewModel
     public override void Reload() => OnPropertyChanged(nameof(SelectedOption));
 }
 
-/// <summary>Free-text string parameter: a TextBox.</summary>
+/// <summary>Free-text string parameter: a TextBox (multi-line with a fixed-width font for kernels).</summary>
 public sealed class TextParameterViewModel(Node node, ParameterDescriptor descriptor, Action changed)
     : ParameterViewModel(node, descriptor, changed)
 {
@@ -59,6 +59,9 @@ public sealed class TextParameterViewModel(Node node, ParameterDescriptor descri
         get => (string?)GetValue();
         set => SetValue(value);
     }
+
+    /// <summary>A matrix typed row by row (ParamKind.Kernel): the view switches the TextBox to multi-line.</summary>
+    public bool IsKernel => Descriptor.Kind == ParamKind.Kernel;
 
     public override void Reload() => OnPropertyChanged(nameof(Text));
 }

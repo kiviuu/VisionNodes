@@ -17,7 +17,7 @@ public sealed class GaussianBlurNode : Node
         // The output FOLLOWS the input: colour in -> colour out, gray in -> gray out. GrayImage is the most
         // specific it can be: a blurred MASK is gray (blurring creates values between 0 and 255),
         // so mask in -> GrayImage out. Thanks to this, Grayscale -> Gaussian blur -> Otsu connects.
-        AddOutput(OutputPort, "Result", PortType.GrayImage, typeFrom: InputPort);
+        AddOutput(OutputPort, "Result", PortType.GrayImage, typeFrom: [InputPort]);
     }
 
     /// <summary>Standard deviation of the Gaussian, in pixels. Bigger = stronger blur. Must be &gt; 0.</summary>

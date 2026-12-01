@@ -80,8 +80,13 @@ public partial class ConnectorViewModel : ViewModelBase
         }
         DotTypes = [value];
         string type = PortTypeStyle.DisplayName(System.Enum.Parse<PortType>(value));
-        ToolTipText = Port.TypeSource is { } source
-            ? $"{type} (follows input '{Node.Node.FindInput(source)!.DisplayName}')"
-            : type;
+        if (!Port.FollowsInputs)
+        {
+            ToolTipText = type;
+            return;
+        }
+        // "follows input 'Image'" or "follows inputs 'A', 'B'".
+        string inputs = string.Join(", ", Port.TypeSources.Select(id => $"'{Node.Node.FindInput(id)!.DisplayName}'"));
+        ToolTipText = $"{type} (follows input{(Port.TypeSources.Count > 1 ? "s" : "")} {inputs})";
     }
 }

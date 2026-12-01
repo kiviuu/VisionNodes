@@ -51,7 +51,7 @@ public sealed class MorphologyNode : Node
         // The output follows the input with BinaryMask as the most specific type: mask in -> mask out
         // (every operation maps 0/255 to 0/255), gray in -> gray out.
         AddInput(InputPort, "Image", PortType.GrayImage);
-        AddOutput(OutputPort, "Result", PortType.BinaryMask, typeFrom: InputPort);
+        AddOutput(OutputPort, "Result", PortType.BinaryMask, typeFrom: [InputPort]);
     }
 
     [Param("Operation")]

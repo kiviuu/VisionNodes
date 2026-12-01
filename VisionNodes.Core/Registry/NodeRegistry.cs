@@ -148,7 +148,7 @@ public sealed class NodeRegistry
         {
             throw new InvalidOperationException($"Parameter {where}: Min is greater than Max.");
         }
-        if (param.Kind is ParamKind.FilePath or ParamKind.FolderPath && valueType != typeof(string))
+        if (param.Kind is ParamKind.FilePath or ParamKind.FolderPath or ParamKind.Kernel && valueType != typeof(string))
         {
             throw new InvalidOperationException($"Parameter {where}: {param.Kind} requires a string property.");
         }

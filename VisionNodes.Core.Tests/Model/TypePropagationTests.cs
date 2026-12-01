@@ -1,6 +1,7 @@
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Arithmetic;
 using VisionNodes.Core.Nodes.Conversion;
 using VisionNodes.Core.Nodes.Filters;
 using VisionNodes.Core.Nodes.Morphology;
@@ -172,11 +173,64 @@ public class TypePropagationTests
         Assert.Single(_graph.Connections);
     }
 
+    // ---- outputs that follow two inputs ----
+
+    private ArithmeticNode Arithmetic() => _graph.AddNode(new ArithmeticNode());
+
+    [Theory]
+    [InlineData(PortType.GrayImage, PortType.GrayImage, PortType.GrayImage)]
+    [InlineData(PortType.GrayImage, PortType.Image, PortType.Image)]        // the more general one wins
+    [InlineData(PortType.Image, PortType.BinaryMask, PortType.Image)]
+    [InlineData(PortType.BinaryMask, PortType.BinaryMask, PortType.GrayImage)] // at most GrayImage
+    public void Arithmetic_OutputFollowsBothInputs(PortType a, PortType b, PortType expected)
+    {
+        var arithmetic = Arithmetic();
+        Link(Source(a), "out", arithmetic, ArithmeticNode.InputA);
+        Link(Source(b), "out", arithmetic, ArithmeticNode.InputB);
+
+        Assert.Equal(expected, _graph.GetOutputType(arithmetic.Id, ArithmeticNode.OutputPort));
+    }
+
+    [Fact]
+    public void Arithmetic_FreeInput_AddsNothing()
+    {
+        var arithmetic = Arithmetic();
+        Link(Source(PortType.Image), "out", arithmetic, ArithmeticNode.InputB); // A stays free
+
+        Assert.Equal(PortType.Image, _graph.GetOutputType(arithmetic.Id, ArithmeticNode.OutputPort));
+    }
+
+    [Fact]
+    public void ColourIntoTheSecondInput_ThatWouldBreakDownstream_IsRejected()
+    {
+        // gray -> A, Arithmetic -> Otsu is fine (GrayImage)... colour -> B would make it Image.
+        var arithmetic = Arithmetic();
+        var otsu = _graph.AddNode(new OtsuThresholdNode());
+        Link(Source(PortType.GrayImage), "out", arithmetic, ArithmeticNode.InputA);
+        Assert.True(Link(arithmetic, ArithmeticNode.OutputPort, otsu, ThresholdNodeBase.InputPort).IsSuccess);
+
+        ConnectResult result = Link(Source(PortType.Image), "out", arithmetic, ArithmeticNode.InputB);
+
+        Assert.Equal(ConnectionError.BreaksDownstreamTypes, result.Error);
+    }
+
+    [Fact]
+    public void PossibleAndWidestTypes_WithTwoFollowedInputs()
+    {
+        var arithmetic = new ArithmeticNode();
+        var applyMask = new ApplyMaskNode(); // follows only its image input, not the mask
+
+        Assert.Equal([PortType.Image, PortType.GrayImage], arithmetic.GetPossibleTypes(arithmetic.Outputs[0]));
+        Assert.Equal(PortType.Image, arithmetic.GetWidestType(arithmetic.Outputs[0]));
+        Assert.Equal([PortType.Image, PortType.GrayImage, PortType.BinaryMask],
+            applyMask.GetPossibleTypes(applyMask.Outputs[0]));
+    }
+
     // ---- declaration rules ----
 
     private sealed class FollowsMissingInput : PortsOnlyNode
     {
-        public FollowsMissingInput() => AddOutput("out", "Out", PortType.GrayImage, typeFrom: "nope");
+        public FollowsMissingInput() => AddOutput("out", "Out", PortType.GrayImage, typeFrom: ["nope"]);
     }
 
     private sealed class OutputWiderThanInput : PortsOnlyNode
@@ -184,7 +238,7 @@ public class TypePropagationTests
         public OutputWiderThanInput()
         {
             AddInput("in", "In", PortType.GrayImage);
-            AddOutput("out", "Out", PortType.Image, typeFrom: "in"); // Image is wider than GrayImage
+            AddOutput("out", "Out", PortType.Image, typeFrom: ["in"]); // Image is wider than GrayImage
         }
     }
 

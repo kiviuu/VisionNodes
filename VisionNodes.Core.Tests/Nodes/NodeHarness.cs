@@ -22,19 +22,34 @@ internal sealed class MatSourceNode : Node
 /// <summary>Runs a single node on a given input image.</summary>
 internal static class NodeHarness
 {
-    /// <summary>Evaluates "source -> node". The caller disposes the returned cache.</summary>
-    public static EvaluationCache Run(Node node, Mat input, PortType inputType, string inputPort = "in")
-    {
-        var graph = new Graph();
-        var source = graph.AddNode(new MatSourceNode(inputType, input));
-        graph.AddNode(node);
-        ConnectResult connected = graph.Connect(source.Id, "out", node.Id, inputPort);
-        Assert.True(connected.IsSuccess, connected.Message);
+    /// <summary>Evaluates "source -> node" and asserts success. The caller disposes the returned cache.</summary>
+    public static EvaluationCache Run(Node node, Mat input, PortType inputType, string inputPort = "in") =>
+        Run(node, (inputPort, input, inputType));
 
-        EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+    /// <summary>
+    /// Evaluates a node with one source per input, e.g. <c>Run(node, ("a", imageA, PortType.GrayImage),
+    /// ("b", imageB, PortType.Image))</c>, and asserts success. The caller disposes the returned cache.
+    /// </summary>
+    public static EvaluationCache Run(Node node, params (string Port, Mat Image, PortType Type)[] inputs)
+    {
+        EvaluationCache cache = RunUnchecked(node, inputs);
         NodeOutcome? outcome = cache.GetOutcome(node.Id);
         Assert.True(outcome?.Status == NodeStatus.Succeeded, outcome?.Message);
         return cache;
+    }
+
+    /// <summary>Like <see cref="Run(Node, (string, Mat, PortType)[])"/>, but the node may fail (tests of user errors).</summary>
+    public static EvaluationCache RunUnchecked(Node node, params (string Port, Mat Image, PortType Type)[] inputs)
+    {
+        var graph = new Graph();
+        graph.AddNode(node);
+        foreach ((string port, Mat image, PortType type) in inputs)
+        {
+            var source = graph.AddNode(new MatSourceNode(type, image));
+            ConnectResult connected = graph.Connect(source.Id, "out", node.Id, port);
+            Assert.True(connected.IsSuccess, connected.Message);
+        }
+        return GraphEvaluator.Evaluate(graph);
     }
 
     /// <summary>Copies pixels into a managed array (fine for small test images).</summary>

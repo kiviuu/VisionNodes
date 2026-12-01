@@ -104,9 +104,10 @@ public class SkeletonNodesTests
     }
 
     [Theory]
-    [InlineData("1 0 1")]              // not a square number of values
+    [InlineData("1 0 1; 1 0")]         // rows of different length
     [InlineData("1 0 0 0 1 0 0 0 2")]  // 2 is not allowed
     [InlineData("1 0 0 1")]            // 2x2: even size has no centre
+    [InlineData("")]                   // nothing typed
     public void InvalidCustomKernel_FailsWithMessage(string kernel)
     {
         using Mat image = Mask(10, 10, new Rect(2, 2, 3, 3));

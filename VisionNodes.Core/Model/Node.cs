@@ -131,17 +131,19 @@ public abstract class Node
 
     /// <summary>Declares an output port. Call from the derived class constructor.</summary>
     /// <param name="typeFrom">
-    /// Optional id of an input (declared BEFORE this output) whose type this output follows;
-    /// <paramref name="type"/> is then the most specific type the output can have. See PortDefinition.TypeSource.
+    /// Optional ids of inputs (declared BEFORE this output) whose types this output follows, e.g.
+    /// <c>typeFrom: [InputPort]</c>; <paramref name="type"/> is then the most specific type the output can
+    /// have. See <see cref="PortDefinition.TypeSources"/>.
     /// </param>
-    protected PortDefinition AddOutput(string id, string displayName, PortType type, string? typeFrom = null)
+    protected PortDefinition AddOutput(string id, string displayName, PortType type,
+        IReadOnlyList<string>? typeFrom = null)
     {
-        if (typeFrom is not null)
+        foreach (string inputId in typeFrom ?? [])
         {
             // Declaration mistakes are programming errors: fail when the node class is first constructed.
-            PortDefinition input = FindInput(typeFrom)
+            PortDefinition input = FindInput(inputId)
                 ?? throw new InvalidOperationException(
-                    $"Node '{GetType().Name}': output '{id}' follows input '{typeFrom}', which is not declared (yet).");
+                    $"Node '{GetType().Name}': output '{id}' follows input '{inputId}', which is not declared (yet).");
             if (!type.IsImageChain() || !input.Type.IsImageChain())
             {
                 throw new InvalidOperationException(
@@ -152,30 +154,40 @@ public abstract class Node
             if (!type.CanConnectTo(input.Type))
             {
                 throw new InvalidOperationException(
-                    $"Node '{GetType().Name}': output '{id}' ({type}) cannot be more general than input '{typeFrom}' ({input.Type}).");
+                    $"Node '{GetType().Name}': output '{id}' ({type}) cannot be more general than input '{inputId}' ({input.Type}).");
             }
         }
-        return Add(_outputs, id, displayName, type, "output", typeFrom);
+        return Add(_outputs, id, displayName, type, "output", typeFrom ?? []);
     }
 
     /// <summary>
     /// The most general type <paramref name="output"/> can ever have, whatever is connected - e.g. for the
     /// palette, which shows node types without any connections. Gaussian blur: Image.
     /// </summary>
+    // Aggregate = "fold": start with output.Type and widen it with every followed input's type in turn.
     public PortType GetWidestType(PortDefinition output) =>
-        output.TypeSource is { } source ? FindInput(source)!.Type.Widen(output.Type) : output.Type;
+        output.TypeSources.Aggregate(output.Type, (type, inputId) => type.Widen(FindInput(inputId)!.Type));
 
     /// <summary>
     /// Every type <paramref name="output"/> can have, depending on what is connected: one type for a fixed
     /// output; for Gaussian blur [Image, GrayImage]; for Morphology [GrayImage, BinaryMask].
     /// </summary>
+    /// <remarks>
+    /// With several followed inputs every combination is possible, but on a chain of types the result of
+    /// a combination is simply the widest type in it - so the union over the single inputs is enough.
+    /// </remarks>
     public IReadOnlyList<PortType> GetPossibleTypes(PortDefinition output) =>
-        output.TypeSource is { } source
-            ? FindInput(source)!.Type.AcceptedTypes().Select(t => t.Widen(output.Type)).Distinct().ToList()
+        output.FollowsInputs
+            ? output.TypeSources
+                .SelectMany(inputId => FindInput(inputId)!.Type.AcceptedTypes())
+                .Select(t => t.Widen(output.Type))
+                .Distinct()
+                .Order() // enum order: Image, GrayImage, BinaryMask - the same order as AcceptedTypes
+                .ToList()
             : [output.Type];
 
     private PortDefinition Add(List<PortDefinition> ports, string id, string displayName, PortType type, string kind,
-        string? typeFrom = null)
+        IReadOnlyList<string>? typeFrom = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -194,7 +206,7 @@ public abstract class Node
                 $"Node '{GetType().Name}' already declares an {kind} port with id '{id}'.");
         }
 
-        var port = new PortDefinition(id, displayName, type, typeFrom);
+        var port = new PortDefinition(id, displayName, type) { TypeSources = typeFrom ?? [] };
         ports.Add(port);
         return port;
     }

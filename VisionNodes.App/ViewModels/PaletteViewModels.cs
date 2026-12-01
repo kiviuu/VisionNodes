@@ -31,9 +31,12 @@ public sealed class PaletteItemViewModel
             .Select(p =>
             {
                 IReadOnlyList<PortType> possible = sample.GetPossibleTypes(p);
-                string text = p.TypeSource is null
-                    ? $"{p.DisplayName}: {PortTypeStyle.DisplayName(p.Type)}"
-                    : $"{p.DisplayName}: {PortTypeStyle.List(possible, " or ")} (same kind as the input)";
+                string text = p.TypeSources.Count switch
+                {
+                    0 => $"{p.DisplayName}: {PortTypeStyle.DisplayName(p.Type)}",
+                    1 => $"{p.DisplayName}: {PortTypeStyle.List(possible, " or ")} (same kind as the input)",
+                    _ => $"{p.DisplayName}: {PortTypeStyle.List(possible, " or ")} (the more general of the inputs)"
+                };
                 return Port(possible, text);
             })
             .ToList();

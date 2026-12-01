@@ -10,7 +10,10 @@ public enum ParamKind
     FilePath,
 
     /// <summary>A folder path: folder picker in the UI, stored relative to the project file.</summary>
-    FolderPath
+    FolderPath,
+
+    /// <summary>A small matrix typed as text, one row per line: a multi-line box with a fixed-width font.</summary>
+    Kernel
 }
 
 /// <summary>

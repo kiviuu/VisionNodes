@@ -15,24 +15,27 @@ internal static class OutputTypes
         PortDefinition output = node.FindOutput(outputPortId)
             ?? throw new ArgumentException($"Node '{node.GetType().Name}' has no output '{outputPortId}'.");
 
-        if (output.TypeSource is null)
+        // Fixed output: the loop does not run and the declared type is the answer.
+        PortType result = output.Type;
+        foreach (string inputId in output.TypeSources)
         {
-            return output.Type; // fixed type
+            Connection? source = feeding(nodeId, inputId);
+
+            // Unconnected input: OPTIMISTIC - it adds nothing, as if the most specific type arrived. That
+            // makes disconnecting and deleting always safe: types can only get narrower, and a narrower type
+            // fits everywhere the wider one fitted. Only connecting can widen a type, and Graph.Connect checks that.
+            if (source is null)
+            {
+                continue;
+            }
+
+            // Follow the wire upstream. Recursion is fine here: the graph has no cycles (Graph guarantees
+            // it) and image pipelines are short chains, so the depth stays small.
+            PortType incoming = Resolve(findNode, feeding, source.SourceNodeId, source.SourcePortId);
+
+            // Several followed inputs (A + B): the most general of all of them wins.
+            result = result.Widen(incoming);
         }
-
-        Connection? source = feeding(nodeId, output.TypeSource);
-
-        // Unconnected input: OPTIMISTIC - assume the most specific type the output can have. That makes
-        // disconnecting and deleting always safe: types can only get narrower, and a narrower type fits
-        // everywhere the wider one fitted. Only connecting can widen a type, and Graph.Connect checks that.
-        if (source is null)
-        {
-            return output.Type;
-        }
-
-        // Follow the wire upstream. Recursion is fine here: the graph has no cycles (Graph guarantees
-        // it) and image pipelines are short chains, so the depth stays small.
-        PortType incoming = Resolve(findNode, feeding, source.SourceNodeId, source.SourcePortId);
-        return incoming.Widen(output.Type);
+        return result;
     }
 }
