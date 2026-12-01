@@ -1,5 +1,5 @@
-using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 
 namespace VisionNodes.Core.Nodes.IO;
@@ -34,22 +34,8 @@ public sealed class LoadImageNode : Node
             throw new InvalidOperationException("No file selected.");
         }
 
-        // Why not Cv2.ImRead(path)? On Windows OpenCV opens files with narrow (ANSI) paths,
-        // so a path with Polish letters ("C:\Zdjęcia\próbka.png") silently returns an EMPTY Mat.
-        // Reading the bytes with .NET (full Unicode support) and decoding them in memory
-        // avoids the problem on every platform.
-        byte[] bytes = File.ReadAllBytes(path);
-
-        // AnyColor without AnyDepth: keep gray images single-channel (no pointless 3x memory),
-        // convert 16-bit images to 8-bit, drop alpha. The result always fits PortType.Image.
-        Mat image = Cv2.ImDecode(bytes, ImreadModes.AnyColor);
-        if (image.Empty())
-        {
-            image.Dispose();
-            throw new InvalidDataException($"'{Path.GetFileName(path)}' is not a supported image.");
-        }
-
-        // ImDecode creates a new Mat, so ownership is handed over with SetImage.
-        outputs.SetImage(OutputPort, image);
+        // ImageFile.Load: Unicode-safe reading (see there why not Cv2.ImRead). It creates a new Mat,
+        // so ownership is handed over with SetImage.
+        outputs.SetImage(OutputPort, ImageFile.Load(path));
     }
 }
