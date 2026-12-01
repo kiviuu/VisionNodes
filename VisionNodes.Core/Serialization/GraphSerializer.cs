@@ -12,7 +12,11 @@ public readonly record struct NodePosition(double X, double Y);
 public sealed record GraphLoadResult(
     Graph Graph,
     IReadOnlyDictionary<Guid, NodePosition> Positions,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>Frames of the editor, passed through unchanged (Core does nothing with them).</summary>
+    public IReadOnlyList<FrameDocument> Frames { get; init; } = [];
+}
 
 /// <summary>
 /// Converts between the live <see cref="Graph"/> and the on-disk <see cref="GraphDocument"/>.
@@ -30,8 +34,9 @@ public static class GraphSerializer
     /// the project is later saved to another folder).
     /// </param>
     /// <param name="positions">Canvas positions from the editor; missing nodes get (0, 0).</param>
+    /// <param name="frames">Frames of the editor, stored as they are.</param>
     public static GraphDocument ToDocument(Graph graph, NodeRegistry registry, string? projectDirectory,
-        IReadOnlyDictionary<Guid, NodePosition>? positions = null)
+        IReadOnlyDictionary<Guid, NodePosition>? positions = null, IReadOnlyList<FrameDocument>? frames = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(registry);
@@ -61,7 +66,7 @@ public static class GraphSerializer
             })
             .ToList();
 
-        return new GraphDocument { Nodes = nodes, Connections = connections };
+        return new GraphDocument { Nodes = nodes, Connections = connections, Frames = frames?.ToList() ?? [] };
     }
 
     /// <summary>
@@ -110,7 +115,7 @@ public static class GraphSerializer
             }
         }
 
-        return new GraphLoadResult(graph, positions, warnings);
+        return new GraphLoadResult(graph, positions, warnings) { Frames = document.Frames.ToList() };
     }
 
     private static JsonElement CaptureState(Node node, NodeDescriptor descriptor, string? projectDirectory)

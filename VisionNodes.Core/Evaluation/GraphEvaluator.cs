@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using VisionNodes.Core.Model;
 
 namespace VisionNodes.Core.Evaluation;
@@ -122,6 +123,9 @@ public static class GraphEvaluator
         var outputs = new NodeOutputs(node, inputs);
 
         // 2. Run the node. Any exception (except our cancellation) becomes a Failed outcome.
+        // Stopwatch.GetTimestamp + GetElapsedTime: the high-resolution timer without allocating a
+        // Stopwatch object per node.
+        long started = Stopwatch.GetTimestamp();
         string? error;
         try
         {
@@ -137,24 +141,27 @@ public static class GraphEvaluator
         {
             error = ex.Message;
         }
+        TimeSpan duration = Stopwatch.GetElapsedTime(started);
 
         // 3. Partial outputs of a failed node are useless and nobody else references them.
         if (error is not null)
         {
             DisposeAll(outputs);
-            return Finished(NodeStatus.Failed, error);
+            return Finished(NodeStatus.Failed, error, duration: duration);
         }
-        return Finished(NodeStatus.Succeeded, null, outputs.Values);
+        return Finished(NodeStatus.Succeeded, null, outputs.Values, duration);
 
         // Local function: captures node, bindings and cache from the enclosing method,
         // so the three exits above stay one-liners.
-        CacheEntry Finished(NodeStatus status, string? message, IReadOnlyDictionary<string, object>? values = null) => new()
+        CacheEntry Finished(NodeStatus status, string? message, IReadOnlyDictionary<string, object>? values = null,
+            TimeSpan duration = default) => new()
         {
             NodeVersion = node.Version,
             Inputs = bindings,
             Stamp = cache.NextStamp(),
             Outcome = new NodeOutcome(status, message),
-            Outputs = values ?? new Dictionary<string, object>()
+            Outputs = values ?? new Dictionary<string, object>(),
+            Duration = duration
         };
     }
 

@@ -27,7 +27,7 @@ namespace VisionNodes.App.ViewModels.Editor;
 /// SmartExchanger mixed both into BaseNodeViewModel. Nothing here depends on Nodify, so the
 /// canvas library can be replaced (e.g. by an own canvas) without touching this class.
 /// </remarks>
-public partial class NodeViewModel : ViewModelBase, IDisposable
+public partial class NodeViewModel : CanvasItemViewModel, IDisposable
 {
     /// <param name="exportCommand">
     /// The editor's "export image" command. A node's template cannot reach the editor's DataContext
@@ -84,9 +84,8 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
     /// <summary>The special, undeletable pipeline result node.</summary>
     public bool IsOutput => Node is OutputNode;
 
-    /// <summary>Top-left corner on the canvas. Two-way: Nodify writes it while the node is dragged.</summary>
-    [ObservableProperty]
-    public partial Point Location { get; set; }
+    /// <summary>Nodes are drawn above frames (FrameViewModel uses 0).</summary>
+    public override int ZIndex => 1;
 
     // [ObservableProperty] on a PARTIAL property: the CommunityToolkit source generator writes
     // the other half of the property (backing field + setter raising PropertyChanged).
@@ -103,6 +102,14 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
     /// <summary>Number outputs, e.g. "Threshold = 117", one per line.</summary>
     [ObservableProperty]
     public partial string? Values { get; set; }
+
+    /// <summary>"12 ms": how long the node took when it was last computed; null when it did not run.</summary>
+    [ObservableProperty]
+    public partial string? DurationText { get; set; }
+
+    /// <summary>Slow enough to deserve attention (shown highlighted): 100 ms and more.</summary>
+    [ObservableProperty]
+    public partial bool IsSlow { get; set; }
 
     // Plain bools for the view: XAML can switch style classes on bools without a converter.
     public bool IsSucceeded => Status == NodeStatus.Succeeded;
@@ -139,7 +146,19 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
 
         Mat? thumbnail = previewSource is { } source ? report.GetThumbnail(source.NodeId, source.PortId) : null;
         Thumbnail = thumbnail is null ? null : MatBitmapConverter.ToBitmap(thumbnail);
+
+        TimeSpan? duration = report.GetDuration(Node.Id);
+        DurationText = duration is { } d ? FormatDuration(d) : null;
+        IsSlow = duration?.TotalMilliseconds >= 100;
     }
+
+    /// <summary>"&lt;1 ms", "12 ms", "1.4 s" - precise enough to compare nodes, not more.</summary>
+    public static string FormatDuration(TimeSpan duration) => duration.TotalMilliseconds switch
+    {
+        < 1 => "<1 ms",
+        < 1000 => $"{duration.TotalMilliseconds:0} ms",
+        _ => $"{duration.TotalSeconds:0.0} s"
+    };
 
     /// <summary>
     /// Whole numbers with thousands separators ("233 456"), others with at most 2 decimals ("40,17").

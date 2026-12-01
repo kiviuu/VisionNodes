@@ -136,6 +136,24 @@
                         <StackPanel Spacing="14" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
+                <!--
+                  One ROW template for every parameter: the editor on the left, a reset button on the right.
+                  The inner ContentControl shows the same ViewModel again - and THAT lookup finds the
+                  type-specific templates above (number, checkbox...). Common parts live here once instead
+                  of being copied into five templates.
+                -->
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="p:ParameterViewModel">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <ContentControl Content="{Binding}" />
+                            <!-- Visible only when the value differs from the default; a bit faded, so it stays in the background. -->
+                            <Button Grid.Column="1" Content="↺" Command="{Binding ResetCommand}"
+                                    IsVisible="{Binding !IsDefault}" ToolTip.Tip="Reset to the default value"
+                                    VerticalAlignment="Top" Padding="6,0" Margin="6,0,0,0" Opacity="0.7"
+                                    Background="Transparent" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
             </ItemsControl>
         </StackPanel>
     </ScrollViewer>

@@ -109,6 +109,9 @@ public sealed class NodeRegistry
         }
 
         var parameters = new List<ParameterDescriptor>();
+        // One throwaway instance, created only when the node has parameters: its property values right
+        // after construction ARE the defaults (the field initializers ran), e.g. for "Reset to default".
+        Node? sample = null;
         // MetadataToken order = declaration order in the source file in practice; GetProperties
         // itself does not guarantee any order.
         foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).OrderBy(p => p.MetadataToken))
@@ -117,7 +120,8 @@ public sealed class NodeRegistry
             if (param is not null)
             {
                 Validate(type, property, param);
-                parameters.Add(new ParameterDescriptor(property, param));
+                sample ??= (Node)Activator.CreateInstance(type)!;
+                parameters.Add(new ParameterDescriptor(property, param, property.GetValue(sample)));
             }
         }
 

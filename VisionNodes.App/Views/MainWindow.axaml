@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:VisionNodes.App.ViewModels"
+        xmlns:editor="using:VisionNodes.App.ViewModels.Editor"
         xmlns:registry="using:VisionNodes.Core.Registry"
         xmlns:views="using:VisionNodes.App.Views"
         xmlns:controls="using:VisionNodes.App.Controls"
@@ -55,6 +56,22 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_New project" Command="{Binding NewProjectCommand}" InputGesture="Ctrl+N" />
                 <MenuItem Header="_Open project..." Command="{Binding OpenProjectCommand}" InputGesture="Ctrl+O" />
+                <!--
+                  A submenu built from data (MainViewModel.RecentProjects). ItemContainerTheme is the look of
+                  the MenuItems GENERATED for the items - and only of those. A plain <Style Selector="MenuItem">
+                  here would also hit "Open recent" itself and every other MenuItem around it.
+                  BasedOn: start from the theme's normal MenuItem and only add the bindings.
+                -->
+                <MenuItem Header="Open _recent" ItemsSource="{Binding RecentProjects}" IsEnabled="{Binding HasRecentProjects}">
+                    <MenuItem.ItemContainerTheme>
+                        <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}"
+                                      x:DataType="editor:MenuItemViewModel">
+                            <Setter Property="Header" Value="{Binding Header}" />
+                            <Setter Property="Command" Value="{Binding Command}" />
+                            <Setter Property="CommandParameter" Value="{Binding CommandParameter}" />
+                        </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
+                </MenuItem>
                 <MenuItem Header="_Save" Command="{Binding SaveCommand}" InputGesture="Ctrl+S" />
                 <MenuItem Header="Save _as..." Command="{Binding SaveAsCommand}" InputGesture="Ctrl+Shift+S" />
                 <Separator />
@@ -86,7 +103,7 @@
         <!-- Hints -->
         <Border DockPanel.Dock="Top" Padding="8,4" BorderBrush="#30808080" BorderThickness="0,0,0,1">
             <TextBlock Opacity="0.6" FontSize="12"
-                       Text="Right-click canvas: add node · Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected · Wheel zooms, right drag pans" />
+                       Text="Right-click canvas: add node or frame · Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected · Wheel zooms, right drag pans · Double-click a frame to edit it · F1: help" />
         </Border>
 
         <!-- Status bar: message on the left, last evaluation on the right. -->

@@ -73,6 +73,43 @@ public sealed class GraphSerializerTests : IDisposable
     }
 
     [Fact]
+    public async Task Frames_RoundTripThroughTheFile()
+    {
+        var (graph, _, _) = BuildPipeline();
+        var frame = new FrameDocument
+        {
+            Id = Guid.NewGuid(), Title = "Preprocessing", Text = "Gray + blur, \"before\" thresholding",
+            Color = "Blue", X = -20, Y = 10, Width = 400, Height = 250
+        };
+        string projectFile = Path.Combine(_projectDirectory, "frames.vnproj");
+
+        await GraphDocumentFile.SaveAsync(projectFile, GraphSerializer.ToDocument(graph, _registry, _projectDirectory, frames: [frame]));
+        GraphLoadResult result = GraphSerializer.FromDocument(await GraphDocumentFile.LoadAsync(projectFile), _registry, _projectDirectory);
+
+        FrameDocument loaded = Assert.Single(result.Frames);
+        Assert.Equal((frame.Id, frame.Title, frame.Text, frame.Color), (loaded.Id, loaded.Title, loaded.Text, loaded.Color));
+        Assert.Equal((frame.X, frame.Y, frame.Width, frame.Height), (loaded.X, loaded.Y, loaded.Width, loaded.Height));
+    }
+
+    [Fact]
+    public void FileWithoutFrames_LoadsWithNone()
+    {
+        // A project saved before frames existed has no "frames" property at all.
+        const string json = """{ "formatVersion": 1, "nodes": [], "connections": [] }""";
+        GraphDocument document = JsonSerializer.Deserialize<GraphDocument>(json, GraphJsonOptions.Instance)!;
+
+        Assert.Empty(GraphSerializer.FromDocument(document, _registry, null).Frames);
+    }
+
+    [Fact]
+    public void FrameWithInvalidSize_IsRejected()
+    {
+        var document = new GraphDocument { Frames = [new FrameDocument { Id = Guid.NewGuid(), Width = 0, Height = 100 }] };
+
+        Assert.Throws<InvalidDataException>(() => GraphSerializer.FromDocument(document, _registry, null));
+    }
+
+    [Fact]
     public void AllParameterTypes_RoundTrip()
     {
         NodeRegistry registry = NodeRegistry.FromTypes([typeof(AllParamsNode)]);

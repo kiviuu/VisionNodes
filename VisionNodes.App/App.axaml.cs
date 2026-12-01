@@ -29,7 +29,8 @@ public partial class App : Application
             var window = new MainWindow();
             NodeRegistry registry = NodeRegistry.CreateDefault();
             window.DataContext = new MainViewModel(registry, new FileDialogService(window),
-                new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry));
+                new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry),
+                new RecentProjectsStore());
             desktop.MainWindow = window;
         }
 

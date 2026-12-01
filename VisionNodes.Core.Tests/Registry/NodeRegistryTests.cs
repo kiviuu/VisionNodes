@@ -138,6 +138,20 @@ public class NodeRegistryTests
         Assert.NotEqual(0, node.Version); // changed (versions come from a global counter, so not "1")
     }
 
+    [Fact]
+    public void DefaultValue_IsTheValueOfAFreshNode()
+    {
+        NodeDescriptor blur = NodeRegistry.CreateDefault().GetDescriptorOf<GaussianBlurNode>();
+        ParameterDescriptor sigma = blur.FindParameter(nameof(GaussianBlurNode.Sigma))!;
+        var node = (GaussianBlurNode)blur.Create();
+
+        Assert.Equal(1.0, sigma.DefaultValue);
+        Assert.True(sigma.IsDefault(node));
+
+        node.Sigma = 2.5;
+        Assert.False(sigma.IsDefault(node));
+    }
+
     // [Theory] with typeof(...) arguments: typeof is a compile-time constant, so it is allowed in attributes.
     [Theory]
     [InlineData(typeof(ListParamNode))]

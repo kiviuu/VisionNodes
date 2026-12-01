@@ -21,6 +21,35 @@ public sealed class GraphDocument
     public List<NodeDocument> Nodes { get; init; } = new();
 
     public List<ConnectionDocument> Connections { get; init; } = new();
+
+    /// <summary>
+    /// Editor annotations: frames that group nodes visually and carry a comment. Not part of the graph -
+    /// a batch run or the CLI ignores them. Missing in older files: the default (empty) list is kept, so
+    /// adding this did not need a new FormatVersion.
+    /// </summary>
+    public List<FrameDocument> Frames { get; init; } = new();
+}
+
+/// <summary>A frame on the canvas: a coloured rectangle with a title and an optional comment.</summary>
+public sealed class FrameDocument
+{
+    public Guid Id { get; init; }
+
+    public string Title { get; init; } = "";
+
+    /// <summary>Free text shown inside the frame (notes, explanation of the pipeline stage).</summary>
+    public string Text { get; init; } = "";
+
+    /// <summary>Colour NAME ("Blue", "Green"...), interpreted by the editor; unknown names fall back to gray.</summary>
+    public string Color { get; init; } = "";
+
+    public double X { get; init; }
+
+    public double Y { get; init; }
+
+    public double Width { get; init; }
+
+    public double Height { get; init; }
 }
 
 public sealed class NodeDocument

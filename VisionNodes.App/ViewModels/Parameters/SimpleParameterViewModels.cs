@@ -20,7 +20,7 @@ public sealed class BoolParameterViewModel(Node node, ParameterDescriptor descri
         set => SetValue(value ?? false);
     }
 
-    public override void Reload() => OnPropertyChanged(nameof(IsChecked));
+    protected override void ReloadValue() => OnPropertyChanged(nameof(IsChecked));
 }
 
 /// <summary>enum parameter: a ComboBox with all enum values, and the meaning of the selected one below it.</summary>
@@ -52,7 +52,7 @@ public sealed class ChoiceParameterViewModel : ParameterViewModel
     /// <summary>"What does this option do?" - shown under the ComboBox, so nobody has to guess "AndNot".</summary>
     public string? SelectedDescription => SelectedOption?.Description;
 
-    public override void Reload()
+    protected override void ReloadValue()
     {
         OnPropertyChanged(nameof(SelectedOption));
         OnPropertyChanged(nameof(SelectedDescription));
@@ -72,7 +72,7 @@ public sealed class TextParameterViewModel(Node node, ParameterDescriptor descri
     /// <summary>A matrix typed row by row (ParamKind.Kernel): the view switches the TextBox to multi-line.</summary>
     public bool IsKernel => Descriptor.Kind == ParamKind.Kernel;
 
-    public override void Reload() => OnPropertyChanged(nameof(Text));
+    protected override void ReloadValue() => OnPropertyChanged(nameof(Text));
 }
 
 /// <summary>File or folder path: a TextBox plus a "..." button opening the right dialog.</summary>
@@ -100,5 +100,5 @@ public sealed partial class PathParameterViewModel(Node node, ParameterDescripto
         }
     }
 
-    public override void Reload() => OnPropertyChanged(nameof(Path));
+    protected override void ReloadValue() => OnPropertyChanged(nameof(Path));
 }

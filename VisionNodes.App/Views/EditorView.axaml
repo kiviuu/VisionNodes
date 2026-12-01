@@ -70,15 +70,23 @@
         </DataTemplate>
 
         <!--
-          ItemContainer = Nodify's wrapper around every node (dragging, selection). A ControlTheme
-          restyles a control type; BasedOn keeps Nodify's default look. Only the position is bound:
-          SELECTION is not bound per node any more - it goes through SelectedItems on the editor.
+          ItemContainer = Nodify's wrapper around every canvas item (dragging, selection). A ControlTheme
+          restyles a control type; BasedOn keeps Nodify's default look. x:DataType is the common base of
+          nodes and frames, so the same theme serves both. SELECTION is not bound per item - it goes
+          through SelectedItems on the editor. ZIndex: frames (0) stay under the nodes (1).
         -->
-        <ControlTheme x:Key="NodeContainerTheme" x:DataType="editor:NodeViewModel"
+        <ControlTheme x:Key="NodeContainerTheme" x:DataType="editor:CanvasItemViewModel"
                       TargetType="nodify:ItemContainer"
                       BasedOn="{StaticResource {x:Type nodify:ItemContainer}}">
             <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
+            <Setter Property="ZIndex" Value="{Binding ZIndex}" />
         </ControlTheme>
+
+        <!-- Right-click menu for FRAMES (opened from code-behind, like the node menu). -->
+        <ContextMenu x:Key="FrameContextMenu">
+            <MenuItem Header="Edit frame..." Click="OnEditFrameClick" />
+            <MenuItem Header="Delete frame (keep the nodes)" Click="OnDeleteFrameClick" />
+        </ContextMenu>
     </UserControl.Resources>
 
     <UserControl.Styles>
@@ -172,11 +180,21 @@
         <Style Selector="Ellipse.status.failed">
             <Setter Property="Fill" Value="#F85149" />
         </Style>
+
+        <!-- Computation time in the node header: quiet, unless the node is slow. -->
+        <Style Selector="TextBlock.duration">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="TextBlock.duration.slow">
+            <Setter Property="Foreground" Value="#D29922" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
     </UserControl.Styles>
 
     <nodify:NodifyEditor x:Name="Editor"
-                         ItemsSource="{Binding Nodes}"
-                         SelectedItems="{Binding SelectedNodes}"
+                         ItemsSource="{Binding CanvasItems}"
+                         SelectedItems="{Binding SelectedItems}"
                          Connections="{Binding Connections}"
                          PendingConnection="{Binding PendingConnection}"
                          ConnectionTemplate="{StaticResource ConnectionTemplate}"
@@ -215,21 +233,45 @@
             </ContextMenu>
         </nodify:NodifyEditor.ContextMenu>
 
-        <!-- How a NODE looks: matched by type. -->
+        <!-- How a NODE and a FRAME look: matched by type. -->
         <nodify:NodifyEditor.DataTemplates>
+            <!--
+              GroupingNode (Nodify): a resizable box with a header. Dragging the header also moves every
+              node inside the box (hold Shift to move the frame alone). ActualSize is two-way: the corner
+              thumb resizes it, and the size comes back from the ViewModel after undo or opening a file.
+            -->
+            <DataTemplate DataType="editor:FrameViewModel">
+                <nodes:GroupingNode Header="{Binding Title}" HeaderBrush="{Binding HeaderBrush}"
+                                    Background="{Binding BodyBrush}"
+                                    ActualSize="{Binding Size, Mode=TwoWay}"
+                                    ResizeCompletedCommand="{Binding ResizedCommand}">
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="10" Opacity="0.85"
+                               IsVisible="{Binding HasText}" />
+                </nodes:GroupingNode>
+            </DataTemplate>
+
             <DataTemplate DataType="editor:NodeViewModel">
                 <nodes:Node Input="{Binding Inputs}" Output="{Binding Outputs}"
                             Classes.output="{Binding IsOutput}"
                             ToolTip.Tip="{Binding Description}">
                     <nodes:Node.Header>
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Ellipse Classes="status"
-                                     Classes.succeeded="{Binding IsSucceeded}"
-                                     Classes.skipped="{Binding IsSkipped}"
-                                     Classes.failed="{Binding IsFailed}"
-                                     VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                        </StackPanel>
+                        <!--
+                          DockPanel: the time is docked to the right edge, the title takes the rest. MinWidth keeps
+                          the header as wide as the body (150), so the time sits in the top-right corner.
+                        -->
+                        <DockPanel MinWidth="150">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Classes="duration"
+                                       Classes.slow="{Binding IsSlow}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       ToolTip.Tip="Time of the last computation of this node" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Ellipse Classes="status"
+                                         Classes.succeeded="{Binding IsSucceeded}"
+                                         Classes.skipped="{Binding IsSkipped}"
+                                         Classes.failed="{Binding IsFailed}"
+                                         VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </DockPanel>
                     </nodes:Node.Header>
 
                     <StackPanel Width="150" Spacing="4">

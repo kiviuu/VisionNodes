@@ -52,8 +52,7 @@ public sealed class HelpTopicViewModel
         {
             // The palette entry already knows how to describe the ports (coloured dots + texts): reuse it.
             Ports = new PaletteItemViewModel(descriptor);
-            Node defaults = descriptor.Create(); // a throwaway instance, to read the default values
-            Parameters = descriptor.Parameters.Select(p => HelpParameterViewModel.From(p, defaults)).ToList();
+            Parameters = descriptor.Parameters.Select(HelpParameterViewModel.From).ToList();
         }
     }
 
@@ -97,10 +96,10 @@ public sealed record HelpParameterViewModel(string Name, string Details, string?
 {
     public bool HasChoices => Choices.Count > 0;
 
-    public static HelpParameterViewModel From(ParameterDescriptor parameter, Node defaults)
+    public static HelpParameterViewModel From(ParameterDescriptor parameter)
     {
         string details = Kind(parameter);
-        if (DefaultText(parameter, parameter.GetValue(defaults)) is { } defaultText)
+        if (DefaultText(parameter, parameter.DefaultValue) is { } defaultText)
         {
             details += $" · default {defaultText}";
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -25,14 +26,21 @@ public partial class MainViewModel : ViewModelBase
     private readonly IMessageDialogService _messages;
     private readonly IBatchWindowService _batchWindow;
     private readonly IHelpService _help;
+    private readonly IRecentProjectsStore _recentStore;
+    private readonly List<string> _recentPaths;
+
+    private const int MaxRecentProjects = 10;
 
     public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages,
-        IBatchWindowService batchWindow, IHelpService help)
+        IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore)
     {
         _fileDialogs = fileDialogs;
         _messages = messages;
         _batchWindow = batchWindow;
         _help = help;
+        _recentStore = recentStore;
+        _recentPaths = recentStore.Load().ToList();
+        RebuildRecentMenu();
 
         Palette = BuildPalette(registry);
         Editor = new EditorViewModel(registry, fileDialogs);
@@ -152,16 +160,46 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
         string? path = await _fileDialogs.OpenProjectAsync();
-        if (path is null)
+        if (path is not null)
+        {
+            await OpenProjectFileAsync(path);
+        }
+    }
+
+    /// <summary>File > Open recent > one of the entries (CommandParameter = the path).</summary>
+    [RelayCommand]
+    private async Task OpenRecentAsync(string path)
+    {
+        if (!await ConfirmDiscardChangesAsync())
         {
             return;
         }
+        if (!File.Exists(path))
+        {
+            // Moved or deleted since: say so and drop it from the list.
+            Editor.StatusText = $"{Path.GetFileName(path)} no longer exists ({path}).";
+            ForgetRecent(path);
+            return;
+        }
+        await OpenProjectFileAsync(path);
+    }
 
+    [RelayCommand]
+    private void ClearRecent()
+    {
+        _recentPaths.Clear();
+        _recentStore.Save(_recentPaths);
+        RebuildRecentMenu();
+    }
+
+    private async Task OpenProjectFileAsync(string path)
+    {
         try
         {
             GraphDocument document = await GraphDocumentFile.LoadAsync(path);
             IReadOnlyList<string> warnings = Editor.LoadDocument(document, Path.GetDirectoryName(path)!);
             ProjectPath = path;
+            RememberRecent(path);
             Editor.StatusText = warnings.Count == 0
                 ? $"Opened {Path.GetFileName(path)}."
                 : $"Opened {Path.GetFileName(path)} with {warnings.Count} warning(s): {string.Join(" ", warnings)}";
@@ -173,6 +211,53 @@ public partial class MainViewModel : ViewModelBase
         {
             Editor.StatusText = $"Cannot open {Path.GetFileName(path)}: {ex.Message}";
         }
+    }
+
+    // ---- recent projects ----
+
+    /// <summary>File > Open recent: one menu entry per remembered project, newest first.</summary>
+    public ObservableCollection<MenuItemViewModel> RecentProjects { get; } = new();
+
+    public bool HasRecentProjects => _recentPaths.Count > 0;
+
+    /// <summary>Moves (or adds) <paramref name="path"/> to the top of the list and saves it.</summary>
+    private void RememberRecent(string path)
+    {
+        _recentPaths.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        _recentPaths.Insert(0, path);
+        if (_recentPaths.Count > MaxRecentProjects)
+        {
+            _recentPaths.RemoveRange(MaxRecentProjects, _recentPaths.Count - MaxRecentProjects);
+        }
+        _recentStore.Save(_recentPaths);
+        RebuildRecentMenu();
+    }
+
+    private void ForgetRecent(string path)
+    {
+        _recentPaths.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        _recentStore.Save(_recentPaths);
+        RebuildRecentMenu();
+    }
+
+    private void RebuildRecentMenu()
+    {
+        RecentProjects.Clear();
+        for (int i = 0; i < _recentPaths.Count; i++)
+        {
+            string path = _recentPaths[i];
+            // "_1" = access key 1. A "_" inside a file name must be doubled ("__"), otherwise the menu would
+            // eat it and underline the next letter as an access key.
+            string name = Path.GetFileName(path).Replace("_", "__");
+            string folder = (Path.GetDirectoryName(path) ?? "").Replace("_", "__");
+            RecentProjects.Add(new MenuItemViewModel($"_{i + 1}  {name}   ({folder})", command: OpenRecentCommand,
+                commandParameter: path));
+        }
+        if (_recentPaths.Count > 0)
+        {
+            RecentProjects.Add(new MenuItemViewModel("_Clear the list", command: ClearRecentCommand));
+        }
+        OnPropertyChanged(nameof(HasRecentProjects));
     }
 
     [RelayCommand]
@@ -201,6 +286,7 @@ public partial class MainViewModel : ViewModelBase
             await GraphDocumentFile.SaveAsync(path, document); // atomic: temp file + rename
             Editor.MarkSaved();
             ProjectPath = path;
+            RememberRecent(path);
             Editor.StatusText = $"Saved {Path.GetFileName(path)}.";
             return true;
         }

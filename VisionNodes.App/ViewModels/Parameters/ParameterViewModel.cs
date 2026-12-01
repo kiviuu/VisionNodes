@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Services;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Registry;
@@ -16,7 +17,7 @@ namespace VisionNodes.App.ViewModels.Parameters;
 /// write straight into it (through the descriptor, i.e. the property setter, so SetParameter bumps
 /// Node.Version). One source of truth means the panel and the node can never disagree.
 /// </remarks>
-public abstract class ParameterViewModel : ViewModelBase
+public abstract partial class ParameterViewModel : ViewModelBase
 {
     private readonly Action _changed;
 
@@ -54,11 +55,38 @@ public abstract class ParameterViewModel : ViewModelBase
         };
     }
 
+    /// <summary>False while the parameter has its default value: the view hides the reset button then.</summary>
+    public bool IsDefault => Descriptor.IsDefault(Node);
+
     /// <summary>
     /// Re-reads the value after the node was changed from outside the panel
     /// (e.g. the "Open image" button sets the file path directly).
     /// </summary>
-    public abstract void Reload();
+    /// <remarks>
+    /// Template method: the common part (IsDefault) is here, the editor-specific part in each subclass's
+    /// <see cref="ReloadValue"/> - so no subclass can forget to refresh the reset button.
+    /// </remarks>
+    public void Reload()
+    {
+        ReloadValue();
+        OnPropertyChanged(nameof(IsDefault));
+    }
+
+    /// <summary>Raises PropertyChanged for the properties the editor's controls are bound to.</summary>
+    protected abstract void ReloadValue();
+
+    /// <summary>
+    /// The reset button. Goes through SetValue like any edit, so it re-evaluates the graph and can be undone.
+    /// [RelayCommand] needs the class to be partial: the generator adds ResetCommand to it.
+    /// </summary>
+    [RelayCommand]
+    private void Reset()
+    {
+        if (SetValue(Descriptor.DefaultValue, nameof(IsDefault)))
+        {
+            Reload(); // the slider / text box / check box show the default again
+        }
+    }
 
     protected object? GetValue() => Descriptor.GetValue(Node);
 
@@ -78,6 +106,7 @@ public abstract class ParameterViewModel : ViewModelBase
         }
         Descriptor.SetValue(Node, value);
         OnPropertyChanged(propertyName);
+        OnPropertyChanged(nameof(IsDefault)); // may have changed with any edit
         _changed();
         return true;
     }

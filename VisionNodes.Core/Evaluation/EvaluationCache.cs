@@ -37,6 +37,15 @@ public sealed class EvaluationCache : IDisposable
 
     public double? GetNumber(Guid nodeId, string portId) => GetValue(nodeId, portId) is double number ? number : null;
 
+    /// <summary>
+    /// How long the node took when it was last COMPUTED - also when this evaluation reused the result, because
+    /// that is the node's cost. Null when the node did not run (skipped) or is unknown.
+    /// </summary>
+    public TimeSpan? GetDuration(Guid nodeId) =>
+        _entries.GetValueOrDefault(nodeId) is { } entry && entry.Outcome.Status != NodeStatus.Skipped
+            ? entry.Duration
+            : null;
+
     internal CacheEntry? GetEntry(Guid nodeId) => _entries.GetValueOrDefault(nodeId);
 
     /// <summary>Unique, ever-growing id for a freshly computed entry.</summary>
@@ -107,6 +116,9 @@ internal sealed class CacheEntry
     public required NodeOutcome Outcome { get; init; }
 
     public required IReadOnlyDictionary<string, object> Outputs { get; init; }
+
+    /// <summary>How long the node's own Evaluate took (zero for a skipped node, which did not run).</summary>
+    public TimeSpan Duration { get; init; }
 
     /// <summary>
     /// The entry is still valid when the node's parameters did not change AND every input is

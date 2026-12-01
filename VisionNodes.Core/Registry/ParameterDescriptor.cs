@@ -16,9 +16,10 @@ public sealed class ParameterDescriptor
 {
     private readonly PropertyInfo _property;
 
-    internal ParameterDescriptor(PropertyInfo property, ParamAttribute attribute)
+    internal ParameterDescriptor(PropertyInfo property, ParamAttribute attribute, object? defaultValue)
     {
         _property = property;
+        DefaultValue = defaultValue;
         DisplayName = attribute.DisplayName;
         Description = attribute.Description;
         Min = attribute.Min;
@@ -65,6 +66,13 @@ public sealed class ParameterDescriptor
     public double Max { get; }
 
     public ParamKind Kind { get; }
+
+    /// <summary>The value of a freshly created node (boxed; null for an unset path).</summary>
+    public object? DefaultValue { get; }
+
+    /// <summary>True when <paramref name="node"/> still has the default value of this parameter.</summary>
+    // object.Equals compares boxed values by value: 1.5 equals 1.5, MorphologyOperation.Open equals Open.
+    public bool IsDefault(Node node) => Equals(GetValue(node), DefaultValue);
 
     public bool IsNumeric => ValueType == typeof(double) || ValueType == typeof(int);
 

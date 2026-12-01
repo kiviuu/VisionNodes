@@ -65,10 +65,10 @@ public partial class EditorViewModel
     /// <summary>Right click on a node: the menu acts on the selection, so make sure the node is in it.</summary>
     public void PrepareNodeContextMenu(NodeViewModel node)
     {
-        if (!SelectedNodes.Contains(node))
+        if (!SelectedItems.Contains(node))
         {
-            SelectedNodes.Clear();
-            SelectedNodes.Add(node);
+            SelectedItems.Clear();
+            SelectedItems.Add(node);
         }
     }
 
@@ -109,7 +109,7 @@ public partial class EditorViewModel
             _graph.AddNode(node);
             NodePosition position = loaded.Positions[node.Id];
             NodeViewModel viewModel = CreateNodeViewModel(node, new Point(position.X, position.Y));
-            Nodes.Add(viewModel);
+            CanvasItems.Add(viewModel);
             pasted.Add(viewModel);
         }
 
@@ -130,10 +130,10 @@ public partial class EditorViewModel
         RefreshConnectors();
 
         // The pasted nodes become the selection, ready to be moved as a group.
-        SelectedNodes.Clear();
+        SelectedItems.Clear();
         foreach (NodeViewModel node in pasted)
         {
-            SelectedNodes.Add(node);
+            SelectedItems.Add(node);
         }
         StatusText = $"Pasted {pasted.Count} node(s).";
         RequestRefresh();

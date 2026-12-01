@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="VisionNodes.App.Views.FrameEditDialog"
+        Title="Edit frame"
+        Width="420" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <!-- Like SaveChangesDialog: no ViewModel, the code-behind fills the fields and returns a FrameEdit. -->
+
+    <StackPanel Margin="20" Spacing="10">
+        <TextBlock Text="Title" />
+        <TextBox x:Name="TitleBox" />
+
+        <TextBlock Text="Comment (shown inside the frame)" />
+        <!-- AcceptsReturn: Enter starts a new line here instead of pressing the default (OK) button. -->
+        <TextBox x:Name="CommentBox" AcceptsReturn="True" TextWrapping="Wrap" Height="110" />
+
+        <TextBlock Text="Colour" />
+        <ComboBox x:Name="ColorBox" HorizontalAlignment="Stretch" />
+
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="OK" IsDefault="True" Click="OnOk" />
+            <Button Content="Cancel" IsCancel="True" Click="OnCancel" />
+        </StackPanel>
+    </StackPanel>
+</Window>

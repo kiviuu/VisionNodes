@@ -32,6 +32,22 @@ public sealed class IncrementalEvaluationTests : IDisposable
             Cv2.Add(inputs.GetImage("in"), Scalar.All(Amount), outputs.CreateImage("out"));
     }
 
+    /// <summary>Takes at least 30 ms, so its measured time is clearly above zero.</summary>
+    private sealed class SlowNode : Node
+    {
+        public SlowNode()
+        {
+            AddInput("in", "Image", PortType.Image);
+            AddOutput("out", "Result", PortType.Image);
+        }
+
+        protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+        {
+            Thread.Sleep(30);
+            inputs.GetImage("in").CopyTo(outputs.CreateImage("out"));
+        }
+    }
+
     private EvaluationStats Run() => GraphEvaluator.Evaluate(_graph.CreateSnapshot(), _cache);
 
     private void Link(Node from, Node to, string toPort = "in") =>
@@ -46,6 +62,23 @@ public sealed class IncrementalEvaluationTests : IDisposable
         Link(source, a);
         Link(a, b);
         return (source, a, b);
+    }
+
+    [Fact]
+    public void Duration_IsMeasured_KeptWhenReused_AndMissingForSkippedNodes()
+    {
+        var source = _graph.AddNode(new ImageSourceNode());
+        var slow = _graph.AddNode(new SlowNode());
+        var unconnected = _graph.AddNode(new AddConstantNode()); // its input is free: skipped
+        Link(source, slow);
+
+        Run();
+        TimeSpan measured = _cache.GetDuration(slow.Id)!.Value;
+        Run(); // nothing changed: reused, not computed again
+
+        Assert.True(measured >= TimeSpan.FromMilliseconds(25), measured.ToString());
+        Assert.Equal(measured, _cache.GetDuration(slow.Id)); // the cost of the node, not of this run
+        Assert.Null(_cache.GetDuration(unconnected.Id));
     }
 
     [Fact]

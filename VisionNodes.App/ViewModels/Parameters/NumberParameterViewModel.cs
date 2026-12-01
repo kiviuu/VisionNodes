@@ -98,7 +98,7 @@ public sealed class NumberParameterViewModel : ParameterViewModel
         }
     }
 
-    public override void Reload()
+    protected override void ReloadValue()
     {
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(SliderValue));

@@ -152,5 +152,23 @@ public static class GraphDocumentFile
                 throw new InvalidDataException("The project contains a connection to a node that does not exist.");
             }
         }
+
+        if (document.Frames is null)
+        {
+            throw new InvalidDataException("The project contains \"frames\": null instead of a list.");
+        }
+        var frameIds = new HashSet<Guid>();
+        foreach (FrameDocument frame in document.Frames)
+        {
+            if (frame is null || frame.Id == Guid.Empty || !frameIds.Add(frame.Id))
+            {
+                throw new InvalidDataException("The project contains a frame without a unique identifier.");
+            }
+            if (!double.IsFinite(frame.X) || !double.IsFinite(frame.Y) ||
+                !(frame.Width > 0 && double.IsFinite(frame.Width)) || !(frame.Height > 0 && double.IsFinite(frame.Height)))
+            {
+                throw new InvalidDataException($"Frame '{frame.Id}' has an invalid position or size.");
+            }
+        }
     }
 }

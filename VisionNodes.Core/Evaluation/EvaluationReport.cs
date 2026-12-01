@@ -26,18 +26,23 @@ public sealed class EvaluationReport : IDisposable
     private readonly IReadOnlyDictionary<Guid, NodeOutcome> _outcomes;
     private readonly IReadOnlyDictionary<OutputRef, Mat> _thumbnails;
     private readonly IReadOnlyDictionary<OutputRef, double> _numbers;
+    private readonly IReadOnlyDictionary<Guid, TimeSpan> _durations;
     private bool _disposed;
 
     internal EvaluationReport(
         EvaluationStats stats,
+        TimeSpan elapsed,
         IReadOnlyDictionary<Guid, NodeOutcome> outcomes,
+        IReadOnlyDictionary<Guid, TimeSpan> durations,
         IReadOnlyDictionary<OutputRef, Mat> thumbnails,
         IReadOnlyDictionary<OutputRef, double> numbers,
         OutputRef? fullResolutionOutput,
         Mat? fullResolution)
     {
         Stats = stats;
+        Elapsed = elapsed;
         _outcomes = outcomes;
+        _durations = durations;
         _thumbnails = thumbnails;
         _numbers = numbers;
         FullResolutionOutput = fullResolutionOutput;
@@ -45,6 +50,12 @@ public sealed class EvaluationReport : IDisposable
     }
 
     public EvaluationStats Stats { get; }
+
+    /// <summary>Wall-clock time of the graph evaluation itself (without thumbnails and copies).</summary>
+    public TimeSpan Elapsed { get; }
+
+    /// <summary>How long the node took when it was last computed; null if it did not run (see EvaluationCache.GetDuration).</summary>
+    public TimeSpan? GetDuration(Guid nodeId) => _durations.TryGetValue(nodeId, out TimeSpan duration) ? duration : null;
 
     /// <summary>The output that was requested in full resolution (for the main viewer).</summary>
     public OutputRef? FullResolutionOutput { get; }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using OpenCvSharp;
 using VisionNodes.Core.Model;
 
@@ -196,10 +197,13 @@ public sealed class EvaluationSession : IAsyncDisposable
     /// <summary>Runs on a thread-pool thread while holding _runLock.</summary>
     private EvaluationReport Run(GraphSnapshot snapshot, OutputRef? fullResolutionOutput, CancellationToken token)
     {
+        long started = Stopwatch.GetTimestamp();
         EvaluationStats stats = GraphEvaluator.Evaluate(snapshot, _cache, token);
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
         token.ThrowIfCancellationRequested();
 
         var outcomes = new Dictionary<Guid, NodeOutcome>();
+        var durations = new Dictionary<Guid, TimeSpan>();
         var thumbnails = new Dictionary<OutputRef, Mat>();
         var numbers = new Dictionary<OutputRef, double>();
         Mat? fullResolution = null;
@@ -214,6 +218,10 @@ public sealed class EvaluationSession : IAsyncDisposable
                     continue;
                 }
                 outcomes.Add(node.Id, entry.Outcome);
+                if (_cache.GetDuration(node.Id) is { } duration)
+                {
+                    durations.Add(node.Id, duration);
+                }
 
                 foreach (PortDefinition port in node.Outputs)
                 {
@@ -238,7 +246,8 @@ public sealed class EvaluationSession : IAsyncDisposable
             }
             DropUnusedThumbnails(usedThumbnails);
 
-            return new EvaluationReport(stats, outcomes, thumbnails, numbers, fullResolutionOutput, fullResolution);
+            return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, fullResolutionOutput,
+                fullResolution);
         }
         catch
         {

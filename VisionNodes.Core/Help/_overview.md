@@ -8,6 +8,16 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - **Disconnect**: Alt+click a connector.
 - **Delete**: select nodes and press Delete. The Output node cannot be deleted.
 - Every change recomputes only the nodes it affects; the status bar shows how many were computed and how many reused.
+- The time in the corner of a node is how long it took to compute; nodes taking 100 ms or more are highlighted.
+- A changed parameter shows a reset button next to it: one click brings back the default value.
+
+## Frames
+- **Add**: right-click the canvas > Add frame. With nodes selected, the frame is placed around them.
+- **Move**: drag the frame's header - the nodes inside move with it (hold Shift to move the frame alone).
+- **Resize**: drag the bottom-right corner.
+- **Edit**: double-click the frame (or right-click it) to change its title, comment and colour.
+
+Frames are saved with the project and only organise the canvas: they do not change what the pipeline computes.
 
 ## Data types (port colours)
 - **Image** (blue): any image, colour or gray.

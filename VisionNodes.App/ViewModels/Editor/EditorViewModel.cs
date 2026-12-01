@@ -63,7 +63,7 @@ public partial class EditorViewModel : ViewModelBase
         _registry = registry;
         _dialogs = dialogs;
         PendingConnection = new PendingConnectionViewModel(this);
-        SelectedNodes.CollectionChanged += OnSelectedNodesChanged;
+        SelectedItems.CollectionChanged += OnSelectedItemsChanged;
         CanvasMenu = BuildCanvasMenu(registry);
 
         ReplaceGraph(CreateDefaultGraph());
@@ -73,25 +73,42 @@ public partial class EditorViewModel : ViewModelBase
         _history.Changed += OnHistoryChanged;
     }
 
-    /// <summary>Nodes on the canvas (Nodify's ItemsSource).</summary>
-    public ObservableCollection<NodeViewModel> Nodes { get; } = new();
+    /// <summary>
+    /// Everything on the canvas - frames first, then nodes - Nodify's ItemsSource. Frames come first so
+    /// that they are created (and drawn) before the nodes; ZIndex keeps them underneath anyway.
+    /// </summary>
+    public ObservableCollection<CanvasItemViewModel> CanvasItems { get; } = new();
+
+    /// <summary>The nodes among the canvas items (a filtered view, not a second list to keep in sync).</summary>
+    public IEnumerable<NodeViewModel> Nodes => CanvasItems.OfType<NodeViewModel>();
+
+    public IEnumerable<FrameViewModel> Frames => CanvasItems.OfType<FrameViewModel>();
 
     /// <summary>Wires on the canvas (Nodify's Connections).</summary>
     public ObservableCollection<ConnectionViewModel> Connections { get; } = new();
 
     /// <summary>
     /// The editor's selection, bound to Nodify's SelectedItems. Avalonia keeps a bound SelectedItems
-    /// collection and the control's selection model in sync in BOTH directions.
+    /// collection and the control's selection model in sync in BOTH directions. Nodes and frames.
     /// </summary>
-    public ObservableCollection<NodeViewModel> SelectedNodes { get; } = new();
+    public ObservableCollection<CanvasItemViewModel> SelectedItems { get; } = new();
+
+    /// <summary>The selected nodes (what copy, cut, duplicate and the parameter panel work with).</summary>
+    public IEnumerable<NodeViewModel> SelectedNodes => SelectedItems.OfType<NodeViewModel>();
 
     public PendingConnectionViewModel PendingConnection { get; }
 
-    /// <summary>Right-click menu on empty canvas: Paste, then node types grouped by category.</summary>
+    /// <summary>Right-click menu on empty canvas: Add frame, Paste, then node types grouped by category.</summary>
     public IReadOnlyList<MenuItemViewModel> CanvasMenu { get; }
 
     /// <summary>Canvas position where the context menu was opened (set by the view).</summary>
     public Point MenuLocation { get; set; }
+
+    /// <summary>
+    /// Canvas rectangle around the selected nodes, measured by the view when the canvas menu opens (only
+    /// the view knows how big a node is drawn). "Add frame" then frames them; null = nothing selected.
+    /// </summary>
+    public Rect? SelectionBounds { get; set; }
 
     [ObservableProperty]
     public partial Point ViewportLocation { get; set; }
@@ -154,7 +171,8 @@ public partial class EditorViewModel : ViewModelBase
     /// <summary>The current graph as a document; file paths relative to <paramref name="projectDirectory"/>.</summary>
     public GraphDocument CaptureDocument(string? projectDirectory) =>
         GraphSerializer.ToDocument(_graph, _registry, projectDirectory,
-            Nodes.ToDictionary(n => n.Node.Id, n => new NodePosition(n.Location.X, n.Location.Y)));
+            Nodes.ToDictionary(n => n.Node.Id, n => new NodePosition(n.Location.X, n.Location.Y)),
+            Frames.Select(f => f.ToDocument()).ToList());
 
     /// <summary>Replaces the editor content with a loaded document. Returns warnings to show to the user.</summary>
     /// <exception cref="System.IO.InvalidDataException">The document cannot be turned into a graph.</exception>
@@ -229,8 +247,8 @@ public partial class EditorViewModel : ViewModelBase
 
     private void RestoreSnapshot(string snapshot)
     {
-        // Keep the selection across undo/redo: the restored nodes have the same ids.
-        HashSet<Guid> selected = SelectedNodes.Select(n => n.Node.Id).ToHashSet();
+        // Keep the selection across undo/redo: the restored nodes and frames have the same ids.
+        HashSet<Guid> selected = SelectedItems.Select(IdOf).ToHashSet();
         GraphDocument document = JsonSerializer.Deserialize<GraphDocument>(snapshot, GraphJsonOptions.Instance)!;
         ReplaceGraph(GraphSerializer.FromDocument(document, _registry, projectDirectory: null), selectIds: selected);
     }
@@ -241,7 +259,7 @@ public partial class EditorViewModel : ViewModelBase
     public void AddNode(NodeDescriptor descriptor)
     {
         // Cascade new nodes a little, so several added in a row do not hide each other.
-        double offset = 40 + 30 * (Nodes.Count % 8);
+        double offset = 40 + 30 * (Nodes.Count() % 8);
         Edit($"Add {descriptor.DisplayName}",
             () => AddNode(descriptor.Create(), ViewportLocation + new Point(offset + 200, offset)));
     }
@@ -268,11 +286,11 @@ public partial class EditorViewModel : ViewModelBase
     {
         _graph.AddNode(node);
         NodeViewModel viewModel = CreateNodeViewModel(node, location);
-        Nodes.Add(viewModel);
+        CanvasItems.Add(viewModel);
 
         // Select ONLY the new node.
-        SelectedNodes.Clear();
-        SelectedNodes.Add(viewModel);
+        SelectedItems.Clear();
+        SelectedItems.Add(viewModel);
 
         RequestRefresh();
         return viewModel;
@@ -346,6 +364,7 @@ public partial class EditorViewModel : ViewModelBase
     private IReadOnlyList<MenuItemViewModel> BuildCanvasMenu(NodeRegistry registry) =>
         new[]
         {
+            new MenuItemViewModel("Add frame (around the selected nodes)", command: AddFrameCommand),
             new MenuItemViewModel("Paste", command: PasteAtMenuLocationCommand),
             new MenuItemViewModel("-") // Avalonia shows a MenuItem whose Header is "-" as a separator
         }
@@ -453,26 +472,91 @@ public partial class EditorViewModel : ViewModelBase
     // ---- deleting ----
 
     // Disabled when only the Output node (which cannot be deleted) or nothing is selected.
-    [RelayCommand(CanExecute = nameof(HasEditableSelection))]
+    [RelayCommand(CanExecute = nameof(CanDeleteSelection))]
     private void DeleteSelection() => Edit("Delete", () =>
     {
         List<NodeViewModel> toDelete = SelectedNodes.Where(n => !n.IsOutput).ToList(); // Output stays
-        if (toDelete.Count < SelectedNodes.Count)
+        if (SelectedNodes.Any(n => n.IsOutput))
         {
             StatusText = "The Output node cannot be deleted.";
         }
 
+        foreach (FrameViewModel frame in SelectedItems.OfType<FrameViewModel>().ToList())
+        {
+            SelectedItems.Remove(frame);
+            CanvasItems.Remove(frame);
+        }
         foreach (NodeViewModel node in toDelete)
         {
             _graph.RemoveNode(node.Node.Id); // Core removes the node's connections too...
             RemoveConnectionViewModels(c => c.Source.Node == node || c.Target.Node == node); // ...and so do we
-            SelectedNodes.Remove(node);
-            Nodes.Remove(node);
+            SelectedItems.Remove(node);
+            CanvasItems.Remove(node);
             node.Dispose();
         }
         RefreshConnectors();
         RequestRefresh();
     });
+
+    private bool CanDeleteSelection() => SelectedItems.Any(item => item is FrameViewModel or NodeViewModel { IsOutput: false });
+
+    // ---- frames ----
+
+    /// <summary>
+    /// Canvas menu "Add frame": around the selected nodes (with room for the header), or - with nothing
+    /// selected - an empty frame where the menu was opened.
+    /// </summary>
+    [RelayCommand]
+    private void AddFrame() => Edit("Add frame", () =>
+    {
+        // Padding: free space between the nodes and every edge of the frame, so the nodes can still be
+        // moved a little without sticking out. Header: room for the title bar ABOVE the top padding.
+        const double Padding = 40, Header = 32;
+        var frame = new FrameViewModel(Guid.NewGuid(), FrameResizedCommand);
+        if (SelectionBounds is { } bounds && SelectedNodes.Any())
+        {
+            frame.Location = new Point(bounds.X - Padding, bounds.Y - Padding - Header);
+            // The size is the WHOLE frame, header included (GroupingNode.ActualSize), so the header height
+            // must be added here too - without it the bottom edge ended up a header's height too high.
+            frame.Size = new Size(bounds.Width + 2 * Padding, bounds.Height + 2 * Padding + Header);
+            frame.Title = "Stage";
+        }
+        else
+        {
+            frame.Location = MenuLocation;
+        }
+
+        // Insert BEFORE the first node: frames are created and drawn first, under the nodes.
+        int firstNode = CanvasItems.TakeWhile(item => item is FrameViewModel).Count();
+        CanvasItems.Insert(firstNode, frame);
+    });
+
+    /// <summary>Title, comment and colour from the edit dialog (the view opens it on double-click).</summary>
+    public void EditFrame(FrameViewModel frame, string title, string text, FrameColor color) => Edit("Edit frame", () =>
+    {
+        frame.Title = title;
+        frame.Text = text;
+        frame.Color = color;
+    });
+
+    /// <summary>Frame context menu: removes the frame but keeps the nodes inside it.</summary>
+    [RelayCommand]
+    private void DeleteFrame(FrameViewModel frame) => Edit("Delete frame", () =>
+    {
+        SelectedItems.Remove(frame);
+        CanvasItems.Remove(frame);
+    });
+
+    /// <summary>GroupingNode.ResizeCompletedCommand: the finished resize is one undo step.</summary>
+    [RelayCommand]
+    private void FrameResized() => _history.Commit("Resize frame");
+
+    private static Guid IdOf(CanvasItemViewModel item) => item switch
+    {
+        NodeViewModel node => node.Node.Id,
+        FrameViewModel frame => frame.Id,
+        _ => Guid.Empty
+    };
 
     // ---- replacing the whole graph (New, Open, Undo, Redo) ----
 
@@ -502,18 +586,23 @@ public partial class EditorViewModel : ViewModelBase
         {
             node.Dispose(); // releases thumbnails (native memory)
         }
-        SelectedNodes.Clear();
+        SelectedItems.Clear();
         Connections.Clear();
-        Nodes.Clear();
+        CanvasItems.Clear();
 
         _graph = loaded.Graph;
         var positions = new Dictionary<Guid, NodePosition>(loaded.Positions);
         OutputNode output = EnsureSingleOutput(_graph, positions, warnings ?? []);
 
+        // Frames first: they are drawn under the nodes.
+        foreach (FrameDocument frame in loaded.Frames)
+        {
+            CanvasItems.Add(FrameViewModel.FromDocument(frame, FrameResizedCommand));
+        }
         foreach (Node node in _graph.Nodes)
         {
             NodePosition p = positions.GetValueOrDefault(node.Id);
-            Nodes.Add(CreateNodeViewModel(node, new Point(p.X, p.Y)));
+            CanvasItems.Add(CreateNodeViewModel(node, new Point(p.X, p.Y)));
         }
         _outputNode = Nodes.First(n => n.Node == output);
 
@@ -527,9 +616,9 @@ public partial class EditorViewModel : ViewModelBase
         }
         RefreshConnectors();
 
-        foreach (NodeViewModel node in Nodes.Where(n => selectIds?.Contains(n.Node.Id) == true))
+        foreach (CanvasItemViewModel item in CanvasItems.Where(item => selectIds?.Contains(IdOf(item)) == true))
         {
-            SelectedNodes.Add(node);
+            SelectedItems.Add(item);
         }
         RequestRefresh();
     }
@@ -589,9 +678,10 @@ public partial class EditorViewModel : ViewModelBase
         }
     }
 
-    private void OnSelectedNodesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private void OnSelectedItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        SelectedNode = SelectedNodes.LastOrDefault(); // the most recently selected node is "the" selected one
+        // The most recently selected NODE is "the" selected one (parameters, preview); frames have none.
+        SelectedNode = SelectedNodes.LastOrDefault();
 
         // Commands that act on the selection may have become (un)available: let buttons/menus re-ask.
         CopySelectionCommand.NotifyCanExecuteChanged();
@@ -678,8 +768,8 @@ public partial class EditorViewModel : ViewModelBase
             {
                 node.Apply(report, PreviewSourceOf(node));
             }
-            EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused · Preview: "
-                             + (SelectedNode?.Title ?? "Output");
+            EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused in "
+                             + $"{NodeViewModel.FormatDuration(report.Elapsed)} · Preview: {SelectedNode?.Title ?? "Output"}";
 
             // The image is TAKEN out of the report: the report is disposed when this method ends, the preview
             // keeps the image (for pixel values) until the next one replaces it.
