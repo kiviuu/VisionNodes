@@ -59,6 +59,12 @@ public sealed partial class FrameViewModel : CanvasItemViewModel
 
     public bool HasText => !string.IsNullOrWhiteSpace(Text);
 
+    /// <summary>
+    /// Is the point (a node's top-left corner) inside the frame? The same rule Nodify uses to decide what
+    /// moves with a frame is not available to us; the corner is a good, predictable stand-in.
+    /// </summary>
+    public bool Contains(Point point) => new Rect(Location, Size).Contains(point);
+
     /// <summary>Frames lie under the nodes (NodeViewModel uses 1).</summary>
     public override int ZIndex => 0;
 

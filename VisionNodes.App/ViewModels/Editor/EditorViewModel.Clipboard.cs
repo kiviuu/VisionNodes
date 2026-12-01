@@ -24,24 +24,43 @@ public partial class EditorViewModel
     /// <summary>Last mouse position over the canvas (set by the view); Ctrl+V pastes there.</summary>
     public Point PointerLocation { get; set; } = new(100, 100);
 
-    /// <summary>Something besides the Output node is selected (Output can be neither copied nor deleted).</summary>
-    private bool HasEditableSelection() => SelectedNodes.Any(n => !n.IsOutput);
+    /// <summary>A frame or a node other than Output is selected (Output can be neither copied nor deleted).</summary>
+    private bool HasEditableSelection() => SelectedItems.Any(item => item is FrameViewModel or NodeViewModel { IsOutput: false });
+
+    /// <summary>
+    /// What copy / cut / duplicate take: the selected nodes, the selected frames - and the nodes INSIDE those
+    /// frames. A frame is a group: copying it without its content would give an empty box.
+    /// </summary>
+    private (List<NodeViewModel> Nodes, List<FrameViewModel> Frames) CopySet()
+    {
+        List<FrameViewModel> frames = SelectedItems.OfType<FrameViewModel>().ToList();
+        List<NodeViewModel> nodes = Nodes
+            .Where(n => !n.IsOutput && (SelectedItems.Contains(n) || frames.Any(f => f.Contains(n.Location))))
+            .ToList();
+        return (nodes, frames);
+    }
 
     [RelayCommand(CanExecute = nameof(HasEditableSelection))]
     private void CopySelection()
     {
-        _clipboard = CaptureSelectionFragment();
+        (List<NodeViewModel> nodes, List<FrameViewModel> frames) = CopySet();
+        _clipboard = CaptureFragment(nodes, frames);
         PasteCommand.NotifyCanExecuteChanged();
         PasteAtMenuLocationCommand.NotifyCanExecuteChanged();
-        StatusText = $"Copied {SelectedNodes.Count(n => !n.IsOutput)} node(s).";
+        StatusText = $"Copied {Describe(nodes.Count, frames.Count)}.";
     }
 
+    /// <summary>Copy, then delete exactly what was copied (also the nodes inside a selected frame) - one undo step.</summary>
     [RelayCommand(CanExecute = nameof(HasEditableSelection))]
     private void CutSelection()
     {
+        (List<NodeViewModel> nodes, List<FrameViewModel> frames) = CopySet();
         CopySelection();
-        DeleteSelection(); // an Edit of its own ("Delete"), so Ctrl+Z restores the nodes
+        Edit("Cut", () => DeleteItems(nodes, frames));
     }
+
+    private static string Describe(int nodes, int frames) =>
+        frames == 0 ? $"{nodes} node(s)" : $"{nodes} node(s) and {frames} frame(s)";
 
     private bool CanPaste() => _clipboard is not null;
 
@@ -57,30 +76,27 @@ public partial class EditorViewModel
     [RelayCommand(CanExecute = nameof(HasEditableSelection))]
     private void DuplicateSelection()
     {
-        string fragment = CaptureSelectionFragment()!;
+        (List<NodeViewModel> nodes, List<FrameViewModel> frames) = CopySet();
+        string fragment = CaptureFragment(nodes, frames);
         (double x, double y) = GraphFragments.TopLeft(Deserialize(fragment));
         Edit("Duplicate", () => PasteFragment(fragment, new Point(x + 40, y + 40)));
     }
 
-    /// <summary>Right click on a node: the menu acts on the selection, so make sure the node is in it.</summary>
-    public void PrepareNodeContextMenu(NodeViewModel node)
+    /// <summary>Right click on a node or frame: the menu acts on the selection, so make sure the item is in it.</summary>
+    public void PrepareContextMenu(CanvasItemViewModel item)
     {
-        if (!SelectedItems.Contains(node))
+        if (!SelectedItems.Contains(item))
         {
             SelectedItems.Clear();
-            SelectedItems.Add(node);
+            SelectedItems.Add(item);
         }
     }
 
-    /// <summary>The selected nodes (without Output) and the wires between them, as JSON.</summary>
-    private string? CaptureSelectionFragment()
+    /// <summary>The nodes, the wires between them and the frames, as JSON.</summary>
+    private string CaptureFragment(IEnumerable<NodeViewModel> nodes, IEnumerable<FrameViewModel> frames)
     {
-        HashSet<Guid> ids = SelectedNodes.Where(n => !n.IsOutput).Select(n => n.Node.Id).ToHashSet();
-        if (ids.Count == 0)
-        {
-            return null;
-        }
-        GraphDocument fragment = GraphFragments.Extract(CaptureDocument(projectDirectory: null), ids);
+        GraphDocument fragment = GraphFragments.Extract(CaptureDocument(projectDirectory: null),
+            nodes.Select(n => n.Node.Id).ToHashSet(), frames.Select(f => f.Id).ToHashSet());
         return JsonSerializer.Serialize(fragment, GraphJsonOptions.Instance);
     }
 
@@ -129,13 +145,23 @@ public partial class EditorViewModel
         }
         RefreshConnectors();
 
-        // The pasted nodes become the selection, ready to be moved as a group.
-        SelectedItems.Clear();
-        foreach (NodeViewModel node in pasted)
+        // Frames go in front of the first node: they are drawn first, under the nodes.
+        var pastedFrames = new List<FrameViewModel>();
+        int firstNode = CanvasItems.TakeWhile(item => item is FrameViewModel).Count();
+        foreach (FrameDocument frame in loaded.Frames)
         {
-            SelectedItems.Add(node);
+            FrameViewModel viewModel = FrameViewModel.FromDocument(frame, FrameResizedCommand);
+            CanvasItems.Insert(firstNode++, viewModel);
+            pastedFrames.Add(viewModel);
         }
-        StatusText = $"Pasted {pasted.Count} node(s).";
+
+        // The pasted items become the selection, ready to be moved as a group.
+        SelectedItems.Clear();
+        foreach (CanvasItemViewModel item in pastedFrames.Concat<CanvasItemViewModel>(pasted))
+        {
+            SelectedItems.Add(item);
+        }
+        StatusText = $"Pasted {Describe(pasted.Count, pastedFrames.Count)}.";
         RequestRefresh();
     }
 }

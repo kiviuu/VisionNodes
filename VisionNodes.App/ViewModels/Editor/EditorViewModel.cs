@@ -123,9 +123,26 @@ public partial class EditorViewModel : ViewModelBase
     [ObservableProperty]
     public partial Bitmap? Preview { get; set; }
 
-    /// <summary>The previewed node's table (Object features); shown instead of the image when not null.</summary>
+    /// <summary>The previewed node's table (Object features, detections), or null.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTableShown), nameof(CanToggleTable))]
     public partial TablePreviewViewModel? PreviewTable { get; set; }
+
+    /// <summary>The "Table" toggle in the preview header: table instead of the image for nodes that have both.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTableShown))]
+    public partial bool ShowTable { get; set; }
+
+    /// <summary>
+    /// What the preview area shows. A node with ONLY a table (Object features) shows it always; a node with an
+    /// image AND a table (Hough lines: overlay + list of lines) shows the image unless "Table" is on.
+    /// </summary>
+    public bool IsTableShown => PreviewTable is not null && (!PreviewedNodeHasImage || ShowTable);
+
+    public bool CanToggleTable => PreviewTable is not null && PreviewedNodeHasImage;
+
+    // "?." because the Output node does not exist yet during the first ReplaceGraph in the constructor.
+    private bool PreviewedNodeHasImage => (SelectedNode ?? _outputNode)?.PreviewOutput is not null;
 
     /// <summary>Image pixel under the mouse in the preview; written by the view (ImageViewer, OneWayToSource).</summary>
     [ObservableProperty]
@@ -479,18 +496,22 @@ public partial class EditorViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanDeleteSelection))]
     private void DeleteSelection() => Edit("Delete", () =>
     {
-        List<NodeViewModel> toDelete = SelectedNodes.Where(n => !n.IsOutput).ToList(); // Output stays
         if (SelectedNodes.Any(n => n.IsOutput))
         {
             StatusText = "The Output node cannot be deleted.";
         }
+        DeleteItems(SelectedNodes.ToList(), SelectedItems.OfType<FrameViewModel>().ToList());
+    });
 
-        foreach (FrameViewModel frame in SelectedItems.OfType<FrameViewModel>().ToList())
+    /// <summary>Removes nodes (never the Output node) with their wires, and frames. Used by Delete and Cut.</summary>
+    private void DeleteItems(IReadOnlyList<NodeViewModel> nodes, IReadOnlyList<FrameViewModel> frames)
+    {
+        foreach (FrameViewModel frame in frames)
         {
             SelectedItems.Remove(frame);
             CanvasItems.Remove(frame);
         }
-        foreach (NodeViewModel node in toDelete)
+        foreach (NodeViewModel node in nodes.Where(n => !n.IsOutput))
         {
             _graph.RemoveNode(node.Node.Id); // Core removes the node's connections too...
             RemoveConnectionViewModels(c => c.Source.Node == node || c.Target.Node == node); // ...and so do we
@@ -500,7 +521,7 @@ public partial class EditorViewModel : ViewModelBase
         }
         RefreshConnectors();
         RequestRefresh();
-    });
+    }
 
     private bool CanDeleteSelection() => SelectedItems.Any(item => item is FrameViewModel or NodeViewModel { IsOutput: false });
 
@@ -694,7 +715,12 @@ public partial class EditorViewModel : ViewModelBase
         DeleteSelectionCommand.NotifyCanExecuteChanged();
     }
 
-    partial void OnSelectedNodeChanged(NodeViewModel? value) => RequestRefresh(); // other full-res preview
+    partial void OnSelectedNodeChanged(NodeViewModel? value)
+    {
+        RequestRefresh(); // other full-res preview
+        OnPropertyChanged(nameof(IsTableShown));
+        OnPropertyChanged(nameof(CanToggleTable));
+    }
 
     partial void OnPreviewChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
 

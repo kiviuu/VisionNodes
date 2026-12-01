@@ -82,9 +82,17 @@
             <Setter Property="ZIndex" Value="{Binding ZIndex}" />
         </ControlTheme>
 
-        <!-- Right-click menu for FRAMES (opened from code-behind, like the node menu). -->
-        <ContextMenu x:Key="FrameContextMenu">
+        <!--
+          Right-click menu for FRAMES (opened from code-behind, like the node menu). Copy, Cut and Duplicate
+          take the frame together with the nodes inside it.
+        -->
+        <ContextMenu x:Key="FrameContextMenu" x:DataType="editor:EditorViewModel">
             <MenuItem Header="Edit frame..." Click="OnEditFrameClick" />
+            <Separator />
+            <MenuItem Header="Copy (with its nodes)" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
+            <MenuItem Header="Cut (with its nodes)" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
+            <MenuItem Header="Duplicate (with its nodes)" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
+            <Separator />
             <MenuItem Header="Delete frame (keep the nodes)" Click="OnDeleteFrameClick" />
         </ContextMenu>
     </UserControl.Resources>

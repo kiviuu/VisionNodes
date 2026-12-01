@@ -11,10 +11,10 @@ namespace VisionNodes.Core.Serialization;
 public static class GraphFragments
 {
     /// <summary>
-    /// The given nodes and the connections BETWEEN them. Connections to nodes outside the selection
-    /// are dropped (pasting a blur node alone gives an unconnected blur node).
+    /// The given nodes and the connections BETWEEN them, plus the given frames. Connections to nodes outside
+    /// the selection are dropped (pasting a blur node alone gives an unconnected blur node).
     /// </summary>
-    public static GraphDocument Extract(GraphDocument source, IReadOnlySet<Guid> nodeIds)
+    public static GraphDocument Extract(GraphDocument source, IReadOnlySet<Guid> nodeIds, IReadOnlySet<Guid>? frameIds = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(nodeIds);
@@ -24,7 +24,8 @@ public static class GraphFragments
             Nodes = source.Nodes.Where(n => nodeIds.Contains(n.Id)).ToList(),
             Connections = source.Connections
                 .Where(c => nodeIds.Contains(c.SourceNodeId) && nodeIds.Contains(c.TargetNodeId))
-                .ToList()
+                .ToList(),
+            Frames = source.Frames.Where(f => frameIds?.Contains(f.Id) == true).ToList()
         };
     }
 
@@ -59,11 +60,30 @@ public static class GraphFragments
                 SourcePortId = c.SourcePortId,
                 TargetNodeId = newIds[c.TargetNodeId],
                 TargetPortId = c.TargetPortId
+            }).ToList(),
+            // Frames are copied as they are, only with a new id and the same shift as the nodes.
+            Frames = fragment.Frames.Select(f => new FrameDocument
+            {
+                Id = Guid.NewGuid(),
+                Title = f.Title,
+                Text = f.Text,
+                Color = f.Color,
+                X = f.X + dx,
+                Y = f.Y + dy,
+                Width = f.Width,
+                Height = f.Height
             }).ToList()
         };
     }
 
-    /// <summary>Top-left corner of the fragment's nodes: the reference point for placing a paste.</summary>
-    public static (double X, double Y) TopLeft(GraphDocument fragment) =>
-        fragment.Nodes.Count == 0 ? (0, 0) : (fragment.Nodes.Min(n => n.X), fragment.Nodes.Min(n => n.Y));
+    /// <summary>
+    /// Top-left corner of everything in the fragment (nodes and frames): the reference point for placing
+    /// a paste. With a frame, that is the frame's corner, so the pasted frame appears under the mouse.
+    /// </summary>
+    public static (double X, double Y) TopLeft(GraphDocument fragment)
+    {
+        var xs = fragment.Nodes.Select(n => n.X).Concat(fragment.Frames.Select(f => f.X)).ToList();
+        var ys = fragment.Nodes.Select(n => n.Y).Concat(fragment.Frames.Select(f => f.Y)).ToList();
+        return xs.Count == 0 ? (0, 0) : (xs.Min(), ys.Min());
+    }
 }

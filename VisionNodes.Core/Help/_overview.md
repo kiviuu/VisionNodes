@@ -25,7 +25,7 @@ Frames are saved with the project and only organise the canvas: they do not chan
 - **Binary mask** (yellow): 0 = background, 255 = object. Thresholding nodes create masks.
 - **Labels** (purple): a number per pixel: 0 background, 1..N objects, -1 watershed border.
 - **Number** (green): a single value, shown on the node.
-- **Table** (teal): measurements of many objects, one row per object; shown in the preview area when the node is selected.
+- **Table** (teal): measurements of many objects or detections, one row each; shown in the preview area when the node is selected. Nodes with an image AND a table (Hough lines, Corners...) show the image; the **Table** button above the preview switches to the table.
 
 A more specific type fits where a more general one is expected: a mask can go into a Gray image input, a gray image into an Image input - never the other way round. An input circle shows, in colour, every type it accepts. Some outputs follow their input: Gaussian blur gives gray for a gray image and colour for a colour one.
 

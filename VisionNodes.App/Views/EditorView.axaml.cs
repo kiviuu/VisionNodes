@@ -100,7 +100,7 @@ public partial class EditorView : UserControl
         {
             case NodeViewModel node:
                 // On a node: Copy / Cut / Duplicate / Delete for the selection (which now includes the node).
-                editor.PrepareNodeContextMenu(node);
+                editor.PrepareContextMenu(node);
                 if (Resources["NodeContextMenu"] is ContextMenu nodeMenu)
                 {
                     nodeMenu.DataContext = editor; // a resource inherits no DataContext (see the XAML)
@@ -111,8 +111,10 @@ public partial class EditorView : UserControl
 
             case FrameViewModel frame:
                 _menuFrame = frame;
+                editor.PrepareContextMenu(frame); // Copy / Cut / Duplicate act on the selection
                 if (Resources["FrameContextMenu"] is ContextMenu frameMenu)
                 {
+                    frameMenu.DataContext = editor;
                     frameMenu.Open(Editor);
                     e.Handled = true;
                 }

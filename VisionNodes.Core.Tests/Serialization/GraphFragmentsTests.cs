@@ -28,6 +28,23 @@ public class GraphFragmentsTests
     }
 
     [Fact]
+    public void Frames_AreExtracted_GetNewIds_AndMoveWithTheNodes()
+    {
+        var (graphDocument, _, gray, _) = Pipeline();
+        var frame = new FrameDocument { Id = Guid.NewGuid(), Title = "Stage", Color = "Blue", X = -40, Y = -50, Width = 300, Height = 200 };
+        var document = new GraphDocument { Nodes = graphDocument.Nodes, Connections = graphDocument.Connections, Frames = [frame] };
+
+        GraphDocument fragment = GraphFragments.Extract(document, new HashSet<Guid> { gray }, new HashSet<Guid> { frame.Id });
+        GraphDocument copy = GraphFragments.WithNewIds(fragment, dx: 10, dy: 20);
+
+        Assert.Equal((-40.0, -50.0), GraphFragments.TopLeft(fragment)); // the frame's corner, not the node's
+        FrameDocument pasted = Assert.Single(copy.Frames);
+        Assert.NotEqual(frame.Id, pasted.Id);
+        Assert.Equal(("Stage", "Blue", -30.0, -30.0, 300.0, 200.0),
+            (pasted.Title, pasted.Color, pasted.X, pasted.Y, pasted.Width, pasted.Height));
+    }
+
+    [Fact]
     public void Extract_KeepsOnlyInternalConnections()
     {
         var (document, _, gray, blur) = Pipeline();

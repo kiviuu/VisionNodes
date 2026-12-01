@@ -224,6 +224,14 @@
                             Click="OnPreviewActualPixels" ToolTip.Tip="One image pixel = one screen pixel" />
                     <Button DockPanel.Dock="Right" Content="Fit" Padding="8,2"
                             Click="OnPreviewFit" ToolTip.Tip="Whole image (or double-click the preview)" />
+                    <!--
+                      ToggleButton: a button that stays pressed. IsChecked is two-way bound, so the ViewModel knows
+                      whether the table or the image should be shown. Only for nodes with both (e.g. Hough lines).
+                    -->
+                    <ToggleButton DockPanel.Dock="Right" Content="Table" Padding="8,2" Margin="0,0,6,0"
+                                  IsChecked="{Binding Editor.ShowTable, Mode=TwoWay}"
+                                  IsVisible="{Binding Editor.CanToggleTable}"
+                                  ToolTip.Tip="Show the node's table instead of its image" />
                     <TextBlock Classes="header" Text="Preview" VerticalAlignment="Center" Margin="0" />
                 </DockPanel>
 
@@ -252,13 +260,14 @@
                                                   Background="Transparent"
                                                   HoveredPixel="{Binding Editor.HoveredPixel, Mode=OneWayToSource}"
                                                   ToolTip.Tip="Wheel: zoom · Drag: pan · Double-click: fit"
-                                                  IsVisible="{Binding Editor.PreviewTable, Converter={x:Static ObjectConverters.IsNull}}" />
+                                                  IsVisible="{Binding !Editor.IsTableShown}" />
                             <!--
-                              A node with a table (Object features): the table takes the place of the image.
-                              The familiar pitfall: IsVisible on the OUTER element, because on the element whose
-                              DataContext is switched every other binding would already look at the table.
+                              A node with a table (Object features, detections): the table takes the place of the
+                              image (see EditorViewModel.IsTableShown). The familiar pitfall: IsVisible on the OUTER
+                              element, because on the element whose DataContext is switched every other binding
+                              would already look at the table.
                             -->
-                            <Border IsVisible="{Binding Editor.PreviewTable, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <Border IsVisible="{Binding Editor.IsTableShown}">
                                 <views:TablePreview DataContext="{Binding Editor.PreviewTable}" Margin="6" />
                             </Border>
                         </Grid>

@@ -128,3 +128,36 @@ public sealed class MorphologyNode : Node
         _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null)
     };
 }
+
+[Node("morphology.fill-holes", "Fill holes", Category = "Morphology",
+    Description = "Fills every hole inside the objects of a mask (background not connected to the image border).")]
+public sealed class FillHolesNode : Node
+{
+    public const string InputPort = "in";
+    public const string OutputPort = "out";
+
+    public FillHolesNode()
+    {
+        AddInput(InputPort, "Mask", PortType.BinaryMask);
+        AddOutput(OutputPort, "Mask", PortType.BinaryMask);
+    }
+
+    protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+    {
+        Mat mask = inputs.GetImage(InputPort);
+
+        // A hole is background that CANNOT be reached from the outside. So: flood the outside, and whatever
+        // background is left over must be a hole.
+        // 1. A 1-pixel black frame around the mask: the outside is then one connected area, even where
+        //    objects touch the image border.
+        using var padded = new Mat();
+        Cv2.CopyMakeBorder(mask, padded, 1, 1, 1, 1, BorderTypes.Constant, Scalar.All(0));
+        // 2. Flood fill from the corner: all outside background becomes 255 (our own copy is modified, not the input).
+        Cv2.FloodFill(padded, new Point(0, 0), Scalar.All(255));
+        // 3. Invert: the outside and the objects become 0, only the holes stay 255.
+        Cv2.BitwiseNot(padded, padded);
+        // 4. Objects OR holes = objects with filled holes.
+        using var holes = new Mat(padded, new Rect(1, 1, mask.Cols, mask.Rows));
+        Cv2.BitwiseOr(mask, holes, outputs.CreateImage(OutputPort));
+    }
+}
