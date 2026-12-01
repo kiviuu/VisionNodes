@@ -127,7 +127,7 @@ public partial class EditorViewModel
                     result.Connection!));
             }
         }
-        UpdateConnectedFlags();
+        RefreshConnectors();
 
         // The pasted nodes become the selection, ready to be moved as a group.
         SelectedNodes.Clear();

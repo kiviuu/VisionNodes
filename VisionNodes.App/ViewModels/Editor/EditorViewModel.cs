@@ -358,7 +358,7 @@ public partial class EditorViewModel : ViewModelBase
             RemoveConnectionViewModels(c => c.Model == replaced);
         }
         Connections.Add(new ConnectionViewModel(output, input, result.Connection!));
-        UpdateConnectedFlags();
+        RefreshConnectors();
         RequestRefresh();
     }
 
@@ -408,7 +408,7 @@ public partial class EditorViewModel : ViewModelBase
                 _graph.Disconnect(connection.Model);
                 Connections.Remove(connection);
             }
-            UpdateConnectedFlags();
+            RefreshConnectors();
             RequestRefresh();
         });
     }
@@ -433,7 +433,7 @@ public partial class EditorViewModel : ViewModelBase
             Nodes.Remove(node);
             node.Dispose();
         }
-        UpdateConnectedFlags();
+        RefreshConnectors();
         RequestRefresh();
     });
 
@@ -488,7 +488,7 @@ public partial class EditorViewModel : ViewModelBase
             ConnectorViewModel target = byId[connection.TargetNodeId].Inputs.First(c => c.Port.Id == connection.TargetPortId);
             Connections.Add(new ConnectionViewModel(source, target, connection));
         }
-        UpdateConnectedFlags();
+        RefreshConnectors();
 
         foreach (NodeViewModel node in Nodes.Where(n => selectIds?.Contains(n.Node.Id) == true))
         {
@@ -531,12 +531,24 @@ public partial class EditorViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Recomputes the "has a wire" flag of every connector. Simple and cheap for tens of nodes.</summary>
-    private void UpdateConnectedFlags()
+    /// <summary>
+    /// After any change of the wires: recomputes every connector's "has a wire" flag and the CURRENT type
+    /// of every output (an output that follows its input may have changed type, e.g. a blur that now
+    /// gets a colour image). Wire colours follow automatically: they bind to the source's TypeName.
+    /// Simple full recomputation - cheap for tens of nodes, and impossible to forget a case.
+    /// </summary>
+    private void RefreshConnectors()
     {
-        foreach (ConnectorViewModel connector in AllConnectors())
+        foreach (NodeViewModel node in Nodes)
         {
-            connector.IsConnected = Connections.Any(c => c.Source == connector || c.Target == connector);
+            foreach (ConnectorViewModel connector in node.Inputs.Concat(node.Outputs))
+            {
+                connector.IsConnected = Connections.Any(c => c.Source == connector || c.Target == connector);
+            }
+            foreach (ConnectorViewModel output in node.Outputs)
+            {
+                output.TypeName = _graph.GetOutputType(node.Node.Id, output.Port.Id).ToString();
+            }
         }
     }
 

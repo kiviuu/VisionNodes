@@ -73,7 +73,7 @@ public static class GraphEvaluator
                 continue;
             }
 
-            CacheEntry entry = Compute(node, bindings, cache, cancellationToken);
+            CacheEntry entry = Compute(snapshot, node, bindings, cache, cancellationToken);
             cache.Replace(node.Id, entry);
             computed++;
         }
@@ -96,7 +96,8 @@ public static class GraphEvaluator
         return bindings;
     }
 
-    private static CacheEntry Compute(Node node, InputBinding[] bindings, EvaluationCache cache, CancellationToken cancellationToken)
+    private static CacheEntry Compute(GraphSnapshot snapshot, Node node, InputBinding[] bindings, EvaluationCache cache,
+        CancellationToken cancellationToken)
     {
         // 1. Gather input values from upstream entries.
         var inputValues = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -125,7 +126,7 @@ public static class GraphEvaluator
         try
         {
             node.Evaluate(inputs, outputs, cancellationToken);
-            error = ValidateOutputs(node, outputs);
+            error = ValidateOutputs(snapshot, node, outputs);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -158,7 +159,7 @@ public static class GraphEvaluator
     }
 
     /// <summary>Every declared output must be set and must match its port type.</summary>
-    private static string? ValidateOutputs(Node node, NodeOutputs outputs)
+    private static string? ValidateOutputs(GraphSnapshot snapshot, Node node, NodeOutputs outputs)
     {
         foreach (PortDefinition port in node.Outputs)
         {
@@ -166,7 +167,9 @@ public static class GraphEvaluator
             {
                 return $"Output '{port.DisplayName}' was not produced.";
             }
-            string? problem = PortValueValidator.Validate(port.Type, value);
+            // The CURRENT type: a blur fed with a colour image must produce colour (Image), fed with a
+            // gray image it must produce gray (GrayImage) - the declared type alone cannot tell.
+            string? problem = PortValueValidator.Validate(snapshot.GetOutputType(node.Id, port.Id), value);
             if (problem is not null)
             {
                 return $"Output '{port.DisplayName}': {problem}.";

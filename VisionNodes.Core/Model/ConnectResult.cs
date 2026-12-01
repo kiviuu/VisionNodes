@@ -14,7 +14,13 @@ public enum ConnectionError
     IncompatibleTypes,
     AlreadyExists,
     TargetAlreadyConnected,
-    WouldCreateCycle
+    WouldCreateCycle,
+
+    /// <summary>
+    /// The wire itself is fine, but it would widen the type of an output further down (an output that
+    /// follows its input) so that an existing wire there would no longer be valid.
+    /// </summary>
+    BreaksDownstreamTypes
 }
 
 /// <summary>

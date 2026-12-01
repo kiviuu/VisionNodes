@@ -38,7 +38,7 @@ public enum StructuringElementShape
 }
 
 [Node("morphology.basic", "Morphology", Category = "Morphology",
-    Description = "Erosion, dilation, opening, closing, gradient, top-hat and black-hat on a binary mask.")]
+    Description = "Erosion, dilation, opening, closing, gradient, top-hat and black-hat on a mask or a gray image.")]
 public sealed class MorphologyNode : Node
 {
     public const string InputPort = "in";
@@ -46,11 +46,12 @@ public sealed class MorphologyNode : Node
 
     public MorphologyNode()
     {
-        // Mask in, mask out: every operation above maps a 0/255 image to a 0/255 image.
-        // (Morphology also works on gray images; that would be a separate node with GrayImage ports,
-        // because one port can have only one type.)
-        AddInput(InputPort, "Mask", PortType.BinaryMask);
-        AddOutput(OutputPort, "Mask", PortType.BinaryMask);
+        // Binary AND grayscale morphology in one node: on a gray image erosion is a local minimum and
+        // dilation a local maximum; on a 0/255 mask the same formulas give the classic binary operations.
+        // The output follows the input with BinaryMask as the most specific type: mask in -> mask out
+        // (every operation maps 0/255 to 0/255), gray in -> gray out.
+        AddInput(InputPort, "Image", PortType.GrayImage);
+        AddOutput(OutputPort, "Result", PortType.BinaryMask, typeFrom: InputPort);
     }
 
     [Param("Operation")]

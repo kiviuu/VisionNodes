@@ -34,4 +34,8 @@ public sealed class GraphSnapshot
 
     public Connection? GetInputConnection(Guid nodeId, string inputPortId) =>
         _connectionByInput.GetValueOrDefault((nodeId, inputPortId));
+
+    /// <summary>Current type of an output in this snapshot (see <see cref="Graph.GetOutputType"/>).</summary>
+    public PortType GetOutputType(Guid nodeId, string outputPortId) =>
+        OutputTypes.Resolve(id => Nodes.First(n => n.Id == id), GetInputConnection, nodeId, outputPortId);
 }

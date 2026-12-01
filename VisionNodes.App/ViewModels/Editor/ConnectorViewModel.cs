@@ -12,6 +12,7 @@ public partial class ConnectorViewModel : ViewModelBase
         Node = node;
         Port = port;
         IsInput = isInput;
+        TypeName = port.Type.ToString();
     }
 
     public NodeViewModel Node { get; }
@@ -22,8 +23,13 @@ public partial class ConnectorViewModel : ViewModelBase
 
     public string Title => Port.DisplayName;
 
-    /// <summary>Shown as a tooltip: what kind of data the port carries.</summary>
-    public string TypeName => Port.Type.ToString();
+    /// <summary>
+    /// Type name shown as a tooltip and used for the colour (connector and wire). For inputs it is the
+    /// declared type; for an output that follows its input (Gaussian blur, Morphology) it is the CURRENT
+    /// type, which the editor updates after every change of the wires (EditorViewModel.RefreshConnectors).
+    /// </summary>
+    [ObservableProperty]
+    public partial string TypeName { get; set; }
 
     /// <summary>
     /// Centre of the connector in canvas coordinates. The VIEW writes it (Nodify measures where the

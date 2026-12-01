@@ -16,7 +16,9 @@ public sealed class PaletteItemViewModel
         // so one throwaway instance is created to look at them. Done once, at startup.
         Node sample = descriptor.Create();
         InputTypes = sample.Inputs.Select(p => p.Type.ToString()).ToList();
-        OutputTypes = sample.Outputs.Select(p => p.Type.ToString()).ToList();
+        // For an output that follows its input (Gaussian blur): the widest type it can have, since the
+        // palette shows a node without connections. A blur can output colour, so its dot is "Image".
+        OutputTypes = sample.Outputs.Select(p => sample.GetWidestType(p).ToString()).ToList();
     }
 
     public NodeDescriptor Descriptor { get; }

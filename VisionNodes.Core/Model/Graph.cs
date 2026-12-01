@@ -163,10 +163,12 @@ public sealed class Graph
                 $"Node '{target.GetType().Name}' has no input port '{targetPortId}'.");
         }
 
-        if (!output.Type.CanConnectTo(input.Type))
+        // The CURRENT type of the output, which for a "follows its input" output depends on the graph.
+        PortType outputType = GetOutputType(sourceNodeId, sourcePortId);
+        if (!outputType.CanConnectTo(input.Type))
         {
             return ConnectResult.Failure(ConnectionError.IncompatibleTypes,
-                $"Output '{output.DisplayName}' ({output.Type}) cannot be connected to input '{input.DisplayName}' ({input.Type}).");
+                $"Output '{output.DisplayName}' ({outputType}) cannot be connected to input '{input.DisplayName}' ({input.Type}).");
         }
 
         var connection = new Connection(sourceNodeId, sourcePortId, targetNodeId, targetPortId);
@@ -192,7 +194,53 @@ public sealed class Graph
                 "This connection would create a cycle.");
         }
 
+        // Last (and only after the cycle check - resolving types walks the wires upstream and would
+        // never end on a cycle): the new wire may WIDEN outputs that follow this input, further down
+        // the graph - colour into a blur that feeds Otsu. Such a change is rejected, not "repaired"
+        // by silently deleting wires: the graph stays valid and the user sees why.
+        if (FindConnectionBrokenBy(connection, existing) is { } problem)
+        {
+            return ConnectResult.Failure(ConnectionError.BreaksDownstreamTypes, problem);
+        }
+
         return ConnectResult.Success(connection, existing);
+    }
+
+    /// <summary>
+    /// Current type of an output. For a fixed output its declared type; for an output that follows an
+    /// input (e.g. Gaussian blur) the type resulting from what is connected upstream.
+    /// </summary>
+    public PortType GetOutputType(Guid nodeId, string outputPortId) =>
+        OutputTypes.Resolve(id => GetNode(id, nameof(nodeId)), GetInputConnection, nodeId, outputPortId);
+
+    /// <summary>
+    /// Re-checks every existing wire AS IF <paramref name="added"/> were connected (and
+    /// <paramref name="replaced"/> removed). Returns a description of the first wire that would become
+    /// invalid, or null if all stay valid.
+    /// </summary>
+    private string? FindConnectionBrokenBy(Connection added, Connection? replaced)
+    {
+        // "What feeds this input?" - with the hypothetical wire in place of the real one.
+        Connection? Feeding(Guid nodeId, string portId) =>
+            nodeId == added.TargetNodeId && portId == added.TargetPortId ? added : GetInputConnection(nodeId, portId);
+
+        foreach (Connection wire in _connections)
+        {
+            if (wire == replaced)
+            {
+                continue; // will be removed anyway
+            }
+            PortType type = OutputTypes.Resolve(id => _nodesById[id], Feeding, wire.SourceNodeId, wire.SourcePortId);
+            Node target = _nodesById[wire.TargetNodeId];
+            PortDefinition input = target.FindInput(wire.TargetPortId)!;
+            if (!type.CanConnectTo(input.Type))
+            {
+                Node source = _nodesById[wire.SourceNodeId];
+                return $"This would turn the output of '{source.GetType().Name}' into {type}, but it feeds " +
+                       $"'{input.DisplayName}' of '{target.GetType().Name}', which needs {input.Type}.";
+            }
+        }
+        return null;
     }
 
     /// <summary>

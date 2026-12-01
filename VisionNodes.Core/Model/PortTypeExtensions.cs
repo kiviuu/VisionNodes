@@ -30,4 +30,32 @@ public static class PortTypeExtensions
         (PortType.BinaryMask, PortType.GrayImage) => true,
         _ => false
     };
+
+    /// <summary>True for the image chain Image / GrayImage / BinaryMask (not Labels, not Number).</summary>
+    public static bool IsImageChain(this PortType type) =>
+        type is PortType.Image or PortType.GrayImage or PortType.BinaryMask;
+
+    /// <summary>
+    /// The MORE GENERAL of two image types, i.e. the narrowest type that both fit into:
+    /// <code>
+    /// Widen(BinaryMask, GrayImage) = GrayImage      Widen(GrayImage, Image) = Image
+    /// Widen(BinaryMask, BinaryMask) = BinaryMask    Widen(Image, GrayImage) = Image
+    /// </code>
+    /// Used for outputs whose type follows an input: "Gaussian blur" is
+    /// Widen(what comes in, GrayImage) - a blurred mask is no longer a mask, but a blurred gray image
+    /// is still gray and a blurred colour image still colour.
+    /// </summary>
+    /// <remarks>
+    /// On a chain (a total order) this is simply the maximum by generality. In type theory it is called
+    /// the "join" or least upper bound.
+    /// </remarks>
+    public static PortType Widen(this PortType a, PortType b)
+    {
+        if (!a.IsImageChain() || !b.IsImageChain())
+        {
+            throw new ArgumentException($"Widen is defined for image types only, got {a} and {b}.");
+        }
+        // a can go where b is expected -> b is at least as general -> b is the answer, and vice versa.
+        return a.CanConnectTo(b) ? b : a;
+    }
 }

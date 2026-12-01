@@ -130,10 +130,43 @@ public abstract class Node
         Add(_inputs, id, displayName, type, "input");
 
     /// <summary>Declares an output port. Call from the derived class constructor.</summary>
-    protected PortDefinition AddOutput(string id, string displayName, PortType type) =>
-        Add(_outputs, id, displayName, type, "output");
+    /// <param name="typeFrom">
+    /// Optional id of an input (declared BEFORE this output) whose type this output follows;
+    /// <paramref name="type"/> is then the most specific type the output can have. See PortDefinition.TypeSource.
+    /// </param>
+    protected PortDefinition AddOutput(string id, string displayName, PortType type, string? typeFrom = null)
+    {
+        if (typeFrom is not null)
+        {
+            // Declaration mistakes are programming errors: fail when the node class is first constructed.
+            PortDefinition input = FindInput(typeFrom)
+                ?? throw new InvalidOperationException(
+                    $"Node '{GetType().Name}': output '{id}' follows input '{typeFrom}', which is not declared (yet).");
+            if (!type.IsImageChain() || !input.Type.IsImageChain())
+            {
+                throw new InvalidOperationException(
+                    $"Node '{GetType().Name}': only image outputs can follow an image input (output '{id}').");
+            }
+            // The output can never be MORE general than what the input accepts at most - "follows the
+            // input" would be meaningless. (E.g. input GrayImage + output type Image makes no sense.)
+            if (!type.CanConnectTo(input.Type))
+            {
+                throw new InvalidOperationException(
+                    $"Node '{GetType().Name}': output '{id}' ({type}) cannot be more general than input '{typeFrom}' ({input.Type}).");
+            }
+        }
+        return Add(_outputs, id, displayName, type, "output", typeFrom);
+    }
 
-    private PortDefinition Add(List<PortDefinition> ports, string id, string displayName, PortType type, string kind)
+    /// <summary>
+    /// The most general type <paramref name="output"/> can ever have, whatever is connected - e.g. for the
+    /// palette, which shows node types without any connections. Gaussian blur: Image.
+    /// </summary>
+    public PortType GetWidestType(PortDefinition output) =>
+        output.TypeSource is { } source ? FindInput(source)!.Type.Widen(output.Type) : output.Type;
+
+    private PortDefinition Add(List<PortDefinition> ports, string id, string displayName, PortType type, string kind,
+        string? typeFrom = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -152,7 +185,7 @@ public abstract class Node
                 $"Node '{GetType().Name}' already declares an {kind} port with id '{id}'.");
         }
 
-        var port = new PortDefinition(id, displayName, type);
+        var port = new PortDefinition(id, displayName, type, typeFrom);
         ports.Add(port);
         return port;
     }
