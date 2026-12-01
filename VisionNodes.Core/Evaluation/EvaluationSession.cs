@@ -66,10 +66,23 @@ public sealed class EvaluationSession : IAsyncDisposable
     /// <param name="fullResolutionOutput">Output to copy in full size (the main viewer), or null.</param>
     /// <returns>The report, or null when a newer request replaced this one.</returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> (the caller's token) fired.</exception>
-    public async Task<EvaluationReport?> EvaluateAsync(Graph graph, OutputRef? fullResolutionOutput = null,
+    public Task<EvaluationReport?> EvaluateAsync(Graph graph, OutputRef? fullResolutionOutput = null,
+        CancellationToken cancellationToken = default) =>
+        EvaluateAsync(graph, fullResolutionOutput is { } output ? [output] : [], cancellationToken);
+
+    /// <summary>
+    /// Like the overload above, with SEVERAL outputs in full size - e.g. an image and the mask drawn over it.
+    /// One evaluation, so both come from the same state of the graph (two calls could see two different states).
+    /// </summary>
+    /// <param name="fullResolutionOutputs">Outputs to copy in full size; may be empty.</param>
+    public async Task<EvaluationReport?> EvaluateAsync(Graph graph, IReadOnlyCollection<OutputRef> fullResolutionOutputs,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(fullResolutionOutputs);
+
+        // Our own copy, taken on the caller's thread: the caller may reuse its collection while we run.
+        var wanted = fullResolutionOutputs.ToHashSet();
 
         // Everything before the first "await" runs synchronously on the CALLER's thread.
         // That is why the snapshot is taken here: on the UI thread, while nobody else
@@ -117,7 +130,7 @@ public sealed class EvaluationSession : IAsyncDisposable
             // stays free to draw and react to input.
             // ConfigureAwait(false): library code does not need to come back to the UI
             // thread. The CALLER's own await (without ConfigureAwait) still does.
-            EvaluationReport? report = await Task.Run(() => TryRun(snapshot, fullResolutionOutput, token))
+            EvaluationReport? report = await Task.Run(() => TryRun(snapshot, wanted, token))
                 .ConfigureAwait(false);
 
             // Finished, but meanwhile a newer request arrived: do not deliver a stale image.
@@ -150,11 +163,11 @@ public sealed class EvaluationSession : IAsyncDisposable
     /// "Just My Code", Visual Studio stops on every exception that leaves user code uncaught
     /// ("user-unhandled"), even if the framework handles it a moment later.
     /// </summary>
-    private EvaluationReport? TryRun(GraphSnapshot snapshot, OutputRef? fullResolutionOutput, CancellationToken token)
+    private EvaluationReport? TryRun(GraphSnapshot snapshot, HashSet<OutputRef> fullResolutionOutputs, CancellationToken token)
     {
         try
         {
-            return Run(snapshot, fullResolutionOutput, token);
+            return Run(snapshot, fullResolutionOutputs, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -195,7 +208,7 @@ public sealed class EvaluationSession : IAsyncDisposable
     }
 
     /// <summary>Runs on a thread-pool thread while holding _runLock.</summary>
-    private EvaluationReport Run(GraphSnapshot snapshot, OutputRef? fullResolutionOutput, CancellationToken token)
+    private EvaluationReport Run(GraphSnapshot snapshot, HashSet<OutputRef> fullResolutionOutputs, CancellationToken token)
     {
         long started = Stopwatch.GetTimestamp();
         EvaluationStats stats = GraphEvaluator.Evaluate(snapshot, _cache, token);
@@ -207,7 +220,7 @@ public sealed class EvaluationSession : IAsyncDisposable
         var thumbnails = new Dictionary<OutputRef, Mat>();
         var numbers = new Dictionary<OutputRef, double>();
         var tables = new Dictionary<OutputRef, MeasurementTable>();
-        Mat? fullResolution = null;
+        var fullResolution = new Dictionary<OutputRef, Mat>();
         try
         {
             var usedThumbnails = new HashSet<OutputRef>();
@@ -240,9 +253,9 @@ public sealed class EvaluationSession : IAsyncDisposable
                             // Clone of a ~256 px thumbnail costs microseconds; the resize
                             // itself happens only when the node was recomputed.
                             thumbnails.Add(key, GetThumbnail(key, port.Type, image, entry.Stamp).Clone());
-                            if (key == fullResolutionOutput)
+                            if (fullResolutionOutputs.Contains(key))
                             {
-                                fullResolution = image.Clone();
+                                fullResolution.Add(key, image.Clone());
                             }
                             break;
                     }
@@ -250,17 +263,15 @@ public sealed class EvaluationSession : IAsyncDisposable
             }
             DropUnusedThumbnails(usedThumbnails);
 
-            return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, tables,
-                fullResolutionOutput, fullResolution);
+            return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, tables, fullResolution);
         }
         catch
         {
             // The report was never created, so its copies are still ours to free.
-            foreach (Mat thumbnail in thumbnails.Values)
+            foreach (Mat image in thumbnails.Values.Concat(fullResolution.Values))
             {
-                thumbnail.Dispose();
+                image.Dispose();
             }
-            fullResolution?.Dispose();
             throw;
         }
     }

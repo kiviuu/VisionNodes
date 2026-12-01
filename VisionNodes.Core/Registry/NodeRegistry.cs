@@ -125,7 +125,41 @@ public sealed class NodeRegistry
             }
         }
 
-        return new NodeDescriptor(type, attribute, parameters);
+        PickDescriptor? pick = DescribePick(type, parameters, () => sample ??= (Node)Activator.CreateInstance(type)!);
+        return new NodeDescriptor(type, attribute, parameters, pick);
+    }
+
+    /// <summary>
+    /// Reads [PickOnImage] and checks it: every named coordinate must be an int [Param] of the node, and the
+    /// input must exist. A mistake is reported when the registry is built, like any other attribute error.
+    /// </summary>
+    /// <param name="sample">Gives an instance of the node (created only when needed) to look at its inputs.</param>
+    private static PickDescriptor? DescribePick(Type type, List<ParameterDescriptor> parameters, Func<Node> sample)
+    {
+        PickOnImageAttribute? pick = type.GetCustomAttribute<PickOnImageAttribute>(inherit: false);
+        if (pick is null)
+        {
+            return null;
+        }
+
+        string where = $"[PickOnImage] on '{type.Name}'";
+        ParameterDescriptor Coordinate(string? name) =>
+            parameters.FirstOrDefault(p => p.Name == name && p.ValueType == typeof(int))
+            ?? throw new InvalidOperationException($"{where}: '{name}' must be an int [Param] of the node.");
+
+        Node node = sample();
+        string input = pick.Input
+                       ?? node.Inputs.FirstOrDefault()?.Id
+                       ?? throw new InvalidOperationException($"{where}: the node has no input to pick on.");
+        if (node.Inputs.All(port => port.Id != input))
+        {
+            throw new InvalidOperationException($"{where}: the node has no input '{input}'.");
+        }
+
+        return pick.Shape == PickShape.Point
+            ? new PickDescriptor(PickShape.Point, input, Coordinate(pick.X), Coordinate(pick.Y), null, null)
+            : new PickDescriptor(PickShape.Rectangle, input, Coordinate(pick.X), Coordinate(pick.Y),
+                Coordinate(pick.Width), Coordinate(pick.Height));
     }
 
     private static void Validate(Type nodeType, PropertyInfo property, ParamAttribute param)

@@ -33,6 +33,7 @@ A more specific type fits where a more general one is expected: a mask can go in
 - The mouse wheel zooms around the cursor, dragging pans, a double-click fits the image.
 - **1:1** shows one image pixel per screen pixel. The value of the pixel under the cursor is shown below the preview.
 - Selecting another node with an image of the same size keeps the view: handy to compare steps at the same spot.
+- **Pick** (only for nodes with a position in the image, e.g. Region growing, GrabCut): the preview shows the node's input with its result in orange; click to set the point, or drag to draw the box. Pan with the middle or right button meanwhile.
 
 ## Batch processing
 Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv (one row per image) are written to the output folder, plus objects.csv (one row per object) when the graph contains Object features.

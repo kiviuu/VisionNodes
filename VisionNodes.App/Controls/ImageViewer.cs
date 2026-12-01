@@ -1,15 +1,32 @@
 using System;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 
 namespace VisionNodes.App.Controls;
 
+/// <summary>What the left mouse button does in an <see cref="ImageViewer"/>.</summary>
+public enum ImagePickMode
+{
+    /// <summary>Pans the image (the normal viewer).</summary>
+    None,
+
+    /// <summary>A click picks one pixel.</summary>
+    Point,
+
+    /// <summary>A drag picks a rectangle.</summary>
+    Rectangle
+}
+
 /// <summary>
-/// Shows a bitmap that can be zoomed (mouse wheel, around the cursor) and panned (drag with the left or
-/// middle button), and reports which image pixel is under the mouse. Double-click = fit to the view.
+/// Shows a bitmap that can be zoomed (mouse wheel, around the cursor) and panned (drag with the left,
+/// middle or right button), and reports which image pixel is under the mouse. Double-click = fit to the view.
+/// With <see cref="PickMode"/> set, the left button instead picks a point or drags a rectangle in image
+/// pixels and hands it to <see cref="PickCommand"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,8 +37,8 @@ namespace VisionNodes.App.Controls;
 /// </para>
 /// <para>
 /// The view state (zoom, offset) lives HERE, not in a ViewModel: it is pure presentation, nothing else
-/// in the app depends on it. Only the result that matters to the app - the hovered pixel - goes out,
-/// through <see cref="HoveredPixel"/>.
+/// in the app depends on it. Only the results that matter to the app go out: the hovered pixel through
+/// <see cref="HoveredPixel"/>, a picked point / rectangle through <see cref="PickCommand"/>.
 /// </para>
 /// </remarks>
 public sealed class ImageViewer : Control
@@ -30,8 +47,20 @@ public sealed class ImageViewer : Control
     private const double MaxDeviceZoom = 64;     // one image pixel = at most 64 x 64 screen pixels
     private const double MinVisible = 32;        // panning never pushes the image completely out of view
 
+    // The marker is drawn twice: a wide dark line under a narrow bright one, so it stays visible on any
+    // image - dark, bright or colourful. Immutable pens and brushes can be shared by all viewers safely.
+    private static readonly ImmutablePen MarkerShadow = new(new ImmutableSolidColorBrush(Color.FromArgb(200, 0, 0, 0)), 3);
+    private static readonly ImmutablePen MarkerLine = new(new ImmutableSolidColorBrush(Color.FromRgb(255, 210, 0)), 1.5);
+
     public static readonly StyledProperty<Bitmap?> SourceProperty =
         AvaloniaProperty.Register<ImageViewer, Bitmap?>(nameof(Source));
+
+    /// <summary>
+    /// A second, partly transparent bitmap drawn over <see cref="Source"/> with the same zoom and position
+    /// (e.g. a mask tinted in colour). Drawn only when it has the same pixel size as the image.
+    /// </summary>
+    public static readonly StyledProperty<Bitmap?> OverlayProperty =
+        AvaloniaProperty.Register<ImageViewer, Bitmap?>(nameof(Overlay));
 
     /// <summary>
     /// "AddOwner": reuse Panel's Background property (same name, type, default) instead of declaring a new
@@ -40,6 +69,26 @@ public sealed class ImageViewer : Control
     /// </summary>
     public static readonly StyledProperty<IBrush?> BackgroundProperty =
         Panel.BackgroundProperty.AddOwner<ImageViewer>();
+
+    public static readonly StyledProperty<ImagePickMode> PickModeProperty =
+        AvaloniaProperty.Register<ImageViewer, ImagePickMode>(nameof(PickMode));
+
+    /// <summary>
+    /// The current point / rectangle to show, in image pixels (a point has size 0). Drawn only in a pick mode.
+    /// </summary>
+    public static readonly StyledProperty<PixelRect?> MarkerProperty =
+        AvaloniaProperty.Register<ImageViewer, PixelRect?>(nameof(Marker));
+
+    /// <summary>
+    /// Run with the picked <see cref="PixelRect"/> when the user releases the button (a point has size 0).
+    /// </summary>
+    /// <remarks>
+    /// An ICommand property, the same pattern as Button.Command: the control does not know what a pick
+    /// MEANS, it only reports it. The ViewModel binds its own command here and decides the rest (which
+    /// parameters, the undo step, re-evaluation). A plain C# event would need code-behind to forward it.
+    /// </remarks>
+    public static readonly StyledProperty<ICommand?> PickCommandProperty =
+        AvaloniaProperty.Register<ImageViewer, ICommand?>(nameof(PickCommand));
 
     /// <summary>
     /// Image coordinates of the pixel under the mouse, null when the mouse is not over the image.
@@ -65,10 +114,12 @@ public sealed class ImageViewer : Control
     private Point? _lastPointer;
     private PixelPoint? _hoveredPixel;
     private double _zoomPercent = 100;
+    private PixelPoint? _pickStart;    // where the left button went down while picking; null = no pick in progress
+    private PixelPoint _pickCurrent;   // where the mouse is during that pick (clamped to the image)
 
     static ImageViewer()
     {
-        AffectsRender<ImageViewer>(SourceProperty, BackgroundProperty);
+        AffectsRender<ImageViewer>(SourceProperty, OverlayProperty, BackgroundProperty, PickModeProperty, MarkerProperty);
     }
 
     public ImageViewer()
@@ -82,10 +133,34 @@ public sealed class ImageViewer : Control
         set => SetValue(SourceProperty, value);
     }
 
+    public Bitmap? Overlay
+    {
+        get => GetValue(OverlayProperty);
+        set => SetValue(OverlayProperty, value);
+    }
+
     public IBrush? Background
     {
         get => GetValue(BackgroundProperty);
         set => SetValue(BackgroundProperty, value);
+    }
+
+    public ImagePickMode PickMode
+    {
+        get => GetValue(PickModeProperty);
+        set => SetValue(PickModeProperty, value);
+    }
+
+    public PixelRect? Marker
+    {
+        get => GetValue(MarkerProperty);
+        set => SetValue(MarkerProperty, value);
+    }
+
+    public ICommand? PickCommand
+    {
+        get => GetValue(PickCommandProperty);
+        set => SetValue(PickCommandProperty, value);
     }
 
     public PixelPoint? HoveredPixel
@@ -155,12 +230,72 @@ public sealed class ImageViewer : Control
         {
             // Source rectangle in the bitmap's own units: our bitmaps have 96 DPI, so units = pixels.
             context.DrawImage(bitmap, new Rect(bitmap.Size), destination);
+            // Into the SAME destination rectangle, so overlay pixel (x, y) lands exactly on image pixel (x, y).
+            // Its transparent pixels let the image show through.
+            if (Overlay is { } overlay && overlay.PixelSize == _imageSize)
+            {
+                context.DrawImage(overlay, new Rect(overlay.Size), destination);
+            }
         }
+        DrawPickMarker(context, corner);
+    }
+
+    /// <summary>Draws the point / rectangle being picked, or else the current <see cref="Marker"/>.</summary>
+    private void DrawPickMarker(DrawingContext context, Point corner)
+    {
+        PixelRect? shown = _pickStart is { } start ? DraggedRegion(start) : Marker;
+        if (PickMode == ImagePickMode.None || shown is not { } region)
+        {
+            return;
+        }
+
+        if (PickMode == ImagePickMode.Point)
+        {
+            // A cross around the CENTRE of the pixel, with arms of a fixed screen length (not scaled with
+            // the zoom: at 64x a scaled cross would be huge, at 10 % invisible). The gap keeps the pixel
+            // itself visible.
+            const double Arm = 9, Gap = 3;
+            var centre = new Point(corner.X + (region.X + 0.5) * _zoom, corner.Y + (region.Y + 0.5) * _zoom);
+            foreach (ImmutablePen pen in new[] { MarkerShadow, MarkerLine })
+            {
+                context.DrawLine(pen, centre + new Vector(-Arm, 0), centre + new Vector(-Gap, 0));
+                context.DrawLine(pen, centre + new Vector(Gap, 0), centre + new Vector(Arm, 0));
+                context.DrawLine(pen, centre + new Vector(0, -Arm), centre + new Vector(0, -Gap));
+                context.DrawLine(pen, centre + new Vector(0, Gap), centre + new Vector(0, Arm));
+            }
+        }
+        else
+        {
+            // Image pixels -> control units: the same "corner + pixel * zoom" as for the image itself.
+            var rect = new Rect(corner.X + region.X * _zoom, corner.Y + region.Y * _zoom,
+                region.Width * _zoom, region.Height * _zoom);
+            context.DrawRectangle(null, MarkerShadow, rect);
+            context.DrawRectangle(null, MarkerLine, rect);
+        }
+    }
+
+    /// <summary>What a pick from <paramref name="start"/> to the current mouse position gives.</summary>
+    private PixelRect DraggedRegion(PixelPoint start)
+    {
+        if (PickMode == ImagePickMode.Point)
+        {
+            return new PixelRect(_pickCurrent.X, _pickCurrent.Y, 0, 0); // the point follows the mouse until release
+        }
+        // Both corner pixels belong to the rectangle: from x = 10 to x = 12 is 3 pixels wide.
+        // Min/Abs: the drag may go in any direction (up-left as well as down-right).
+        int left = Math.Min(start.X, _pickCurrent.X), top = Math.Min(start.Y, _pickCurrent.Y);
+        return new PixelRect(left, top, Math.Abs(_pickCurrent.X - start.X) + 1, Math.Abs(_pickCurrent.Y - start.Y) + 1);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == PickModeProperty)
+        {
+            _pickStart = null; // a pick in progress belonged to the old mode
+            UpdateCursor();
+            return;
+        }
         if (change.Property != SourceProperty)
         {
             return;
@@ -208,7 +343,8 @@ public sealed class ImageViewer : Control
     {
         base.OnPointerPressed(e);
         PointerPointProperties buttons = e.GetCurrentPoint(this).Properties;
-        if (!HasImageAndSize() || !(buttons.IsLeftButtonPressed || buttons.IsMiddleButtonPressed))
+        if (!HasImageAndSize()
+            || !(buttons.IsLeftButtonPressed || buttons.IsMiddleButtonPressed || buttons.IsRightButtonPressed))
         {
             return;
         }
@@ -216,6 +352,18 @@ public sealed class ImageViewer : Control
         if (e.ClickCount == 2 && buttons.IsLeftButtonPressed)
         {
             ZoomToFit();
+        }
+        else if (buttons.IsLeftButtonPressed && PickMode != ImagePickMode.None)
+        {
+            // While picking, the LEFT button picks; middle and right still pan (next branch).
+            // A pick starts only ON the image - a press beside it does nothing.
+            if (ImagePixelAt(e.GetPosition(this), clamp: false) is { } pixel)
+            {
+                _pickStart = pixel;
+                _pickCurrent = pixel;
+                e.Pointer.Capture(this); // the drag may leave the control and still belongs to us
+                InvalidateVisual();
+            }
         }
         else
         {
@@ -235,7 +383,14 @@ public sealed class ImageViewer : Control
         Point position = e.GetPosition(this);
         _lastPointer = position;
 
-        if (_dragStart is { } start)
+        if (_pickStart is not null)
+        {
+            // Beyond the image edge the pick sticks to the nearest edge pixel: dragging a box "to the end"
+            // of the image does not need pixel-perfect aim.
+            _pickCurrent = ImagePixelAt(position, clamp: true)!.Value;
+            InvalidateVisual();
+        }
+        else if (_dragStart is { } start)
         {
             _offsetX = _dragStartOffset.X + position.X - start.X;
             _offsetY = _dragStartOffset.Y + position.Y - start.Y;
@@ -249,7 +404,24 @@ public sealed class ImageViewer : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_dragStart is not null)
+        if (_pickStart is { } start && e.InitialPressMouseButton == MouseButton.Left)
+        {
+            PixelRect region = DraggedRegion(start);
+            // Cleared BEFORE releasing the capture: releasing raises OnPointerCaptureLost, which treats a
+            // pick still in progress as cancelled.
+            _pickStart = null;
+            e.Pointer.Capture(null);
+            InvalidateVisual();
+
+            // A rectangle needs a real drag; a plain click (1 x 1 pixel) in rectangle mode picks nothing.
+            bool picked = PickMode == ImagePickMode.Point || (region.Width > 1 && region.Height > 1);
+            // CanExecute first, as a Button does: the command decides whether it accepts the value now.
+            if (picked && PickCommand is { } command && command.CanExecute(region))
+            {
+                command.Execute(region);
+            }
+        }
+        else if (_dragStart is not null)
         {
             e.Pointer.Capture(null); // also raises OnPointerCaptureLost, which ends the drag
         }
@@ -259,18 +431,27 @@ public sealed class ImageViewer : Control
     {
         base.OnPointerCaptureLost(e);
         _dragStart = null;
-        Cursor = null;
+        if (_pickStart is not null) // lost in the middle of a pick (e.g. another window took the mouse): cancel
+        {
+            _pickStart = null;
+            InvalidateVisual();
+        }
+        UpdateCursor();
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        if (_dragStart is null) // while dragging the mouse may leave the control without "leaving" the image
+        if (_dragStart is null && _pickStart is null) // during a drag the mouse may leave without "leaving"
         {
             _lastPointer = null;
             HoveredPixel = null;
         }
     }
+
+    /// <summary>Picking shows a crosshair, the normal viewer the default arrow.</summary>
+    private void UpdateCursor() =>
+        Cursor = PickMode == ImagePickMode.None ? null : new Cursor(StandardCursorType.Cross);
 
     /// <summary>Changes the zoom so that the image point under <paramref name="anchor"/> stays under it.</summary>
     private void ZoomAround(Point anchor, double newZoom)
@@ -319,20 +500,27 @@ public sealed class ImageViewer : Control
         return new Point(Math.Round(_offsetX * scaling) / scaling, Math.Round(_offsetY * scaling) / scaling);
     }
 
-    private void UpdateHoveredPixel()
+    private void UpdateHoveredPixel() =>
+        HoveredPixel = _lastPointer is { } position && Source is not null ? ImagePixelAt(position, clamp: false) : null;
+
+    /// <summary>
+    /// The image pixel under a point of the control. Outside the image: null - or, with
+    /// <paramref name="clamp"/>, the nearest pixel on the image's edge.
+    /// </summary>
+    private PixelPoint? ImagePixelAt(Point position, bool clamp)
     {
-        PixelPoint? pixel = null;
-        if (_lastPointer is { } position && Source is not null)
+        if (_imageSize.Width <= 0 || _imageSize.Height <= 0)
         {
-            Point corner = SnappedCorner(); // the same corner as drawn, so the readout matches the picture
-            int x = (int)Math.Floor((position.X - corner.X) / _zoom);
-            int y = (int)Math.Floor((position.Y - corner.Y) / _zoom);
-            if (x >= 0 && y >= 0 && x < _imageSize.Width && y < _imageSize.Height)
-            {
-                pixel = new PixelPoint(x, y);
-            }
+            return null;
         }
-        HoveredPixel = pixel;
+        Point corner = SnappedCorner(); // the same corner as drawn, so the readout matches the picture
+        int x = (int)Math.Floor((position.X - corner.X) / _zoom);
+        int y = (int)Math.Floor((position.Y - corner.Y) / _zoom);
+        if (clamp)
+        {
+            return new PixelPoint(Math.Clamp(x, 0, _imageSize.Width - 1), Math.Clamp(y, 0, _imageSize.Height - 1));
+        }
+        return x >= 0 && y >= 0 && x < _imageSize.Width && y < _imageSize.Height ? new PixelPoint(x, y) : null;
     }
 
     private double FitZoom() => Math.Min(Bounds.Width / _imageSize.Width, Bounds.Height / _imageSize.Height);

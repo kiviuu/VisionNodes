@@ -24,14 +24,58 @@ public static class MatBitmapConverter
         // Avalonia draws 32-bit BGRA. OpenCV images may be gray, BGR, BGRA or non-8-bit
         // (e.g. a label map), so first bring every input to one well-known layout.
         using Mat bgra = ToBgra8(source);
+        return CreateBitmap(bgra, AlphaFormat.Opaque);
+    }
 
+    /// <summary>
+    /// A mask (0 / 255) as a see-through orange layer to draw OVER an image: transparent where the mask is 0,
+    /// orange at 45 % where it is 255. Shows which part of the image a segmentation selected.
+    /// </summary>
+    public static WriteableBitmap ToMaskOverlay(Mat mask)
+    {
+        ArgumentNullException.ThrowIfNull(mask);
+        if (mask.Type() != MatType.CV_8UC1)
+        {
+            throw new ArgumentException($"Expected a CV_8UC1 mask, got {mask.Type()}.", nameof(mask));
+        }
+
+        // PREMULTIPLIED alpha (what Skia, Avalonia's renderer, works with internally): every colour channel
+        // is already multiplied by the opacity. Orange (255, 140, 0) at 45 % opacity is stored as
+        // R = 255 * 0.45, G = 140 * 0.45, B = 0, A = 255 * 0.45 - and a fully transparent pixel is all zeros.
+        // So each channel is just "mask * constant": ConvertTo(scale) per channel, then Merge into BGRA.
+        const double Opacity = 0.45;
+        double[] bgraFactors = [0, 140 * Opacity / 255, 255 * Opacity / 255, Opacity];
+        var channels = new Mat[4];
+        try
+        {
+            for (int i = 0; i < channels.Length; i++)
+            {
+                channels[i] = new Mat();
+                mask.ConvertTo(channels[i], MatType.CV_8U, bgraFactors[i]); // saturating: stays within 0..255
+            }
+            using var bgra = new Mat();
+            Cv2.Merge(channels, bgra);
+            return CreateBitmap(bgra, AlphaFormat.Premul);
+        }
+        finally
+        {
+            foreach (Mat? channel in channels)
+            {
+                channel?.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Copies an 8-bit BGRA Mat into a new bitmap.</summary>
+    private static WriteableBitmap CreateBitmap(Mat bgra, AlphaFormat alphaFormat)
+    {
         // WriteableBitmap = a bitmap whose pixel memory we may fill ourselves.
         // 96 DPI is the "logical pixel = physical pixel" default.
         var bitmap = new WriteableBitmap(
             new PixelSize(bgra.Width, bgra.Height),
             new Vector(96, 96),
             PixelFormat.Bgra8888,
-            AlphaFormat.Opaque);
+            alphaFormat);
         try
         {
             // Lock() gives direct access to the bitmap's memory until the "using" ends.

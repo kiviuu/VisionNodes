@@ -232,6 +232,11 @@
                                   IsChecked="{Binding Editor.ShowTable, Mode=TwoWay}"
                                   IsVisible="{Binding Editor.CanToggleTable}"
                                   ToolTip.Tip="Show the node's table instead of its image" />
+                    <!-- Only for nodes with [PickOnImage] (Region growing, GrabCut). -->
+                    <ToggleButton DockPanel.Dock="Right" Content="Pick" Padding="8,2" Margin="0,0,6,0"
+                                  IsChecked="{Binding Editor.IsPicking, Mode=TwoWay}"
+                                  IsVisible="{Binding Editor.CanPick}"
+                                  ToolTip.Tip="Show the node's input with its result, and set its point / box with the mouse" />
                     <TextBlock Classes="header" Text="Preview" VerticalAlignment="Center" Margin="0" />
                 </DockPanel>
 
@@ -256,10 +261,19 @@
                               CONTROL to the ViewModel - the viewer knows which pixel is under the mouse, the
                               ViewModel looks up its value in the full-resolution image.
                             -->
+                            <!--
+                              Picking (Pick toggle): PickMode says what the left button does, Marker is the node's
+                              current point / box, and PickCommand receives a new one - the same "Command" idea as
+                              a Button's, only with a PixelRect as the parameter.
+                            -->
                             <controls:ImageViewer x:Name="PreviewViewer" Source="{Binding Editor.Preview}"
+                                                  Overlay="{Binding Editor.PreviewOverlay}"
                                                   Background="Transparent"
                                                   HoveredPixel="{Binding Editor.HoveredPixel, Mode=OneWayToSource}"
-                                                  ToolTip.Tip="Wheel: zoom · Drag: pan · Double-click: fit"
+                                                  PickMode="{Binding Editor.PreviewPickMode}"
+                                                  Marker="{Binding Editor.PickMarker}"
+                                                  PickCommand="{Binding Editor.PickOnPreviewCommand}"
+                                                  ToolTip.Tip="{Binding Editor.PreviewHint}"
                                                   IsVisible="{Binding !Editor.IsTableShown}" />
                             <!--
                               A node with a table (Object features, detections): the table takes the place of the

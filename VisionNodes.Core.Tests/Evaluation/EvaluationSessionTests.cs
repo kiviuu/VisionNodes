@@ -108,7 +108,7 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
 
         Mat thumbnail = report.GetThumbnail(big.Id, "out")!;
         Assert.Equal(new Size(64, 32), thumbnail.Size()); // longer side 64, aspect ratio kept
-        Assert.Null(report.FullResolution);
+        Assert.Null(report.GetFullResolution(new OutputRef(big.Id, "out"))); // not requested
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
         var output = new OutputRef(big.Id, "out");
 
         EvaluationReport first = await RunAsync(output);
-        Mat full = first.FullResolution!;
+        Mat full = first.GetFullResolution(output)!;
         Assert.Equal(new Size(1000, 500), full.Size());
 
         // Force recomputation: the cache replaces (disposes) its Mat...
@@ -136,18 +136,45 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
     {
         var big = _graph.AddNode(new BigImageNode());
 
+        var output = new OutputRef(big.Id, "out");
+
         Mat taken;
-        using (EvaluationReport report = await RunAsync(new OutputRef(big.Id, "out")))
+        using (EvaluationReport report = await RunAsync(output))
         {
-            taken = report.TakeFullResolution()!;
-            Assert.Null(report.FullResolution);       // the report no longer has it...
-            Assert.Null(report.TakeFullResolution()); // ...so it cannot be taken twice
+            taken = report.TakeFullResolution(output)!;
+            Assert.Null(report.GetFullResolution(output));  // the report no longer has it...
+            Assert.Null(report.TakeFullResolution(output)); // ...so it cannot be taken twice
         }
 
         using (taken)
         {
             Assert.False(taken.IsDisposed); // disposing the report did not touch it
             Assert.Equal(new Size(1000, 500), taken.Size());
+        }
+    }
+
+    [Fact]
+    public async Task SeveralOutputs_CanBeRequestedInFullResolution()
+    {
+        var big = _graph.AddNode(new BigImageNode());
+        var labels = _graph.AddNode(new StripedLabelsNode());
+        var image = new OutputRef(big.Id, "out");
+        var labelMap = new OutputRef(labels.Id, "out");
+
+        EvaluationReport? report = await _session.EvaluateAsync(_graph, [image, labelMap]).WaitAsync(Timeout);
+        Assert.NotNull(report);
+
+        Mat taken;
+        using (report)
+        {
+            Assert.Equal(new Size(1000, 500), report.GetFullResolution(image)!.Size());
+            taken = report.TakeFullResolution(labelMap)!; // taking one leaves the other in the report
+            Assert.NotNull(report.GetFullResolution(image));
+        }
+        using (taken)
+        {
+            Assert.Equal(MatType.CV_32SC1, taken.Type());
+            Assert.False(taken.IsDisposed);
         }
     }
 

@@ -5,7 +5,8 @@ namespace VisionNodes.Core.Registry;
 /// <summary>Metadata of one node type plus a way to create it. One per registered class.</summary>
 public sealed class NodeDescriptor
 {
-    internal NodeDescriptor(Type nodeType, NodeAttribute attribute, IReadOnlyList<ParameterDescriptor> parameters)
+    internal NodeDescriptor(Type nodeType, NodeAttribute attribute, IReadOnlyList<ParameterDescriptor> parameters,
+        PickDescriptor? pick)
     {
         NodeType = nodeType;
         TypeId = attribute.Id;
@@ -13,6 +14,7 @@ public sealed class NodeDescriptor
         Category = attribute.Category;
         Description = attribute.Description;
         Parameters = parameters;
+        Pick = pick;
     }
 
     public Type NodeType { get; }
@@ -27,6 +29,11 @@ public sealed class NodeDescriptor
 
     /// <summary>Parameters in declaration order (the order of the UI panel).</summary>
     public IReadOnlyList<ParameterDescriptor> Parameters { get; }
+
+    /// <summary>
+    /// Parameters that can be set by clicking / dragging on the input image ([PickOnImage]); null for most nodes.
+    /// </summary>
+    public PickDescriptor? Pick { get; }
 
     /// <summary>Creates a new node with default parameters and a fresh id.</summary>
     /// <remarks>

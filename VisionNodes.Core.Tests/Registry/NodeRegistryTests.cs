@@ -1,5 +1,6 @@
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Filters;
+using VisionNodes.Core.Nodes.Segmentation;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Tests.Model;
 
@@ -86,8 +87,81 @@ internal sealed class ForgotSetParameterNode : PortsOnlyNode
     public double Value { get; set; }
 }
 
+/// <summary>Base for the [PickOnImage] mistakes below: an input and two coordinate parameters.</summary>
+internal abstract class PickTestNode : PortsOnlyNode
+{
+    protected PickTestNode(bool withInput = true)
+    {
+        if (withInput)
+        {
+            AddInput("in", "Image", PortType.Image);
+        }
+    }
+
+    [Param("X")]
+    public int X { get => _x; set => SetParameter(ref _x, value); }
+    private int _x;
+
+    [Param("Scale")]
+    public double Scale { get => _scale; set => SetParameter(ref _scale, value); }
+    private double _scale;
+}
+
+[Node("test.pick-unknown", "Pick: unknown parameter")]
+[PickOnImage(nameof(X), "Nope")]
+internal sealed class PickUnknownParameterNode : PickTestNode;
+
+[Node("test.pick-double", "Pick: double parameter")]
+[PickOnImage(nameof(X), nameof(Scale))] // a coordinate must be a whole number of pixels
+internal sealed class PickDoubleParameterNode : PickTestNode;
+
+[Node("test.pick-no-input", "Pick: no input")]
+[PickOnImage(nameof(X), nameof(X))]
+internal sealed class PickWithoutInputNode : PickTestNode
+{
+    public PickWithoutInputNode() : base(withInput: false)
+    {
+    }
+}
+
+[Node("test.pick-wrong-input", "Pick: wrong input")]
+[PickOnImage(nameof(X), nameof(X), Input = "mask")]
+internal sealed class PickWrongInputNode : PickTestNode;
+
 public class NodeRegistryTests
 {
+    [Fact]
+    public void BuiltInPicks_NameTheirParametersAndInput()
+    {
+        NodeRegistry registry = NodeRegistry.CreateDefault();
+
+        PickDescriptor seed = registry.GetDescriptorOf<RegionGrowingNode>().Pick!;
+        Assert.Equal(PickShape.Point, seed.Shape);
+        Assert.Equal((nameof(RegionGrowingNode.SeedX), nameof(RegionGrowingNode.SeedY)), (seed.X.Name, seed.Y.Name));
+        Assert.Null(seed.Width);
+        Assert.Equal(RegionGrowingNode.InputPort, seed.InputPortId); // default: the first input
+
+        PickDescriptor box = registry.GetDescriptorOf<GrabCutNode>().Pick!;
+        Assert.Equal(PickShape.Rectangle, box.Shape);
+        Assert.Equal(nameof(GrabCutNode.BoxHeight), box.Height!.Name);
+
+        Assert.Null(registry.GetDescriptorOf<GaussianBlurNode>().Pick); // most nodes have none
+    }
+
+    [Fact]
+    public void Pick_WritesAndReadsTheParameters()
+    {
+        PickDescriptor box = NodeRegistry.CreateDefault().GetDescriptorOf<GrabCutNode>().Pick!;
+        var node = new GrabCutNode();
+        long before = node.Version;
+
+        box.Write(node, new PickRegion(10, 20, 30, 40));
+
+        Assert.Equal((10, 20, 30, 40), (node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight));
+        Assert.Equal(new PickRegion(10, 20, 30, 40), box.Read(node));
+        Assert.NotEqual(before, node.Version); // through the setters: the node will be recomputed
+    }
+
     [Fact]
     public void Default_ContainsBuiltInNodes()
     {
@@ -160,6 +234,10 @@ public class NodeRegistryTests
     [InlineData(typeof(LogFromZeroNode))]
     [InlineData(typeof(NoDefaultCtorNode))]
     [InlineData(typeof(ImageFilterNode))] // no [Node] attribute
+    [InlineData(typeof(PickUnknownParameterNode))]
+    [InlineData(typeof(PickDoubleParameterNode))]
+    [InlineData(typeof(PickWithoutInputNode))]
+    [InlineData(typeof(PickWrongInputNode))]
     public void InvalidNodeClasses_AreRejectedAtRegistration(Type nodeType)
     {
         Assert.Throws<InvalidOperationException>(() => NodeRegistry.FromTypes([nodeType]));

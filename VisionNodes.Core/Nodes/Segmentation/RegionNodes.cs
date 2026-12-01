@@ -120,6 +120,7 @@ public enum GrowingMode
 
 [Node("segmentation.region-growing", "Region growing", Category = "Segmentation",
     Description = "Grows a region from a seed pixel over all connected pixels with a similar value (flood fill).")]
+[PickOnImage(nameof(SeedX), nameof(SeedY))] // the seed can be clicked on the input image in the preview
 public sealed class RegionGrowingNode : Node
 {
     public const string InputPort = "in";
@@ -131,7 +132,7 @@ public sealed class RegionGrowingNode : Node
         AddOutput(OutputPort, "Region", PortType.BinaryMask);
     }
 
-    [Param("Seed X", Min = 0, Description = "Column of the start pixel (read it below the preview, under the mouse).")]
+    [Param("Seed X", Min = 0, Description = "Column of the start pixel - or click it on the image in the preview (Pick).")]
     public int SeedX { get => _seedX; set => SetParameter(ref _seedX, value); }
     private int _seedX;
 
@@ -181,6 +182,7 @@ public sealed class RegionGrowingNode : Node
 
 [Node("segmentation.grabcut", "GrabCut", Category = "Segmentation",
     Description = "Cuts the object out of a rectangle: learns the colours of object and background and separates them.")]
+[PickOnImage(nameof(BoxX), nameof(BoxY), nameof(BoxWidth), nameof(BoxHeight))] // the box can be drawn on the preview
 public sealed class GrabCutNode : Node
 {
     public const string InputPort = "in";
@@ -192,7 +194,7 @@ public sealed class GrabCutNode : Node
         AddOutput(OutputPort, "Object", PortType.BinaryMask);
     }
 
-    [Param("Box X", Min = 0, Description = "The rectangle that surely contains the whole object. Width or height 0 = the image minus a 10 % margin.")]
+    [Param("Box X", Min = 0, Description = "The rectangle that surely contains the whole object - draw it on the image in the preview (Pick). Width or height 0 = the image minus a 10 % margin.")]
     public int BoxX { get => _boxX; set => SetParameter(ref _boxX, value); }
     private int _boxX;
 

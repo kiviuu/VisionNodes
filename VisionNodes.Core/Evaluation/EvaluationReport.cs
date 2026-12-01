@@ -7,7 +7,7 @@ public readonly record struct OutputRef(Guid NodeId, string PortId);
 
 /// <summary>
 /// What the editor needs to display after one evaluation: outcomes, numbers,
-/// thumbnails of every image output and, optionally, one output in full resolution.
+/// thumbnails of every image output and, optionally, some outputs in full resolution.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,6 +28,7 @@ public sealed class EvaluationReport : IDisposable
     private readonly IReadOnlyDictionary<OutputRef, double> _numbers;
     private readonly IReadOnlyDictionary<Guid, TimeSpan> _durations;
     private readonly IReadOnlyDictionary<OutputRef, MeasurementTable> _tables;
+    private readonly Dictionary<OutputRef, Mat> _fullResolution; // not read-only: Take removes entries
     private bool _disposed;
 
     internal EvaluationReport(
@@ -38,8 +39,7 @@ public sealed class EvaluationReport : IDisposable
         IReadOnlyDictionary<OutputRef, Mat> thumbnails,
         IReadOnlyDictionary<OutputRef, double> numbers,
         IReadOnlyDictionary<OutputRef, MeasurementTable> tables,
-        OutputRef? fullResolutionOutput,
-        Mat? fullResolution)
+        Dictionary<OutputRef, Mat> fullResolution)
     {
         Stats = stats;
         Elapsed = elapsed;
@@ -48,8 +48,7 @@ public sealed class EvaluationReport : IDisposable
         _tables = tables;
         _thumbnails = thumbnails;
         _numbers = numbers;
-        FullResolutionOutput = fullResolutionOutput;
-        FullResolution = fullResolution;
+        _fullResolution = fullResolution;
     }
 
     public EvaluationStats Stats { get; }
@@ -60,26 +59,29 @@ public sealed class EvaluationReport : IDisposable
     /// <summary>How long the node took when it was last computed; null if it did not run (see EvaluationCache.GetDuration).</summary>
     public TimeSpan? GetDuration(Guid nodeId) => _durations.TryGetValue(nodeId, out TimeSpan duration) ? duration : null;
 
-    /// <summary>The output that was requested in full resolution (for the main viewer).</summary>
-    public OutputRef? FullResolutionOutput { get; }
-
-    /// <summary>Full-resolution copy of <see cref="FullResolutionOutput"/>, or null if it was not produced.</summary>
-    public Mat? FullResolution { get; private set; }
+    /// <summary>
+    /// Full-resolution copy of a requested output, still OWNED by the report (valid until it is disposed).
+    /// Null if the output was not requested, did not produce an image, or was already taken.
+    /// </summary>
+    public Mat? GetFullResolution(OutputRef output)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _fullResolution.GetValueOrDefault(output);
+    }
 
     /// <summary>
-    /// Moves the full-resolution image OUT of the report: from now on the caller owns it (and disposes it),
+    /// Moves a full-resolution image OUT of the report: from now on the caller owns it (and disposes it),
     /// and the report no longer does. Returns null if there is none or it was already taken.
     /// </summary>
     /// <remarks>
     /// The editor keeps the previewed image after the report is gone - to read pixel values under the
     /// mouse. Taking it avoids one more full-size copy (Clone) per evaluation.
     /// </remarks>
-    public Mat? TakeFullResolution()
+    public Mat? TakeFullResolution(OutputRef output)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        Mat? image = FullResolution;
-        FullResolution = null;
-        return image;
+        // Remove(key, out value): take it out of the dictionary and get it in one step.
+        return _fullResolution.Remove(output, out Mat? image) ? image : null;
     }
 
     public NodeOutcome? GetOutcome(Guid nodeId) => _outcomes.GetValueOrDefault(nodeId);
@@ -107,10 +109,10 @@ public sealed class EvaluationReport : IDisposable
             return;
         }
         _disposed = true;
-        foreach (Mat thumbnail in _thumbnails.Values)
+        foreach (Mat image in _thumbnails.Values.Concat(_fullResolution.Values))
         {
-            thumbnail.Dispose();
+            image.Dispose();
         }
-        FullResolution?.Dispose();
+        _fullResolution.Clear();
     }
 }

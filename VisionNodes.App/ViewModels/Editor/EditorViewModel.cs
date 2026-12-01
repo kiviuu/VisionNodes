@@ -144,6 +144,56 @@ public partial class EditorViewModel : ViewModelBase
     // "?." because the Output node does not exist yet during the first ReplaceGraph in the constructor.
     private bool PreviewedNodeHasImage => (SelectedNode ?? _outputNode)?.PreviewOutput is not null;
 
+    /// <summary>
+    /// The "Pick" toggle above the preview (shown only for nodes with [PickOnImage]). On by default: for such
+    /// a node, "input image + result over it" is the most useful view anyway.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsPicking { get; set; } = true;
+
+    /// <summary>The selected node's mask result, tinted, drawn over the preview while picking (owned, disposed when replaced).</summary>
+    [ObservableProperty]
+    public partial Bitmap? PreviewOverlay { get; set; }
+
+    /// <summary>The selected node has parameters that can be clicked / dragged on its input image.</summary>
+    public bool CanPick => SelectedNode?.Descriptor.Pick is not null;
+
+    /// <summary>What the preview's left mouse button does right now (bound to ImageViewer.PickMode).</summary>
+    public ImagePickMode PreviewPickMode => ActivePick?.Shape switch
+    {
+        PickShape.Point => ImagePickMode.Point,
+        PickShape.Rectangle => ImagePickMode.Rectangle,
+        _ => ImagePickMode.None
+    };
+
+    /// <summary>The selected node's current point / box, drawn on the preview while picking; null = nothing to draw.</summary>
+    public PixelRect? PickMarker
+    {
+        get
+        {
+            if (ActivePick is not { } pick || SelectedNode is not { } node)
+            {
+                return null;
+            }
+            PickRegion region = pick.Read(node.Node);
+            // A box of size 0 means "automatic" (GrabCut: the image minus a margin) - there is no box to draw.
+            return pick.Shape == PickShape.Point || (region.Width > 0 && region.Height > 0)
+                ? new PixelRect(region.X, region.Y, region.Width, region.Height)
+                : null;
+        }
+    }
+
+    /// <summary>Tooltip of the preview: what the mouse does there now.</summary>
+    public string PreviewHint => PreviewPickMode switch
+    {
+        ImagePickMode.Point => "Click: set the point · Middle or right drag: pan · Wheel: zoom",
+        ImagePickMode.Rectangle => "Drag: draw the box · Middle or right drag: pan · Wheel: zoom",
+        _ => "Wheel: zoom · Drag: pan · Double-click: fit"
+    };
+
+    /// <summary>The selected node's pick while the Pick toggle is on; null otherwise.</summary>
+    private PickDescriptor? ActivePick => IsPicking ? SelectedNode?.Descriptor.Pick : null;
+
     /// <summary>Image pixel under the mouse in the preview; written by the view (ImageViewer, OneWayToSource).</summary>
     [ObservableProperty]
     public partial PixelPoint? HoveredPixel { get; set; }
@@ -260,6 +310,48 @@ public partial class EditorViewModel : ViewModelBase
     {
         RequestRefresh();
         _history.CommitLater("Change parameter"); // merged with the rest of the slider drag
+        OnPropertyChanged(nameof(PickMarker));     // typing Seed X in the panel moves the cross in the preview
+    }
+
+    // ---- picking on the preview ----
+
+    /// <summary>
+    /// The preview reported a click / drag (ImageViewer.PickCommand): writes it into the selected node's
+    /// parameters as ONE undo step - both coordinates of a point, or all four numbers of a box.
+    /// </summary>
+    /// <remarks>
+    /// [RelayCommand] on a method with a parameter generates a RelayCommand&lt;PixelRect&gt;. For a struct
+    /// parameter its CanExecute(null) is false, so a binding glitch that passes nothing cannot write zeros.
+    /// </remarks>
+    [RelayCommand]
+    private void PickOnPreview(PixelRect region)
+    {
+        if (ActivePick is not { } pick || SelectedNode is not { } node)
+        {
+            return;
+        }
+        Edit(pick.Shape == PickShape.Point ? "Pick point" : "Pick box", () =>
+        {
+            pick.Write(node.Node, new PickRegion(region.X, region.Y, region.Width, region.Height));
+            node.ReloadParameters(); // written behind the panel's back: let it show the new numbers
+            OnPropertyChanged(nameof(PickMarker));
+            RequestRefresh();
+        });
+    }
+
+    partial void OnIsPickingChanged(bool value)
+    {
+        NotifyPickChanged();
+        RequestRefresh(); // the preview switches between the node's result and its input
+    }
+
+    /// <summary>Everything that depends on the selected node's pick and on the Pick toggle.</summary>
+    private void NotifyPickChanged()
+    {
+        OnPropertyChanged(nameof(CanPick));
+        OnPropertyChanged(nameof(PreviewPickMode));
+        OnPropertyChanged(nameof(PickMarker));
+        OnPropertyChanged(nameof(PreviewHint));
     }
 
     /// <summary>Snapshot for the history: the document with ABSOLUTE paths, as a JSON string.</summary>
@@ -354,7 +446,7 @@ public partial class EditorViewModel : ViewModelBase
         try
         {
             using EvaluationReport? report = await _session.EvaluateAsync(_graph, source);
-            if (report?.FullResolution is not { } image)
+            if (report?.GetFullResolution(source) is not { } image)
             {
                 StatusText = report is null
                     ? "Export interrupted by another update - please try again."
@@ -720,9 +812,12 @@ public partial class EditorViewModel : ViewModelBase
         RequestRefresh(); // other full-res preview
         OnPropertyChanged(nameof(IsTableShown));
         OnPropertyChanged(nameof(CanToggleTable));
+        NotifyPickChanged();
     }
 
     partial void OnPreviewChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
+
+    partial void OnPreviewOverlayChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
 
     partial void OnHoveredPixelChanged(PixelPoint? value) => UpdatePixelInfo();
 
@@ -763,6 +858,44 @@ public partial class EditorViewModel : ViewModelBase
         return feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
     }
 
+    /// <summary>
+    /// What the big preview shows. Normally the selected node's image (<see cref="PreviewSourceOf"/>).
+    /// While picking: the node's INPUT image - the picked coordinates refer to it - and, as an overlay, the
+    /// node's own result if that is a mask (Region growing, GrabCut: the selected area in orange over the photo).
+    /// </summary>
+    private (OutputRef? Image, OutputRef? Overlay) MainPreviewSources()
+    {
+        NodeViewModel node = SelectedNode ?? _outputNode;
+        if (ActivePick is not { } pick)
+        {
+            return (PreviewSourceOf(node), null);
+        }
+        Connection? feeding = _graph.GetInputConnection(node.Node.Id, pick.InputPortId);
+        OutputRef? image = feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
+        OutputRef? overlay = node.PreviewOutput is { } own && _graph.GetOutputType(own.NodeId, own.PortId) == PortType.BinaryMask
+            ? own
+            : null;
+        return (image, overlay);
+    }
+
+    /// <summary>
+    /// Thread-pool part of a refresh: both bitmaps, or neither - if the second conversion fails, the first
+    /// bitmap is disposed here instead of leaking (nobody else would ever get it).
+    /// </summary>
+    private static (Bitmap? Image, Bitmap? Overlay) CreatePreviewBitmaps(Mat? image, Mat? overlay)
+    {
+        Bitmap? bitmap = image is null ? null : MatBitmapConverter.ToBitmap(image);
+        try
+        {
+            return (bitmap, overlay is null ? null : MatBitmapConverter.ToMaskOverlay(overlay));
+        }
+        catch
+        {
+            bitmap?.Dispose();
+            throw;
+        }
+    }
+
     // ---- evaluation ----
 
     /// <summary>Schedules ONE evaluation after the current UI work, however many times it is called.</summary>
@@ -785,9 +918,24 @@ public partial class EditorViewModel : ViewModelBase
         int generation = ++_refreshGeneration;
         try
         {
-            // Nothing selected -> show the pipeline result (the Output node's input).
-            OutputRef? fullResolution = PreviewSourceOf(SelectedNode ?? _outputNode);
-            PortType? previewType = fullResolution is { } output ? _graph.GetOutputType(output.NodeId, output.PortId) : null;
+            // Nothing selected -> show the pipeline result (the Output node's input). Picking -> the node's input
+            // plus its mask. Both requested in ONE evaluation, so they always belong together.
+            (OutputRef? imageSource, OutputRef? overlaySource) = MainPreviewSources();
+            PortType? previewType = imageSource is { } output ? _graph.GetOutputType(output.NodeId, output.PortId) : null;
+            var fullResolution = new List<OutputRef>(2);
+            if (imageSource is { } imageRef)
+            {
+                fullResolution.Add(imageRef);
+            }
+            if (overlaySource is { } overlayRef)
+            {
+                fullResolution.Add(overlayRef);
+            }
+            // Read BEFORE the await: by the time the report arrives, the selection may have changed.
+            string previewName = ActivePick is null
+                ? SelectedNode?.Title ?? "Output"
+                : $"input of {SelectedNode?.Title}";
+
             using EvaluationReport? report = await _session.EvaluateAsync(_graph, fullResolution);
             if (report is null)
             {
@@ -799,7 +947,7 @@ public partial class EditorViewModel : ViewModelBase
                 node.Apply(report, PreviewSourceOf(node));
             }
             EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused in "
-                             + $"{NodeViewModel.FormatDuration(report.Elapsed)} · Preview: {SelectedNode?.Title ?? "Output"}";
+                             + $"{NodeViewModel.FormatDuration(report.Elapsed)} · Preview: {previewName}";
 
             // Tables are immutable and small: taken straight from the report, no copy, no background work.
             OutputRef? tableOutput = (SelectedNode ?? _outputNode).TableOutput;
@@ -808,17 +956,20 @@ public partial class EditorViewModel : ViewModelBase
 
             // The image is TAKEN out of the report: the report is disposed when this method ends, the preview
             // keeps the image (for pixel values) until the next one replaces it.
-            Mat? image = report.TakeFullResolution();
-            Bitmap? bitmap = null;
+            Mat? image = imageSource is { } taken ? report.TakeFullResolution(taken) : null;
+            // The mask is only converted, not kept: it is BORROWED from the report, which lives until the end
+            // of this method - long enough for the conversion below.
+            Mat? overlay = overlaySource is { } borrowed ? report.GetFullResolution(borrowed) : null;
+            Bitmap? bitmap = null, overlayBitmap = null;
             try
             {
                 // Converting a large photo (colour conversion + copy of ~50 MB for 12 Mpx) takes tens of
                 // milliseconds: done on the thread pool, the UI thread stays free (slider drags stay smooth).
-                // Reading the Mat there is safe: nobody else writes it and it is disposed only on the UI
-                // thread, after this await, when a NEWER image replaces it.
-                if (image is not null)
+                // Reading the Mats there is safe: nobody else writes them, and they are disposed only on the
+                // UI thread - the image when a NEWER one replaces it, the mask with the report.
+                if (image is not null || overlay is not null)
                 {
-                    bitmap = await Task.Run(() => MatBitmapConverter.ToBitmap(image));
+                    (bitmap, overlayBitmap) = await Task.Run(() => CreatePreviewBitmaps(image, overlay));
                 }
             }
             catch
@@ -832,10 +983,12 @@ public partial class EditorViewModel : ViewModelBase
             if (generation != _refreshGeneration)
             {
                 bitmap?.Dispose();
+                overlayBitmap?.Dispose();
                 image?.Dispose();
                 return;
             }
             SetPreview(image, bitmap, previewType);
+            PreviewOverlay = overlayBitmap; // OnPreviewOverlayChanged disposes the previous one
         }
         catch (Exception ex)
         {

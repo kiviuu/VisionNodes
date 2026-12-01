@@ -7,8 +7,10 @@ Everything outside the box is background for sure. Inside, GrabCut models the co
 
 **Box X / Y / width / height** in pixels; width or height 0 = the whole image minus a 10 % margin (for an object in the middle of a photo).
 
+## Drawing the box
+With the node selected and **Pick** on (the button above the preview), the preview shows the node's INPUT image with the current box and the cut-out object (orange). Drag from one corner of the box to the other: the box parameters are filled in and the cut is recomputed. Pan with the middle or right mouse button while picking.
+
 ## Tips
-- Read the box corners from the preview: the coordinates under the mouse are shown below it.
 - Works best when the object's colours differ from the background's; it does not need sharp edges.
 - Slow on large photos (several seconds); 3-5 iterations are usually enough.
 - Clean the result with Fill holes and Remove small objects.
