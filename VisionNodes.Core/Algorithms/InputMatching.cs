@@ -24,8 +24,9 @@ internal static class InputMatching
     /// <summary>
     /// Returns <paramref name="source"/> itself when it already has <paramref name="channels"/> channels,
     /// otherwise a converted copy in <paramref name="converted"/> (the caller disposes it; null if not needed).
-    /// Only widening is supported - gray -> BGR -> BGRA - because it loses nothing: a gray pixel g becomes
-    /// (g, g, g). This matches the output type rule "the more general of the inputs".
+    /// Widening - gray -> BGR -> BGRA - loses nothing: a gray pixel g becomes (g, g, g). This matches the
+    /// output type rule "the more general of the inputs". The one narrowing case, BGRA -> BGR, only drops
+    /// transparency; it is used by nodes that draw on a colour image (overlays, watershed).
     /// </summary>
     public static Mat WithChannels(Mat source, int channels, out Mat? converted)
     {
@@ -41,6 +42,7 @@ internal static class InputMatching
             (1, 3) => ColorConversionCodes.GRAY2BGR,
             (1, 4) => ColorConversionCodes.GRAY2BGRA,
             (3, 4) => ColorConversionCodes.BGR2BGRA,
+            (4, 3) => ColorConversionCodes.BGRA2BGR,
             _ => throw new InvalidOperationException($"Cannot convert {current} channels to {channels}.")
         };
         converted = new Mat();
