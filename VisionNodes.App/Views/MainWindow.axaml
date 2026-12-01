@@ -41,6 +41,7 @@
         <KeyBinding Gesture="Ctrl+X" Command="{Binding Editor.CutSelectionCommand}" />
         <KeyBinding Gesture="Ctrl+V" Command="{Binding Editor.PasteCommand}" />
         <KeyBinding Gesture="Ctrl+D" Command="{Binding Editor.DuplicateSelectionCommand}" />
+        <KeyBinding Gesture="Ctrl+B" Command="{Binding RunBatchCommand}" />
     </Window.KeyBindings>
 
     <DockPanel>
@@ -71,6 +72,9 @@
                 <MenuItem Header="D_uplicate" Command="{Binding Editor.DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
                 <Separator />
                 <MenuItem Header="_Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" InputGesture="Delete" />
+            </MenuItem>
+            <MenuItem Header="_Batch">
+                <MenuItem Header="_Run on image folder..." Command="{Binding RunBatchCommand}" InputGesture="Ctrl+B" />
             </MenuItem>
         </Menu>
 

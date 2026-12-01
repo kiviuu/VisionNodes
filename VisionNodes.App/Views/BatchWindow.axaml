@@ -1,0 +1,69 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.BatchWindow"
+        x:DataType="vm:BatchViewModel"
+        Title="Batch run"
+        Width="620" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <!--
+      Unlike SaveChangesDialog this window HAS a ViewModel: it has real state (progress, results)
+      and commands with CanExecute / cancellation, which bindings handle better than code-behind.
+    -->
+
+    <StackPanel Margin="20" Spacing="12">
+
+        <!-- Not runnable: only the reason and a hint. -->
+        <StackPanel Spacing="8" IsVisible="{Binding !CanStart}">
+            <TextBlock Text="The pipeline cannot run as a batch yet:" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Runnable: what will happen. -->
+        <StackPanel Spacing="4" IsVisible="{Binding CanStart}">
+            <TextBlock Text="{Binding SourceText}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" Opacity="0.8" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanStart}">
+            <TextBlock Text="Images at the same time:" VerticalAlignment="Center" />
+            <!--
+              IsEnabled="{Binding !RunCommand.IsRunning}": the generated AsyncRelayCommand exposes IsRunning,
+              so the setting is locked while a run is in progress.
+            -->
+            <NumericUpDown Value="{Binding Parallelism}" Minimum="1" Maximum="{Binding MaxParallelism}"
+                           Increment="1" FormatString="0" MinWidth="110"
+                           IsEnabled="{Binding !RunCommand.IsRunning}" />
+        </StackPanel>
+
+        <!-- Progress: Maximum = number of images, Value = finished ones. -->
+        <ProgressBar Minimum="0" Maximum="{Binding Total}" Value="{Binding Completed}" Height="8"
+                     IsVisible="{Binding CanStart}" />
+        <TextBlock Text="{Binding ProgressText}" Opacity="0.8" FontSize="12" TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding ResultText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+        <!-- Failed images (only when there are some). -->
+        <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" MaxHeight="180"
+                IsVisible="{Binding HasFailures}">
+            <ScrollViewer>
+                <ItemsControl ItemsSource="{Binding Failures}" Margin="8,4">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,2" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Open output folder" Click="OnOpenOutputFolder" IsVisible="{Binding CanStart}" />
+            <!-- RunCancelCommand is generated next to RunCommand (IncludeCancelCommand = true). -->
+            <Button Content="Cancel" Command="{Binding RunCancelCommand}" IsVisible="{Binding RunCommand.IsRunning}" />
+            <Button Content="Run" Command="{Binding RunCommand}" IsDefault="True" IsVisible="{Binding CanStart}" />
+            <Button Content="Close" Click="OnClose" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels.Editor;
+using VisionNodes.Core.Batch;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Serialization;
@@ -22,11 +23,14 @@ public partial class MainViewModel : ViewModelBase
 {
     private readonly IFileDialogService _fileDialogs;
     private readonly IMessageDialogService _messages;
+    private readonly IBatchWindowService _batchWindow;
 
-    public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages)
+    public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages,
+        IBatchWindowService batchWindow)
     {
         _fileDialogs = fileDialogs;
         _messages = messages;
+        _batchWindow = batchWindow;
 
         Palette = BuildPalette(registry);
         Editor = new EditorViewModel(registry, fileDialogs);
@@ -96,6 +100,19 @@ public partial class MainViewModel : ViewModelBase
         {
             Editor.OpenImage(path);
         }
+    }
+
+    // ---- batch ----
+
+    /// <summary>
+    /// Plans the run from a snapshot of the current graph and opens the batch window - also when the
+    /// plan fails: the window then explains what is missing (no Image folder, no output folder...).
+    /// </summary>
+    [RelayCommand]
+    private Task RunBatchAsync()
+    {
+        BatchPlan? plan = BatchPlan.TryCreate(Editor.CreateSnapshot(), out string? problem);
+        return _batchWindow.ShowAsync(new BatchViewModel(plan, problem));
     }
 
     // ---- project file ----

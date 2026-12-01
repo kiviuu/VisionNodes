@@ -38,4 +38,32 @@ public sealed class GraphSnapshot
     /// <summary>Current type of an output in this snapshot (see <see cref="Graph.GetOutputType"/>).</summary>
     public PortType GetOutputType(Guid nodeId, string outputPortId) =>
         OutputTypes.Resolve(id => Nodes.First(n => n.Id == id), GetInputConnection, nodeId, outputPortId);
+
+    /// <summary>
+    /// A new snapshot in which ONE node is a fresh copy changed by <paramref name="change"/>; all other
+    /// nodes are shared with this snapshot. The batch runner uses it to give every image its own source
+    /// node ("process THIS file") without copying the whole graph.
+    /// </summary>
+    /// <remarks>
+    /// Sharing is safe because snapshot nodes are never modified: evaluation only READS parameters
+    /// (the Node.Evaluate contract), so any number of threads may use the same node copy at once.
+    /// The changed copy gets a new Version (SetParameter), so a cache that saw the previous file
+    /// recomputes this node and everything downstream - and still reuses independent branches.
+    /// </remarks>
+    internal GraphSnapshot WithChangedNode<TNode>(Guid nodeId, Action<TNode> change) where TNode : Node
+    {
+        var nodes = Nodes
+            .Select(node =>
+            {
+                if (node.Id != nodeId)
+                {
+                    return node;
+                }
+                var copy = (TNode)node.CreateSnapshot();
+                change(copy);
+                return copy;
+            })
+            .ToList();
+        return new GraphSnapshot(nodes, Connections);
+    }
 }

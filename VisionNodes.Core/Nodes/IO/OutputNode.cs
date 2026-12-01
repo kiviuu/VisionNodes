@@ -3,15 +3,36 @@ using VisionNodes.Core.Model;
 
 namespace VisionNodes.Core.Nodes.IO;
 
+/// <summary>File format of the images saved by a batch run.</summary>
+public enum OutputFormat
+{
+    /// <summary>Lossless; the safe default (masks and labels keep exact values).</summary>
+    Png,
+
+    /// <summary>Lossy (quality 95): small files for photos; never for masks you want to measure later.</summary>
+    Jpeg,
+
+    /// <summary>Lossless, common in microscopy and scanning.</summary>
+    Tiff,
+
+    /// <summary>Uncompressed.</summary>
+    Bmp
+}
+
 /// <summary>
 /// The result of the pipeline: whatever is connected here is "the output" - shown in the editor's
-/// preview when no node is selected, and (later) what the batch pipeline saves for every image.
+/// preview when no node is selected, and saved for every image by a batch run.
 /// </summary>
 /// <remarks>
 /// <para>
 /// It computes nothing and has no outputs: the image it represents is simply the output of the node
 /// wired into it. Consumers look the value up through the graph (the connection feeding this input),
 /// so no copy of a possibly large image is made.
+/// </para>
+/// <para>
+/// The batch settings (folder, file name, format, CSV) are parameters of this node, i.e. part of the
+/// project file. A saved project is then a complete, runnable job - for the batch window today and
+/// for a command-line runner later. The editor never writes anything: saving happens only in a batch run.
 /// </para>
 /// <para>
 /// "Exactly one, cannot be deleted" is an EDITOR rule (the editor creates it and refuses to delete
@@ -24,12 +45,47 @@ namespace VisionNodes.Core.Nodes.IO;
 /// </para>
 /// </remarks>
 [Node("io.output", "Output", Category = "Input/Output",
-    Description = "The pipeline result: shown in the preview when nothing is selected.")]
+    Description = "The pipeline result: shown in the preview when nothing is selected, saved by a batch run.")]
 public sealed class OutputNode : Node
 {
     public const string InputPort = "in";
 
     public OutputNode() => AddInput(InputPort, "Image", PortType.Image);
+
+    [Param("Batch: folder", Kind = ParamKind.FolderPath,
+        Description = "Where a batch run saves the results (created if missing). Existing files are overwritten.")]
+    public string? Folder
+    {
+        get => _folder;
+        set => SetParameter(ref _folder, value);
+    }
+    private string? _folder;
+
+    [Param("Batch: file name",
+        Description = "{name} = source file name without extension, {ext} = its extension, {index} = 1, 2, 3...")]
+    public string FileName
+    {
+        get => _fileName;
+        set => SetParameter(ref _fileName, value);
+    }
+    private string _fileName = "{name}";
+
+    [Param("Batch: format")]
+    public OutputFormat Format
+    {
+        get => _format;
+        set => SetParameter(ref _format, value);
+    }
+    private OutputFormat _format = OutputFormat.Png;
+
+    [Param("Batch: measurements CSV",
+        Description = "Also write measurements.csv into the folder: one row per image, one column per number in the graph.")]
+    public bool WriteCsv
+    {
+        get => _writeCsv;
+        set => SetParameter(ref _writeCsv, value);
+    }
+    private bool _writeCsv = true;
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {

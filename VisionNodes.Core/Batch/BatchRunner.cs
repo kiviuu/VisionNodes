@@ -1,0 +1,209 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Threading.Channels;
+using OpenCvSharp;
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.IO;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.IO;
+
+namespace VisionNodes.Core.Batch;
+
+/// <summary>Settings of one batch run that are not part of the project (they depend on the machine).</summary>
+public sealed record BatchOptions
+{
+    /// <summary>
+    /// Half of the logical processors: OpenCV already uses several threads INSIDE many functions, so
+    /// running as many images as there are cores would make the threads fight for the same cores
+    /// (oversubscription). Worth measuring on a real data set - the best value depends on the graph.
+    /// </summary>
+    public static int DefaultParallelism => Math.Max(1, Environment.ProcessorCount / 2);
+
+    /// <summary>How many images are processed at the same time. Memory grows with it: every image in
+    /// progress keeps all its intermediate results (10 steps x 36 MB for a 12 Mpx photo).</summary>
+    public int MaxParallelism { get; init; } = DefaultParallelism;
+
+    public int JpegQuality { get; init; } = 95;
+}
+
+/// <summary>Progress after each finished image.</summary>
+public readonly record struct BatchProgress(int Completed, int Total, int Failed, string LastFile);
+
+public sealed record BatchFailure(string SourcePath, string Message);
+
+/// <summary>What happened in a run.</summary>
+/// <param name="Cancelled">True when the caller cancelled; <paramref name="Completed"/> images were finished.</param>
+public sealed record BatchSummary(int Total, int Completed, bool Cancelled, TimeSpan Elapsed,
+    IReadOnlyList<BatchFailure> Failures)
+{
+    public int Failed => Failures.Count;
+
+    public int Succeeded => Completed - Failed;
+}
+
+/// <summary>
+/// Runs a <see cref="BatchPlan"/>: every image goes through the graph, the result is saved, the numbers
+/// go to measurements.csv. Several images are processed in parallel.
+/// </summary>
+/// <remarks>
+/// <para>Structure (producers -> channel -> one consumer):</para>
+/// <code>
+///                 +-- worker 1: evaluate graph -> save image --+
+///  plan.Items ----+-- worker 2: evaluate graph -> save image --+--> Channel --> consumer: CSV row, progress
+///                 +-- worker N ...                           --+
+/// </code>
+/// <para>
+/// WORKERS: Parallel.ForEachAsync - the standard tool for "process this list with at most N at a time".
+/// Each image is CPU work from start to end (decode, filters, encode), so the workers do all of it.
+/// </para>
+/// <para>
+/// CONSUMER: some things must happen one at a time - writing lines into ONE file, counting progress.
+/// Instead of a lock around them, workers send their results into a Channel and a single consumer task
+/// processes them: "many producers, one consumer". The channel is BOUNDED: if the consumer ever falls
+/// behind, workers wait (back-pressure) instead of piling up results in memory.
+/// </para>
+/// <para>
+/// CACHES: every image needs an EvaluationCache (it is not thread-safe, so one per image in progress).
+/// They are pooled (ConcurrentBag) and reused: at most N exist, and a cache that saw the previous image
+/// still holds results of branches that do not depend on the file (e.g. a second "Load image" with a
+/// background), which are then not computed again.
+/// </para>
+/// </remarks>
+public static class BatchRunner
+{
+    /// <returns>The summary; a cancellation by the caller is a normal result (Cancelled = true), not an exception.</returns>
+    /// <exception cref="IOException">The output folder or measurements.csv cannot be written (e.g. the CSV is open in Excel).</exception>
+    public static async Task<BatchSummary> RunAsync(BatchPlan plan, BatchOptions? options = null,
+        IProgress<BatchProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        options ??= new BatchOptions();
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxParallelism, 1);
+        var stopwatch = Stopwatch.StartNew();
+
+        // Fail fast, before any work: a locked CSV or a read-only folder is found now, not after an hour.
+        Directory.CreateDirectory(plan.OutputFolder);
+        await using MeasurementCsv? csv = plan.CsvPath is null ? null : MeasurementCsv.Create(plan.CsvPath, plan.Columns);
+
+        // Cancelled by the caller OR by us, when the consumer fails (e.g. the disk is full): the workers
+        // must stop then too, otherwise they would wait forever on a full channel nobody reads.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        Channel<BatchItemResult> results = Channel.CreateBounded<BatchItemResult>(
+            new BoundedChannelOptions(options.MaxParallelism * 4) { SingleReader = true });
+
+        // Task.Run: the consumer loop runs on the thread pool, never on the caller's (UI) thread.
+        Task<(int Completed, List<BatchFailure> Failures)> consumer =
+            Task.Run(() => ConsumeAsync(results.Reader, csv, plan.Items.Count, progress, stop));
+
+        var caches = new ConcurrentBag<EvaluationCache>();
+        bool cancelled = false;
+        try
+        {
+            var parallel = new ParallelOptions { MaxDegreeOfParallelism = options.MaxParallelism, CancellationToken = stop.Token };
+            await Parallel.ForEachAsync(plan.Items, parallel, async (item, token) =>
+            {
+                BatchItemResult result = Process(plan, item, caches, options, token);
+                await results.Writer.WriteAsync(result, token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // Our cancellation. If the CALLER asked for it, it is a normal outcome. Otherwise the consumer
+            // failed and cancelled the workers - its exception comes out of "await consumer" below.
+            cancelled = cancellationToken.IsCancellationRequested;
+        }
+        finally
+        {
+            // No worker is running any more (ForEachAsync returns only after all bodies finished).
+            results.Writer.Complete(); // lets the consumer's loop end after the last result
+            foreach (EvaluationCache cache in caches)
+            {
+                cache.Dispose();
+            }
+        }
+
+        (int completed, List<BatchFailure> failures) = await consumer.ConfigureAwait(false);
+        return new BatchSummary(plan.Items.Count, completed, cancelled, stopwatch.Elapsed, failures);
+    }
+
+    /// <summary>One image: runs on a worker (thread-pool) thread. Errors become a failed result.</summary>
+    private static BatchItemResult Process(BatchPlan plan, BatchItem item, ConcurrentBag<EvaluationCache> caches,
+        BatchOptions options, CancellationToken token)
+    {
+        EvaluationCache cache = caches.TryTake(out EvaluationCache? pooled) ? pooled : new EvaluationCache();
+        var measurements = new double?[plan.Columns.Count];
+        try
+        {
+            // This image's own copy of the source node; all other nodes are shared (read-only).
+            GraphSnapshot snapshot = plan.Snapshot.WithChangedNode<ImageFolderNode>(
+                plan.SourceNodeId, source => source.BatchFile = item.SourcePath);
+            GraphEvaluator.Evaluate(snapshot, cache, token);
+
+            for (int i = 0; i < measurements.Length; i++)
+            {
+                OutputRef column = plan.Columns[i].Output;
+                measurements[i] = cache.GetNumber(column.NodeId, column.PortId);
+            }
+
+            // Borrowed from the cache: only read (encoded), never disposed here.
+            Mat? image = cache.GetImage(plan.Result.NodeId, plan.Result.PortId);
+            if (image is null)
+            {
+                return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Output node received no image.",
+                    measurements);
+            }
+            ImageFile.Save(image, item.OutputPath, options.JpegQuality);
+            return new BatchItemResult(item, null, measurements);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // One bad file (or a full disk for one image) must not stop the other 999.
+            return new BatchItemResult(item, ex.Message, measurements);
+        }
+        finally
+        {
+            // Back to the pool also after a cancellation: the evaluator keeps a cache consistent.
+            caches.Add(cache);
+        }
+    }
+
+    /// <summary>"Image folder: 'x.png' is not a supported image." - the node that failed first.</summary>
+    private static string? FirstFailure(GraphSnapshot snapshot, EvaluationCache cache) =>
+        snapshot.Nodes
+            .Where(node => cache.GetOutcome(node.Id)?.Status == NodeStatus.Failed)
+            .Select(node => $"{BatchPlan.DisplayNameOf(node)}: {cache.GetOutcome(node.Id)!.Message}")
+            .FirstOrDefault();
+
+    /// <summary>The single consumer: CSV rows and progress, one result at a time.</summary>
+    private static async Task<(int, List<BatchFailure>)> ConsumeAsync(ChannelReader<BatchItemResult> reader,
+        MeasurementCsv? csv, int total, IProgress<BatchProgress>? progress, CancellationTokenSource stop)
+    {
+        int completed = 0;
+        var failures = new List<BatchFailure>();
+        try
+        {
+            // No token here on purpose: after a cancellation the results of images that DID finish are
+            // still recorded. The loop ends when the writer side is completed and the channel is empty.
+            await foreach (BatchItemResult result in reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                completed++;
+                if (result.Error is not null)
+                {
+                    failures.Add(new BatchFailure(result.Item.SourcePath, result.Error));
+                }
+                if (csv is not null)
+                {
+                    await csv.AddAsync(result).ConfigureAwait(false);
+                }
+                progress?.Report(new BatchProgress(completed, total, failures.Count, Path.GetFileName(result.Item.SourcePath)));
+            }
+            return (completed, failures);
+        }
+        catch
+        {
+            await stop.CancelAsync().ConfigureAwait(false); // stop the workers, see RunAsync
+            throw;
+        }
+    }
+}

@@ -146,6 +146,11 @@ public partial class EditorViewModel : ViewModelBase
         _history.Reset(markSaved: true);
     }
 
+    /// <summary>
+    /// A frozen copy of the current graph, e.g. for a batch run: later edits in the editor do not affect it.
+    /// </summary>
+    public GraphSnapshot CreateSnapshot() => _graph.CreateSnapshot();
+
     /// <summary>The current graph as a document; file paths relative to <paramref name="projectDirectory"/>.</summary>
     public GraphDocument CaptureDocument(string? projectDirectory) =>
         GraphSerializer.ToDocument(_graph, _registry, projectDirectory,

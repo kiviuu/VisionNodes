@@ -28,7 +28,7 @@ public partial class App : Application
             // The window comes first because the dialog service needs it (dialogs need an owner).
             var window = new MainWindow();
             window.DataContext = new MainViewModel(NodeRegistry.CreateDefault(), new FileDialogService(window),
-                new MessageDialogService(window));
+                new MessageDialogService(window), new BatchWindowService(window));
             desktop.MainWindow = window;
         }
 
