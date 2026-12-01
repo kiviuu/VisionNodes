@@ -196,6 +196,26 @@ public class TypePropagationTests
     }
 
     [Fact]
+    public void AcceptedTypes_ListEverythingThatFits()
+    {
+        Assert.Equal([PortType.Image, PortType.GrayImage, PortType.BinaryMask], PortType.Image.AcceptedTypes());
+        Assert.Equal([PortType.GrayImage, PortType.BinaryMask], PortType.GrayImage.AcceptedTypes());
+        Assert.Equal([PortType.Labels], PortType.Labels.AcceptedTypes());
+    }
+
+    [Fact]
+    public void PossibleTypes_OfFollowingOutputs()
+    {
+        var blur = new GaussianBlurNode();
+        var morphology = new MorphologyNode();
+        var otsu = new OtsuThresholdNode();
+
+        Assert.Equal([PortType.Image, PortType.GrayImage], blur.GetPossibleTypes(blur.Outputs[0]));
+        Assert.Equal([PortType.GrayImage, PortType.BinaryMask], morphology.GetPossibleTypes(morphology.Outputs[0]));
+        Assert.Equal([PortType.BinaryMask], otsu.GetPossibleTypes(otsu.Outputs[0]));
+    }
+
+    [Fact]
     public void WidestType_IsWhatThePaletteShows()
     {
         var blur = new GaussianBlurNode();

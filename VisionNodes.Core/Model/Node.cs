@@ -165,6 +165,15 @@ public abstract class Node
     public PortType GetWidestType(PortDefinition output) =>
         output.TypeSource is { } source ? FindInput(source)!.Type.Widen(output.Type) : output.Type;
 
+    /// <summary>
+    /// Every type <paramref name="output"/> can have, depending on what is connected: one type for a fixed
+    /// output; for Gaussian blur [Image, GrayImage]; for Morphology [GrayImage, BinaryMask].
+    /// </summary>
+    public IReadOnlyList<PortType> GetPossibleTypes(PortDefinition output) =>
+        output.TypeSource is { } source
+            ? FindInput(source)!.Type.AcceptedTypes().Select(t => t.Widen(output.Type)).Distinct().ToList()
+            : [output.Type];
+
     private PortDefinition Add(List<PortDefinition> ports, string id, string displayName, PortType type, string kind,
         string? typeFrom = null)
     {

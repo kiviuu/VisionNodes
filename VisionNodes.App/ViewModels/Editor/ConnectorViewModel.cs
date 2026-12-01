@@ -1,5 +1,8 @@
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VisionNodes.App.Controls;
 using VisionNodes.Core.Model;
 
 namespace VisionNodes.App.ViewModels.Editor;
@@ -12,6 +15,15 @@ public partial class ConnectorViewModel : ViewModelBase
         Node = node;
         Port = port;
         IsInput = isInput;
+
+        if (isInput)
+        {
+            // An input is drawn with EVERY type it accepts (Image input: blue + gray + yellow) - fixed.
+            IReadOnlyList<PortType> accepted = port.Type.AcceptedTypes();
+            DotTypes = accepted.Select(t => t.ToString()).ToList();
+            ToolTipText = $"Accepts: {PortTypeStyle.List(accepted, ", ")}";
+        }
+        // Outputs get DotTypes / ToolTipText from OnTypeNameChanged, which this assignment triggers.
         TypeName = port.Type.ToString();
     }
 
@@ -24,12 +36,18 @@ public partial class ConnectorViewModel : ViewModelBase
     public string Title => Port.DisplayName;
 
     /// <summary>
-    /// Type name shown as a tooltip and used for the colour (connector and wire). For inputs it is the
-    /// declared type; for an output that follows its input (Gaussian blur, Morphology) it is the CURRENT
-    /// type, which the editor updates after every change of the wires (EditorViewModel.RefreshConnectors).
+    /// For inputs the declared type; for outputs the CURRENT type, which the editor updates after every
+    /// change of the wires (EditorViewModel.RefreshConnectors). Wires take their colour from it.
     /// </summary>
     [ObservableProperty]
     public partial string TypeName { get; set; }
+
+    /// <summary>Colours of the circle: accepted types for an input, the current type for an output.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> DotTypes { get; set; } = [];
+
+    [ObservableProperty]
+    public partial string ToolTipText { get; set; } = "";
 
     /// <summary>
     /// Centre of the connector in canvas coordinates. The VIEW writes it (Nodify measures where the
@@ -39,7 +57,7 @@ public partial class ConnectorViewModel : ViewModelBase
     [ObservableProperty]
     public partial Point Anchor { get; set; }
 
-    /// <summary>Filled circle when a wire is attached, hollow otherwise.</summary>
+    /// <summary>Filled circle when a wire is attached, a ring otherwise.</summary>
     [ObservableProperty]
     public partial bool IsConnected { get; set; }
 
@@ -49,4 +67,21 @@ public partial class ConnectorViewModel : ViewModelBase
     /// </summary>
     [ObservableProperty]
     public partial bool IsDimmed { get; set; }
+
+    /// <summary>True while a wire is being dragged and this connector WOULD accept it: shown with a halo.</summary>
+    [ObservableProperty]
+    public partial bool IsHighlighted { get; set; }
+
+    partial void OnTypeNameChanged(string value)
+    {
+        if (IsInput)
+        {
+            return;
+        }
+        DotTypes = [value];
+        string type = PortTypeStyle.DisplayName(System.Enum.Parse<PortType>(value));
+        ToolTipText = Port.TypeSource is { } source
+            ? $"{type} (follows input '{Node.Node.FindInput(source)!.DisplayName}')"
+            : type;
+    }
 }

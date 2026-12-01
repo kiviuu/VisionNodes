@@ -370,7 +370,14 @@ public partial class EditorViewModel : ViewModelBase
     {
         foreach (ConnectorViewModel connector in AllConnectors())
         {
-            connector.IsDimmed = connector != source && !CanConnect(source, connector);
+            if (connector == source)
+            {
+                continue;
+            }
+            // Both directions of feedback: grey out what cannot take the wire, put a halo on what can.
+            bool compatible = CanConnect(source, connector);
+            connector.IsDimmed = !compatible;
+            connector.IsHighlighted = compatible;
         }
     }
 
@@ -379,6 +386,7 @@ public partial class EditorViewModel : ViewModelBase
         foreach (ConnectorViewModel connector in AllConnectors())
         {
             connector.IsDimmed = false;
+            connector.IsHighlighted = false;
         }
     }
 

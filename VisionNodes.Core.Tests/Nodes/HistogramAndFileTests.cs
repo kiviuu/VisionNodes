@@ -104,17 +104,15 @@ public sealed class HistogramAndFileTests : IDisposable
     }
 
     [Fact]
-    public void Normalize_LowAboveHigh_Fails()
+    public void Normalize_LowAboveHigh_UsesTheRangeBetweenThem()
     {
         using Mat image = LowContrast();
-        var graph = new Graph();
-        var source = graph.AddNode(new MatSourceNode(PortType.GrayImage, image));
-        var node = graph.AddNode(new HistogramAdjustNode { Operation = HistogramOperation.Normalize, Low = 200, High = 100 });
-        graph.Connect(source.Id, "out", node.Id, HistogramAdjustNode.InputPort);
+        var node = new HistogramAdjustNode { Operation = HistogramOperation.Normalize, Low = 200, High = 100 };
 
-        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+        using EvaluationCache cache = Run(node, image, PortType.GrayImage); // Run asserts Succeeded
+        Cv2.MinMaxLoc(cache.GetImage(node.Id, HistogramAdjustNode.OutputPort)!, out double min, out double max);
 
-        Assert.Equal(NodeStatus.Failed, cache.GetOutcome(node.Id)?.Status);
+        Assert.Equal((100.0, 200.0), (min, max)); // same as Low = 100, High = 200
     }
 
     // ---- Histogram plot ----

@@ -92,11 +92,10 @@ public sealed class HistogramAdjustNode : Node
         switch (Operation)
         {
             case HistogramOperation.Normalize:
-                int low = Low, high = High;
-                if (low > high)
-                {
-                    throw new ArgumentException("Low must not be greater than High.");
-                }
+                // Low and High are two independent sliders, so Low > High is easy to set by accident.
+                // Instead of failing, treat them as the two ends of the target range: every slider
+                // position is valid and the node never turns red because of it.
+                int low = Math.Min(Low, High), high = Math.Max(Low, High);
                 // NormTypes.MinMax: map [min, max] of the image linearly onto [low, high].
                 Cv2.Normalize(source, result, low, high, NormTypes.MinMax);
                 break;

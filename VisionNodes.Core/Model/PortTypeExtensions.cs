@@ -31,6 +31,14 @@ public static class PortTypeExtensions
         _ => false
     };
 
+    /// <summary>
+    /// Every type an input of type <paramref name="inputType"/> accepts, in declaration order:
+    /// Image -> [Image, GrayImage, BinaryMask], GrayImage -> [GrayImage, BinaryMask], Labels -> [Labels].
+    /// The editor draws an input as a circle split into these colours.
+    /// </summary>
+    public static IReadOnlyList<PortType> AcceptedTypes(this PortType inputType) =>
+        Enum.GetValues<PortType>().Where(t => t.CanConnectTo(inputType)).ToList();
+
     /// <summary>True for the image chain Image / GrayImage / BinaryMask (not Labels, not Number).</summary>
     public static bool IsImageChain(this PortType type) =>
         type is PortType.Image or PortType.GrayImage or PortType.BinaryMask;

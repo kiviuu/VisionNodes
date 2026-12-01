@@ -4,6 +4,7 @@
              xmlns:nodify="using:Nodify.Avalonia"
              xmlns:nodes="using:Nodify.Avalonia.Nodes"
              xmlns:connections="using:Nodify.Avalonia.Connections"
+             xmlns:controls="using:VisionNodes.App.Controls"
              x:Class="VisionNodes.App.Views.EditorView"
              x:DataType="editor:EditorViewModel">
 
@@ -43,11 +44,20 @@
 
         <!--
           A wire: from the anchor of its output connector to the anchor of its input connector.
-          Tag carries the port type name only so that the styles below can colour the wire.
+          Stroke comes from a MultiBinding: several bound values combined by one converter into one
+          brush - the data's colour, fading into the input's colour when they differ (mask -> Image).
         -->
         <DataTemplate x:Key="ConnectionTemplate" DataType="editor:ConnectionViewModel">
-            <connections:Connection Source="{Binding Source.Anchor}" Target="{Binding Target.Anchor}"
-                                    Tag="{Binding Source.TypeName}" />
+            <connections:Connection Source="{Binding Source.Anchor}" Target="{Binding Target.Anchor}">
+                <connections:Connection.Stroke>
+                    <MultiBinding Converter="{x:Static controls:WireBrushConverter.Instance}">
+                        <Binding Path="Source.TypeName" />
+                        <Binding Path="Target.TypeName" />
+                        <Binding Path="Source.Anchor" />
+                        <Binding Path="Target.Anchor" />
+                    </MultiBinding>
+                </connections:Connection.Stroke>
+            </connections:Connection>
         </DataTemplate>
 
         <!-- The wire that follows the mouse while dragging (see PendingConnectionViewModel). -->
@@ -77,7 +87,19 @@
             <Setter Property="Header" Value="{Binding Title}" />
             <Setter Property="Anchor" Value="{Binding Anchor, Mode=TwoWay}" />
             <Setter Property="IsConnected" Value="{Binding IsConnected}" />
-            <Setter Property="ToolTip.Tip" Value="{Binding TypeName}" />
+            <Setter Property="ToolTip.Tip" Value="{Binding ToolTipText}" />
+            <!--
+              Replace Nodify's circle (an Ellipse in "ConnectorTemplate") with our split circle. Nodify
+              computes the wire anchor from this element's position and size, so it keeps 14 x 14 px.
+              Inside the template the DataContext is still the ConnectorViewModel.
+            -->
+            <Setter Property="ConnectorTemplate">
+                <ControlTemplate>
+                    <controls:PortDot x:DataType="editor:ConnectorViewModel" Width="14" Height="14"
+                                      Types="{Binding DotTypes}" IsFilled="{Binding IsConnected}"
+                                      IsHighlighted="{Binding IsHighlighted}" />
+                </ControlTemplate>
+            </Setter>
             <Setter Property="Tag" Value="{Binding TypeName}" />
             <!-- Disabled = cannot be the target of the wire being dragged (greyed out, drop ignored). -->
             <Setter Property="IsEnabled" Value="{Binding !IsDimmed}" />
@@ -86,16 +108,27 @@
             <Setter Property="Header" Value="{Binding Title}" />
             <Setter Property="Anchor" Value="{Binding Anchor, Mode=TwoWay}" />
             <Setter Property="IsConnected" Value="{Binding IsConnected}" />
-            <Setter Property="ToolTip.Tip" Value="{Binding TypeName}" />
+            <Setter Property="ToolTip.Tip" Value="{Binding ToolTipText}" />
+            <!--
+              Replace Nodify's circle (an Ellipse in "ConnectorTemplate") with our split circle. Nodify
+              computes the wire anchor from this element's position and size, so it keeps 14 x 14 px.
+              Inside the template the DataContext is still the ConnectorViewModel.
+            -->
+            <Setter Property="ConnectorTemplate">
+                <ControlTemplate>
+                    <controls:PortDot x:DataType="editor:ConnectorViewModel" Width="14" Height="14"
+                                      Types="{Binding DotTypes}" IsFilled="{Binding IsConnected}"
+                                      IsHighlighted="{Binding IsHighlighted}" />
+                </ControlTemplate>
+            </Setter>
             <Setter Property="Tag" Value="{Binding TypeName}" />
             <Setter Property="IsEnabled" Value="{Binding !IsDimmed}" />
         </Style>
 
         <!--
-          Colour by port type. "[Tag=BinaryMask]" is a PROPERTY selector: it matches controls whose Tag
-          currently equals "BinaryMask", and re-evaluates when Tag changes. Nodify's connector template
-          draws the circle with BorderBrush, so that is the property to set.
-          ":is(nodes|Connector)" would also work; listing both types keeps it explicit.
+          BorderBrush by port type. The circle itself is our PortDot now, but Nodify's template still
+          uses BorderBrush for the hover highlight behind the port name. "[Tag=BinaryMask]" is a
+          PROPERTY selector: it matches controls whose Tag currently equals "BinaryMask".
         -->
         <Style Selector="nodes|NodeInput[Tag=Image], nodes|NodeOutput[Tag=Image]">
             <Setter Property="BorderBrush" Value="{StaticResource PortImageBrush}" />
@@ -116,23 +149,6 @@
         <!-- ":disabled" is a pseudo-class Avalonia sets on controls with IsEnabled = false. -->
         <Style Selector="nodes|NodeInput:disabled, nodes|NodeOutput:disabled">
             <Setter Property="Opacity" Value="0.25" />
-        </Style>
-
-        <!-- Wires in the colour of the data they carry. -->
-        <Style Selector="connections|Connection[Tag=Image]">
-            <Setter Property="Stroke" Value="{StaticResource PortImageBrush}" />
-        </Style>
-        <Style Selector="connections|Connection[Tag=GrayImage]">
-            <Setter Property="Stroke" Value="{StaticResource PortGrayBrush}" />
-        </Style>
-        <Style Selector="connections|Connection[Tag=BinaryMask]">
-            <Setter Property="Stroke" Value="{StaticResource PortMaskBrush}" />
-        </Style>
-        <Style Selector="connections|Connection[Tag=Labels]">
-            <Setter Property="Stroke" Value="{StaticResource PortLabelsBrush}" />
-        </Style>
-        <Style Selector="connections|Connection[Tag=Number]">
-            <Setter Property="Stroke" Value="{StaticResource PortNumberBrush}" />
         </Style>
 
         <!-- The Output node stands out with an accent border. -->

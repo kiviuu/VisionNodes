@@ -3,7 +3,7 @@
         xmlns:vm="using:VisionNodes.App.ViewModels"
         xmlns:registry="using:VisionNodes.Core.Registry"
         xmlns:views="using:VisionNodes.App.Views"
-        xmlns:sys="using:System"
+        xmlns:controls="using:VisionNodes.App.Controls"
         x:Class="VisionNodes.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
@@ -16,28 +16,6 @@
     -->
 
     <Window.Styles>
-        <!-- Palette port dots: same colours as the connectors in the editor (brushes in App.axaml). -->
-        <Style Selector="Ellipse.port">
-            <Setter Property="Width" Value="8" />
-            <Setter Property="Height" Value="8" />
-            <Setter Property="Fill" Value="Gray" />
-        </Style>
-        <Style Selector="Ellipse.port[Tag=Image]">
-            <Setter Property="Fill" Value="{StaticResource PortImageBrush}" />
-        </Style>
-        <Style Selector="Ellipse.port[Tag=GrayImage]">
-            <Setter Property="Fill" Value="{StaticResource PortGrayBrush}" />
-        </Style>
-        <Style Selector="Ellipse.port[Tag=BinaryMask]">
-            <Setter Property="Fill" Value="{StaticResource PortMaskBrush}" />
-        </Style>
-        <Style Selector="Ellipse.port[Tag=Labels]">
-            <Setter Property="Fill" Value="{StaticResource PortLabelsBrush}" />
-        </Style>
-        <Style Selector="Ellipse.port[Tag=Number]">
-            <Setter Property="Fill" Value="{StaticResource PortNumberBrush}" />
-        </Style>
-
         <Style Selector="TextBlock.header">
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,6" />
@@ -142,35 +120,41 @@
                         </TreeDataTemplate>
 
                         <!--
-                          A node type: input dots | name | output dots, coloured by port type.
+                          A node type: input dots | name | output dots.
                           The dot column on the left has a fixed width, so all names line up.
                         -->
                         <DataTemplate DataType="vm:PaletteItemViewModel">
-                            <Grid ColumnDefinitions="22,*,Auto" ToolTip.Tip="{Binding Description}" Background="Transparent">
-                                <ItemsControl Grid.Column="0" ItemsSource="{Binding InputTypes}" HorizontalAlignment="Right"
+                            <!--
+                              Dots are PortDot controls (Controls/PortDot.cs): split circles, one segment per type.
+                              Inputs show what they ACCEPT, outputs what they can GIVE. 12 px (canvas: 14 px), so
+                              that three segments stay readable. Each dot has its own tooltip with the types.
+                            -->
+                            <Grid ColumnDefinitions="30,*,Auto" ToolTip.Tip="{Binding Description}" Background="Transparent">
+                                <ItemsControl Grid.Column="0" ItemsSource="{Binding Inputs}" HorizontalAlignment="Right"
                                               VerticalAlignment="Center">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" Spacing="2" />
+                                            <StackPanel Orientation="Horizontal" Spacing="3" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
-                                        <!-- Each item is a string (the type name); sys:String is its compile-time type. -->
-                                        <DataTemplate x:DataType="sys:String">
-                                            <Ellipse Classes="port" Tag="{Binding}" />
+                                        <DataTemplate x:DataType="vm:PalettePortViewModel">
+                                            <controls:PortDot Width="12" Height="12" IsFilled="True"
+                                                              Types="{Binding Types}" ToolTip.Tip="{Binding ToolTip}" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <TextBlock Grid.Column="1" Text="{Binding DisplayName}" Margin="6,0" VerticalAlignment="Center" />
-                                <ItemsControl Grid.Column="2" ItemsSource="{Binding OutputTypes}" VerticalAlignment="Center">
+                                <ItemsControl Grid.Column="2" ItemsSource="{Binding Outputs}" VerticalAlignment="Center">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" Spacing="2" />
+                                            <StackPanel Orientation="Horizontal" Spacing="3" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="sys:String">
-                                            <Ellipse Classes="port" Tag="{Binding}" />
+                                        <DataTemplate x:DataType="vm:PalettePortViewModel">
+                                            <controls:PortDot Width="12" Height="12" IsFilled="True"
+                                                              Types="{Binding Types}" ToolTip.Tip="{Binding ToolTip}" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
