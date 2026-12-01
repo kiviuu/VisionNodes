@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
@@ -7,29 +8,29 @@ namespace VisionNodes.Core.Nodes.Edges;
 /// <summary>Which derivative of the image the Sobel node shows.</summary>
 public enum GradientOutput
 {
-    /// <summary>Edge strength in any direction: sqrt(dx^2 + dy^2).</summary>
+    [Description("Edge strength in any direction: sqrt(dx^2 + dy^2).")]
     Magnitude,
 
-    /// <summary>|d/dx|: changes from left to right, i.e. VERTICAL edges.</summary>
+    [Description("|d/dx|: changes from left to right, i.e. VERTICAL edges.")]
     X,
 
-    /// <summary>|d/dy|: changes from top to bottom, i.e. HORIZONTAL edges.</summary>
+    [Description("|d/dy|: changes from top to bottom, i.e. HORIZONTAL edges.")]
     Y
 }
 
 /// <summary>Size of the derivative kernel.</summary>
 public enum DerivativeKernel
 {
-    /// <summary>3 x 3: [-1 0 1] across, [1 2 1] along the edge. Sharp, sensitive to noise.</summary>
+    [Description("3 x 3: [-1 0 1] across, [1 2 1] along the edge. Sharp, sensitive to noise.")]
     Size3x3,
 
-    /// <summary>5 x 5: the same idea with more smoothing along the edge.</summary>
+    [Description("5 x 5: the same idea with more smoothing along the edge.")]
     Size5x5,
 
-    /// <summary>7 x 7: even more smoothing; responds to wider, softer edges.</summary>
+    [Description("7 x 7: even more smoothing; responds to wider, softer edges.")]
     Size7x7,
 
-    /// <summary>Scharr 3 x 3: [3 10 3] smoothing - more accurate edge direction than Sobel 3 x 3.</summary>
+    [Description("Scharr 3 x 3: [3 10 3] smoothing - more accurate edge direction than Sobel 3 x 3.")]
     Scharr3x3
 }
 
@@ -214,13 +215,13 @@ public sealed class LaplacianNode : Node
 /// <summary>Kernels of the Laplacian node.</summary>
 public enum LaplacianKernel
 {
-    /// <summary>[0 1 0; 1 -4 1; 0 1 0]: the classic, unsmoothed Laplacian.</summary>
+    [Description("[0 1 0; 1 -4 1; 0 1 0]: the classic, unsmoothed Laplacian.")]
     Size3x3,
 
-    /// <summary>3 x 3 with smoothing ([1 -2 1] across, [1 2 1] along).</summary>
+    [Description("3 x 3 with smoothing ([1 -2 1] across, [1 2 1] along).")]
     Smoothed3x3,
 
-    /// <summary>5 x 5 with more smoothing: less noise, thicker responses.</summary>
+    [Description("5 x 5 with more smoothing: less noise, thicker responses.")]
     Smoothed5x5
 }
 

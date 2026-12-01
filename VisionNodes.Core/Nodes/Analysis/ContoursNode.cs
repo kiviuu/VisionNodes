@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
@@ -8,32 +9,32 @@ namespace VisionNodes.Core.Nodes.Analysis;
 /// <summary>What is drawn for every object of the mask (each one is a different OpenCV shape function).</summary>
 public enum ContourShape
 {
-    /// <summary>The outline itself (findContours + drawContours).</summary>
+    [Description("The outline itself (findContours + drawContours).")]
     Contour,
 
-    /// <summary>The smallest CONVEX polygon containing the object - like a rubber band around it (convexHull).</summary>
+    [Description("The smallest CONVEX polygon containing the object - like a rubber band around it (convexHull).")]
     ConvexHull,
 
-    /// <summary>The outline simplified to a few corners (approxPolyDP, Douglas-Peucker), see Precision.</summary>
+    [Description("The outline simplified to a few corners (approxPolyDP, Douglas-Peucker), see Precision.")]
     Polygon,
 
-    /// <summary>Axis-aligned bounding rectangle (boundingRect).</summary>
+    [Description("Axis-aligned bounding rectangle (boundingRect).")]
     BoundingBox,
 
-    /// <summary>The smallest rectangle at any angle (minAreaRect): shows the object's orientation.</summary>
+    [Description("The smallest rectangle at any angle (minAreaRect): shows the object's orientation.")]
     RotatedBox,
 
-    /// <summary>The smallest circle containing the object (minEnclosingCircle).</summary>
+    [Description("The smallest circle containing the object (minEnclosingCircle).")]
     EnclosingCircle,
 
-    /// <summary>The ellipse fitted to the outline by least squares (fitEllipse).</summary>
+    [Description("The ellipse fitted to the outline by least squares (fitEllipse).")]
     Ellipse
 }
 
 /// <summary>Colour of the drawn shapes.</summary>
 public enum OverlayColor
 {
-    /// <summary>Every object its own colour (the same palette as "Colorize labels").</summary>
+    [Description("Every object its own colour (the same palette as \"Colorize labels\").")]
     PerObject,
     Red,
     Green,

@@ -42,6 +42,7 @@
         <KeyBinding Gesture="Ctrl+V" Command="{Binding Editor.PasteCommand}" />
         <KeyBinding Gesture="Ctrl+D" Command="{Binding Editor.DuplicateSelectionCommand}" />
         <KeyBinding Gesture="Ctrl+B" Command="{Binding RunBatchCommand}" />
+        <KeyBinding Gesture="F1" Command="{Binding ShowHelpCommand}" />
     </Window.KeyBindings>
 
     <DockPanel>
@@ -75,6 +76,10 @@
             </MenuItem>
             <MenuItem Header="_Batch">
                 <MenuItem Header="_Run on image folder..." Command="{Binding RunBatchCommand}" InputGesture="Ctrl+B" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_Help for the selected node" Command="{Binding ShowHelpCommand}" InputGesture="F1" />
+                <MenuItem Header="_Getting started" Command="{Binding ShowGettingStartedCommand}" />
             </MenuItem>
         </Menu>
 
@@ -242,10 +247,16 @@
                   Same pitfall as before: IsVisible on the OUTER element (DataContext = MainViewModel),
                   DataContext switched to the selected node only on the inner panel.
                 -->
-                <Border Grid.Row="3"
-                        IsVisible="{Binding Editor.SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <Grid Grid.Row="3"
+                      IsVisible="{Binding Editor.SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
                     <views:ParameterPanel DataContext="{Binding Editor.SelectedNode}" />
-                </Border>
+                    <!--
+                      Two children in one Grid cell are drawn on top of each other (later = on top): the "?"
+                      sits over the panel's top-right corner, next to the node's title.
+                    -->
+                    <Button Content="?" Command="{Binding ShowHelpCommand}" ToolTip.Tip="Help for this node (F1)"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Padding="10,2" />
+                </Grid>
             </Grid>
         </Grid>
     </DockPanel>

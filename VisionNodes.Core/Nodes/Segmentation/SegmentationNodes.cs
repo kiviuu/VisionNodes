@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
@@ -8,10 +9,10 @@ namespace VisionNodes.Core.Nodes.Segmentation;
 /// <summary>Which neighbours make two foreground pixels "touch".</summary>
 public enum Connectivity
 {
-    /// <summary>Only up, down, left, right. Diagonal neighbours are separate objects.</summary>
+    [Description("Only up, down, left, right. Diagonal neighbours are separate objects.")]
     Four,
 
-    /// <summary>Also the four diagonals. Two pixels touching at a corner are one object.</summary>
+    [Description("Also the four diagonals. Two pixels touching at a corner are one object.")]
     Eight
 }
 

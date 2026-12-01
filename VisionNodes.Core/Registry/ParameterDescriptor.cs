@@ -1,7 +1,12 @@
+using System.ComponentModel;
 using System.Reflection;
 using VisionNodes.Core.Model;
 
 namespace VisionNodes.Core.Registry;
+
+/// <summary>One value of an enum parameter: the value itself, its name and what it means.</summary>
+/// <param name="Description">From <see cref="DescriptionAttribute"/> on the enum member; null if it has none.</param>
+public sealed record ChoiceDescriptor(object Value, string Name, string? Description);
 
 /// <summary>
 /// Everything the UI and the serializer need to know about one node parameter,
@@ -20,7 +25,28 @@ public sealed class ParameterDescriptor
         Max = attribute.Max;
         Kind = attribute.Kind;
         IsLogarithmic = attribute.Logarithmic;
+        Choices = ValueType.IsEnum ? ReadChoices(ValueType) : [];
     }
+
+    /// <summary>
+    /// Enum parameters: every value with its description, in declaration order (the order of the combo box).
+    /// Empty for other types.
+    /// </summary>
+    /// <remarks>
+    /// Why an attribute and not the XML comments (/// summary) above the members? XML comments exist only
+    /// for the compiler and the IDE; they are not in the compiled program, so the UI cannot show them.
+    /// An attribute is stored in the assembly and can be read through reflection - like [Param] and [Node].
+    /// </remarks>
+    public IReadOnlyList<ChoiceDescriptor> Choices { get; }
+
+    private static IReadOnlyList<ChoiceDescriptor> ReadChoices(Type enumType) =>
+        // GetFields(Public | Static): enum members are public static fields of the enum type.
+        enumType.GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Select(field => new ChoiceDescriptor(
+                field.GetValue(null)!,
+                field.Name,
+                field.GetCustomAttribute<DescriptionAttribute>()?.Description))
+            .ToList();
 
     /// <summary>The UI slider should use a logarithmic scale (see <see cref="ParamAttribute.Logarithmic"/>).</summary>
     public bool IsLogarithmic { get; }

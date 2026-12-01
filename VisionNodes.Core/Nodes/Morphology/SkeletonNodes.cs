@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using OpenCvSharp;
 using OpenCvSharp.XImgProc;
@@ -10,10 +11,10 @@ namespace VisionNodes.Core.Nodes.Morphology;
 /// <summary>Thinning algorithm (both from OpenCV's ximgproc contrib module).</summary>
 public enum ThinningMethod
 {
-    /// <summary>Zhang-Suen (1984): two alternating sub-iterations peel pixels from opposite sides.</summary>
+    [Description("Zhang-Suen (1984): two alternating sub-iterations peel pixels from opposite sides.")]
     ZhangSuen,
 
-    /// <summary>Guo-Hall (1989): different deletion rules; usually a slightly thinner, cleaner skeleton.</summary>
+    [Description("Guo-Hall (1989): different deletion rules; usually a slightly thinner, cleaner skeleton.")]
     GuoHall
 }
 
@@ -50,13 +51,13 @@ public sealed class ThinningNode : Node
 /// <summary>Built-in hit-or-miss templates.</summary>
 public enum HitOrMissPattern
 {
-    /// <summary>Foreground pixels with no foreground neighbour.</summary>
+    [Description("Foreground pixels with no foreground neighbour.")]
     IsolatedPoints,
 
-    /// <summary>Foreground pixels with exactly one foreground neighbour: the ends of skeleton lines.</summary>
+    [Description("Foreground pixels with exactly one foreground neighbour: the ends of skeleton lines.")]
     EndPoints,
 
-    /// <summary>The template typed into "Custom kernel".</summary>
+    [Description("The template typed into \"Custom kernel\".")]
     Custom
 }
 

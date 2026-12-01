@@ -23,31 +23,40 @@ public sealed class BoolParameterViewModel(Node node, ParameterDescriptor descri
     public override void Reload() => OnPropertyChanged(nameof(IsChecked));
 }
 
-/// <summary>enum parameter: a ComboBox with all enum values.</summary>
+/// <summary>enum parameter: a ComboBox with all enum values, and the meaning of the selected one below it.</summary>
 public sealed class ChoiceParameterViewModel : ParameterViewModel
 {
     public ChoiceParameterViewModel(Node node, ParameterDescriptor descriptor, Action changed)
         : base(node, descriptor, changed)
     {
-        Options = Enum.GetValues(descriptor.ValueType).Cast<object>().ToList();
+        Options = descriptor.Choices;
     }
 
-    /// <summary>Boxed enum values; the ComboBox shows them with ToString(), i.e. the member name.</summary>
-    public IReadOnlyList<object> Options { get; }
+    /// <summary>Value + name + description of every enum member (read by the registry from [Description]).</summary>
+    public IReadOnlyList<ChoiceDescriptor> Options { get; }
 
-    public object? SelectedOption
+    public ChoiceDescriptor? SelectedOption
     {
-        get => GetValue();
+        // The SAME instance from Options, so the ComboBox recognises it as one of its items.
+        get => Options.FirstOrDefault(option => Equals(option.Value, GetValue()));
         set
         {
-            if (value is not null) // ComboBox briefly reports null while its items are being replaced
+            // ComboBox briefly reports null while its items are being replaced.
+            if (value is not null && SetValue(value.Value))
             {
-                SetValue(value);
+                OnPropertyChanged(nameof(SelectedDescription));
             }
         }
     }
 
-    public override void Reload() => OnPropertyChanged(nameof(SelectedOption));
+    /// <summary>"What does this option do?" - shown under the ComboBox, so nobody has to guess "AndNot".</summary>
+    public string? SelectedDescription => SelectedOption?.Description;
+
+    public override void Reload()
+    {
+        OnPropertyChanged(nameof(SelectedOption));
+        OnPropertyChanged(nameof(SelectedDescription));
+    }
 }
 
 /// <summary>Free-text string parameter: a TextBox (multi-line with a fixed-width font for kernels).</summary>

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
@@ -7,24 +8,16 @@ namespace VisionNodes.Core.Nodes.Histogram;
 /// <summary>Contrast operations based on the histogram.</summary>
 public enum HistogramOperation
 {
-    /// <summary>
-    /// Linear stretch: the darkest pixel becomes Low, the brightest High, everything in between is
-    /// scaled proportionally. Keeps the SHAPE of the histogram, only spreads it out.
-    /// </summary>
+    // Keeps the SHAPE of the histogram, only spreads it out.
+    [Description("Linear stretch: the darkest pixel becomes Low, the brightest High, the rest in between.")]
     Normalize,
 
-    /// <summary>
-    /// Histogram equalization: remaps intensities so that the cumulative histogram becomes a straight
-    /// line, i.e. all intensities are used about equally often. Strong global contrast boost; amplifies
-    /// noise in flat areas.
-    /// </summary>
+    // Remaps intensities so that the cumulative histogram becomes a straight line.
+    [Description("Histogram equalization: all intensities used about equally often. Strong contrast, amplifies noise.")]
     Equalize,
 
-    /// <summary>
-    /// CLAHE (Contrast Limited Adaptive Histogram Equalization): equalization done separately in a grid
-    /// of tiles (local contrast), with the histogram clipped at "Clip limit" so noise is not blown up.
-    /// Tiles are blended smoothly, so no grid is visible.
-    /// </summary>
+    // Contrast Limited Adaptive Histogram Equalization; tiles are blended smoothly, so no grid is visible.
+    [Description("CLAHE: equalization per tile (local contrast), limited by Clip limit so noise is not blown up.")]
     Clahe
 }
 

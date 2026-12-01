@@ -27,8 +27,9 @@ public partial class App : Application
             // Composition root: the one place where concrete classes are created and wired.
             // The window comes first because the dialog service needs it (dialogs need an owner).
             var window = new MainWindow();
-            window.DataContext = new MainViewModel(NodeRegistry.CreateDefault(), new FileDialogService(window),
-                new MessageDialogService(window), new BatchWindowService(window));
+            NodeRegistry registry = NodeRegistry.CreateDefault();
+            window.DataContext = new MainViewModel(registry, new FileDialogService(window),
+                new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry));
             desktop.MainWindow = window;
         }
 

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
@@ -8,25 +9,25 @@ namespace VisionNodes.Core.Nodes.Arithmetic;
 /// <summary>Pixel-by-pixel operations on two images. All results are saturated to 0..255.</summary>
 public enum ArithmeticOperation
 {
-    /// <summary>A + B (above 255 -> 255).</summary>
+    [Description("A + B (above 255 -> 255).")]
     Add,
 
-    /// <summary>A - B (below 0 -> 0): what is brighter in A than in B.</summary>
+    [Description("A - B (below 0 -> 0): what is brighter in A than in B.")]
     Subtract,
 
-    /// <summary>|A - B|: where and how much the images differ (change detection, background subtraction).</summary>
+    [Description("|A - B|: where and how much the images differ (change detection, background subtraction).")]
     Difference,
 
-    /// <summary>A * B / 255: B works as a dimmer for A (255 = keep, 0 = black).</summary>
+    [Description("A * B / 255: B works as a dimmer for A (255 = keep, 0 = black).")]
     Multiply,
 
-    /// <summary>(1 - Weight) * A + Weight * B: cross-fade between the two images.</summary>
+    [Description("(1 - Weight) * A + Weight * B: cross-fade between the two images.")]
     Blend,
 
-    /// <summary>The darker of the two pixels.</summary>
+    [Description("The darker of the two pixels.")]
     Minimum,
 
-    /// <summary>The brighter of the two pixels.</summary>
+    [Description("The brighter of the two pixels.")]
     Maximum
 }
 
@@ -120,16 +121,16 @@ public sealed class ArithmeticNode : Node
 /// <summary>Logical operations on two masks (set operations on their foreground).</summary>
 public enum MaskLogicOperation
 {
-    /// <summary>Foreground in BOTH masks (intersection).</summary>
+    [Description("Foreground in BOTH masks (intersection).")]
     And,
 
-    /// <summary>Foreground in ANY of the masks (union).</summary>
+    [Description("Foreground in ANY of the masks (union).")]
     Or,
 
-    /// <summary>Foreground in exactly one of the masks (where they differ).</summary>
+    [Description("Foreground in exactly one of the masks (where they differ).")]
     Xor,
 
-    /// <summary>A AND NOT B: foreground of A with B's foreground removed (difference of sets).</summary>
+    [Description("A AND NOT B: foreground of A with B's foreground removed (difference of sets).")]
     AndNot
 }
 

@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:editor="using:VisionNodes.App.ViewModels.Editor"
              xmlns:p="using:VisionNodes.App.ViewModels.Parameters"
+             xmlns:registry="using:VisionNodes.Core.Registry"
              x:Class="VisionNodes.App.Views.ParameterPanel"
              x:DataType="editor:NodeViewModel">
 
@@ -53,8 +54,22 @@
         <DataTemplate DataType="p:ChoiceParameterViewModel">
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <!--
+                  The items are ChoiceDescriptor records now, not bare enum values, so the ComboBox needs an
+                  ItemTemplate to show the Name (otherwise it would print the record's ToString()).
+                  The same template draws the closed box (the selected item) and every row of the drop-down;
+                  each row explains itself in a tooltip.
+                -->
                 <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption, Mode=TwoWay}"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="registry:ChoiceDescriptor">
+                            <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Description}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Text="{Binding SelectedDescription}" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                           IsVisible="{Binding SelectedDescription, Converter={x:Static ObjectConverters.IsNotNull}}" />
             </StackPanel>
         </DataTemplate>
 

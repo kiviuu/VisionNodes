@@ -24,13 +24,15 @@ public partial class MainViewModel : ViewModelBase
     private readonly IFileDialogService _fileDialogs;
     private readonly IMessageDialogService _messages;
     private readonly IBatchWindowService _batchWindow;
+    private readonly IHelpService _help;
 
     public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages,
-        IBatchWindowService batchWindow)
+        IBatchWindowService batchWindow, IHelpService help)
     {
         _fileDialogs = fileDialogs;
         _messages = messages;
         _batchWindow = batchWindow;
+        _help = help;
 
         Palette = BuildPalette(registry);
         Editor = new EditorViewModel(registry, fileDialogs);
@@ -114,6 +116,19 @@ public partial class MainViewModel : ViewModelBase
         BatchPlan? plan = BatchPlan.TryCreate(Editor.CreateSnapshot(), out string? problem);
         return _batchWindow.ShowAsync(new BatchViewModel(plan, problem));
     }
+
+    // ---- help ----
+
+    /// <summary>
+    /// F1 / "?": the page of the node selected on the canvas; if none, of the node selected in the palette
+    /// (read about a node before adding it); otherwise "Getting started".
+    /// </summary>
+    [RelayCommand]
+    private void ShowHelp() =>
+        _help.Show(Editor.SelectedNode?.Descriptor ?? (SelectedPaletteItem as PaletteItemViewModel)?.Descriptor);
+
+    [RelayCommand]
+    private void ShowGettingStarted() => _help.Show(null);
 
     // ---- project file ----
 

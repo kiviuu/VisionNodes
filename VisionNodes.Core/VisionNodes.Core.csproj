@@ -10,4 +10,14 @@
     <PackageReference Include="OpenCvSharp4" Version="4.14.0.20261127" />
   </ItemGroup>
 
+  <!--
+    Node help pages (Help/<node id>.md) compiled INTO the assembly as resources, read by NodeHelp.
+    LogicalName: a predictable resource name "VisionNodes.Help.<file>" instead of one derived from the folder.
+    WithCulture="false": otherwise MSBuild treats "x.de.md" as a German satellite resource and a node
+    id ending in a language code (".pl", ".it"...) would silently disappear from the main assembly.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Help\*.md" LogicalName="VisionNodes.Help.%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+
 </Project>

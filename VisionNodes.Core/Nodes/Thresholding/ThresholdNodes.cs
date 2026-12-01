@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
@@ -74,10 +75,10 @@ public sealed class OtsuThresholdNode : ThresholdNodeBase
 /// </remarks>
 public enum AdaptiveMethod
 {
-    /// <summary>Plain average of the neighbourhood.</summary>
+    [Description("Plain average of the neighbourhood.")]
     Mean,
 
-    /// <summary>Gaussian-weighted average: closer pixels count more.</summary>
+    [Description("Gaussian-weighted average: closer pixels count more.")]
     Gaussian
 }
 

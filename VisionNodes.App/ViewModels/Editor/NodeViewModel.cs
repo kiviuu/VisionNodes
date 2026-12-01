@@ -38,6 +38,7 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
         Action parameterChanged, ICommand exportCommand)
     {
         Node = node;
+        Descriptor = descriptor;
         ExportCommand = exportCommand;
         Title = descriptor.DisplayName;
         Description = descriptor.Description;
@@ -58,6 +59,9 @@ public partial class NodeViewModel : ViewModelBase, IDisposable
     }
 
     public Node Node { get; }
+
+    /// <summary>The node type (name, category, parameters) - e.g. to open its help page.</summary>
+    public NodeDescriptor Descriptor { get; }
 
     /// <summary>Exports this node's image (used by the "Save image..." button on the Output node).</summary>
     public ICommand ExportCommand { get; }

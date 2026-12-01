@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
@@ -7,33 +8,38 @@ namespace VisionNodes.Core.Nodes.Morphology;
 /// <summary>Basic morphological operations (own enum: a stable name in project files).</summary>
 public enum MorphologyOperation
 {
-    /// <summary>Shrinks objects: a pixel stays foreground only if the WHOLE element fits inside the object.</summary>
+    [Description("Shrinks objects: a pixel stays foreground only if the WHOLE element fits inside the object.")]
     Erode,
 
-    /// <summary>Grows objects: a pixel becomes foreground if the element touches the object anywhere.</summary>
+    [Description("Grows objects: a pixel becomes foreground if the element touches the object anywhere.")]
     Dilate,
 
-    /// <summary>Erode then dilate: removes small specks and thin bridges, keeps big shapes.</summary>
+    [Description("Erode then dilate: removes small specks and thin bridges, keeps big shapes.")]
     Open,
 
-    /// <summary>Dilate then erode: fills small holes and gaps, keeps big shapes.</summary>
+    [Description("Dilate then erode: fills small holes and gaps, keeps big shapes.")]
     Close,
 
-    /// <summary>Dilate minus erode: the outline of the objects.</summary>
+    [Description("Dilate minus erode: the outline of the objects.")]
     Gradient,
 
-    /// <summary>Original minus opening: the small bright details that opening removed.</summary>
+    [Description("Original minus opening: the small bright details that opening removed.")]
     TopHat,
 
-    /// <summary>Closing minus original: the small holes that closing filled.</summary>
+    [Description("Closing minus original: the small holes that closing filled.")]
     BlackHat
 }
 
 /// <summary>Shape of the structuring element.</summary>
 public enum StructuringElementShape
 {
+    [Description("A full square: fastest; makes corners square (objects grow and shrink as boxes).")]
     Rectangle,
+
+    [Description("A disc: the same in every direction; keeps round shapes round. Usually the best choice.")]
     Ellipse,
+
+    [Description("A plus sign: only horizontal and vertical neighbours (4-connectivity).")]
     Cross
 }
 

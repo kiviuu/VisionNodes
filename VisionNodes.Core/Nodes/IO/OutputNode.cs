@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 
@@ -6,16 +7,16 @@ namespace VisionNodes.Core.Nodes.IO;
 /// <summary>File format of the images saved by a batch run.</summary>
 public enum OutputFormat
 {
-    /// <summary>Lossless; the safe default (masks and labels keep exact values).</summary>
+    [Description("Lossless; the safe default (masks and labels keep exact values).")]
     Png,
 
-    /// <summary>Lossy (quality 95): small files for photos; never for masks you want to measure later.</summary>
+    [Description("Lossy (quality 95): small files for photos; never for masks you want to measure later.")]
     Jpeg,
 
-    /// <summary>Lossless, common in microscopy and scanning.</summary>
+    [Description("Lossless, common in microscopy and scanning.")]
     Tiff,
 
-    /// <summary>Uncompressed.</summary>
+    [Description("Uncompressed.")]
     Bmp
 }
 

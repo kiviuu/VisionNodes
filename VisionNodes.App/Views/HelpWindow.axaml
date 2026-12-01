@@ -1,0 +1,167 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        xmlns:help="using:VisionNodes.Core.Help"
+        xmlns:registry="using:VisionNodes.Core.Registry"
+        xmlns:controls="using:VisionNodes.App.Controls"
+        x:Class="VisionNodes.App.Views.HelpWindow"
+        x:DataType="vm:HelpViewModel"
+        Title="VisionNodes help"
+        Width="1000" Height="760"
+        WindowStartupLocation="CenterOwner">
+
+    <!--
+      A NON-modal window (Show, not ShowDialog): it can stay open next to the editor while you work.
+      Left: topics. Right: the selected page - the blocks of its .md file, then the ports and parameters,
+      generated from the node itself.
+    -->
+
+    <Window.Styles>
+        <Style Selector="TextBlock.title">
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,10,0,0" />
+        </Style>
+        <!-- Category rows of the topic list: small capitals-like headers that cannot be selected. -->
+        <Style Selector="TextBlock.category">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+        </Style>
+        <!--
+          A style with x:DataType: the setter's Binding is evaluated against each ListBoxItem's DataContext
+          (its HelpTopicViewModel). A disabled ListBoxItem cannot be selected - exactly right for headers.
+        -->
+        <Style Selector="ListBox.topics ListBoxItem" x:DataType="vm:HelpTopicViewModel">
+            <Setter Property="IsEnabled" Value="{Binding !IsHeader}" />
+            <Setter Property="Padding" Value="12,4" />
+        </Style>
+    </Window.Styles>
+
+    <Grid ColumnDefinitions="240,Auto,*">
+
+        <ListBox Classes="topics" ItemsSource="{Binding Topics}" SelectedItem="{Binding SelectedTopic}">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:HelpTopicViewModel">
+                    <TextBlock Text="{Binding Title}" Classes.category="{Binding IsHeader}" />
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" Background="#20808080" />
+
+        <!--
+          ContentControl + ContentTemplate: "show this object (the selected topic) with this template".
+          Switching the topic swaps the whole page. Inside the template x:DataType is HelpTopicViewModel.
+        -->
+        <ScrollViewer Grid.Column="2">
+            <ContentControl Content="{Binding SelectedTopic}" Margin="28,20" MaxWidth="780" HorizontalAlignment="Left">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:HelpTopicViewModel">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="{Binding Category}" Opacity="0.6"
+                                       IsVisible="{Binding Category, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                            <!--
+                              The page: one item per block. No ItemTemplate - the DataTemplates below are chosen by
+                              the TYPE of each block (heading, paragraph, bullet, code, link), like the parameter editors.
+                            -->
+                            <ItemsControl ItemsSource="{Binding Blocks}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="8" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.DataTemplates>
+                                    <DataTemplate DataType="help:HelpHeading">
+                                        <TextBlock Text="{Binding Text}" Classes.title="{Binding IsTitle}"
+                                                   Classes.section="{Binding !IsTitle}" TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                    <DataTemplate DataType="help:HelpParagraph">
+                                        <TextBlock controls:InlineMarkup.Text="{Binding Text}" TextWrapping="Wrap" LineHeight="22" />
+                                    </DataTemplate>
+                                    <DataTemplate DataType="help:HelpBullet">
+                                        <Grid ColumnDefinitions="18,*">
+                                            <TextBlock Text="•" />
+                                            <TextBlock Grid.Column="1" controls:InlineMarkup.Text="{Binding Text}" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="help:HelpCode">
+                                        <Border Background="#18808080" CornerRadius="4" Padding="12,8">
+                                            <TextBlock Text="{Binding Text}" FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono" />
+                                        </Border>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="help:HelpLink">
+                                        <!-- HyperlinkButton opens NavigateUri in the default browser by itself. -->
+                                        <HyperlinkButton Content="{Binding Text}" NavigateUri="{Binding Uri}" Padding="0" />
+                                    </DataTemplate>
+                                </ItemsControl.DataTemplates>
+                            </ItemsControl>
+
+                            <!-- Ports: the same split circles as in the palette and on the canvas. -->
+                            <TextBlock Classes="section" Text="Inputs" IsVisible="{Binding HasInputs}" />
+                            <ItemsControl ItemsSource="{Binding Ports.Inputs}" IsVisible="{Binding HasInputs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PalettePortViewModel">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                                            <controls:PortDot Width="14" Height="14" IsFilled="True" Types="{Binding Types}" />
+                                            <TextBlock Text="{Binding ToolTip}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Classes="section" Text="Outputs" IsVisible="{Binding HasOutputs}" />
+                            <ItemsControl ItemsSource="{Binding Ports.Outputs}" IsVisible="{Binding HasOutputs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PalettePortViewModel">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2">
+                                            <controls:PortDot Width="14" Height="14" IsFilled="True" Types="{Binding Types}" />
+                                            <TextBlock Text="{Binding ToolTip}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Parameters: generated from [Param] and [Description], so always up to date. -->
+                            <TextBlock Classes="section" Text="Parameters" IsVisible="{Binding HasParameters}" />
+                            <ItemsControl ItemsSource="{Binding Parameters}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="12" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:HelpParameterViewModel">
+                                        <StackPanel Spacing="3">
+                                            <TextBlock>
+                                                <Run Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <Run Text="  " />
+                                                <Run Text="{Binding Details}" Foreground="Gray" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                            <ItemsControl ItemsSource="{Binding Choices}" IsVisible="{Binding HasChoices}" Margin="12,2,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="registry:ChoiceDescriptor">
+                                                        <TextBlock TextWrapping="Wrap" Margin="0,1">
+                                                            <Run Text="{Binding Name}" FontWeight="SemiBold" />
+                                                            <Run Text="{Binding Description, StringFormat=' - {0}'}" />
+                                                        </TextBlock>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+        </ScrollViewer>
+    </Grid>
+</Window>

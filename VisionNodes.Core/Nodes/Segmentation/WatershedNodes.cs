@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
@@ -8,13 +9,13 @@ namespace VisionNodes.Core.Nodes.Segmentation;
 /// <summary>How the distance between two pixels is measured.</summary>
 public enum DistanceMetric
 {
-    /// <summary>Straight-line distance sqrt(dx^2 + dy^2). Circles stay round.</summary>
+    [Description("Straight-line distance sqrt(dx^2 + dy^2). Circles stay round.")]
     Euclidean,
 
-    /// <summary>|dx| + |dy| (city block, L1): steps only up/down/left/right. "Circles" become diamonds.</summary>
+    [Description("|dx| + |dy| (city block, L1): steps only up/down/left/right. \"Circles\" become diamonds.")]
     CityBlock,
 
-    /// <summary>max(|dx|, |dy|) (chessboard): diagonal steps cost 1 too. "Circles" become squares.</summary>
+    [Description("max(|dx|, |dy|) (chessboard): diagonal steps cost 1 too. \"Circles\" become squares.")]
     Chessboard
 }
 
