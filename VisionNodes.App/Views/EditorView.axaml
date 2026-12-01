@@ -13,12 +13,21 @@
     -->
 
     <UserControl.Resources>
-        <!-- One colour per port type, used by connectors AND wires (a wire takes its source's colour). -->
-        <SolidColorBrush x:Key="PortImageBrush" Color="#4FA3E0" />
-        <SolidColorBrush x:Key="PortGrayBrush" Color="#B4B4B4" />
-        <SolidColorBrush x:Key="PortMaskBrush" Color="#F0C04A" />
-        <SolidColorBrush x:Key="PortLabelsBrush" Color="#C678DD" />
-        <SolidColorBrush x:Key="PortNumberBrush" Color="#7CC67C" />
+        <!-- Port colours (PortImageBrush, ...) are application resources: see App.axaml. -->
+
+        <!--
+          Right-click menu for NODES. Kept as a resource (not attached to a control) and opened from
+          code-behind when the click hits a node. All items act on the selection; the code-behind first
+          makes sure the clicked node is selected. Its DataContext (the EditorViewModel) is set when it
+          opens - a resource is not part of the visual tree, so it inherits no DataContext by itself.
+        -->
+        <ContextMenu x:Key="NodeContextMenu" x:DataType="editor:EditorViewModel">
+            <MenuItem Header="Copy" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
+            <MenuItem Header="Cut" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
+            <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
+            <Separator />
+            <MenuItem Header="Delete" Command="{Binding DeleteSelectionCommand}" InputGesture="Delete" />
+        </ContextMenu>
 
         <!-- Background grid that pans and zooms with the canvas (ViewportTransform comes from the editor). -->
         <DrawingBrush x:Key="GridBrush" TileMode="Tile" DestinationRect="0 0 20 20"
@@ -172,13 +181,13 @@
 
         <!--
           Right click (without dragging) on the canvas: "add node here". The items come from
-          EditorViewModel.AddNodeMenu; the style maps each MenuItemViewModel onto a MenuItem.
+          EditorViewModel.CanvasMenu (Paste + node types); the style maps each MenuItemViewModel onto a MenuItem.
           The menu is OPENED from code-behind (EditorView.axaml.cs explains why). Defining it here
           still matters: with a ContextMenu present, Nodify suppresses its right-click actions so
           that a click can show a menu and only a drag pans.
         -->
         <nodify:NodifyEditor.ContextMenu>
-            <ContextMenu ItemsSource="{Binding AddNodeMenu}">
+            <ContextMenu ItemsSource="{Binding CanvasMenu}">
                 <ContextMenu.Styles>
                     <Style Selector="MenuItem" x:DataType="editor:MenuItemViewModel">
                         <Setter Property="Header" Value="{Binding Header}" />

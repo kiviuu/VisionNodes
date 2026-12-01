@@ -74,6 +74,11 @@ public sealed class NodeRegistry
 
     public NodeDescriptor? Find(string typeId) => _byTypeId.GetValueOrDefault(typeId);
 
+    /// <summary>Descriptor of a node class, e.g. <c>GetDescriptorOf&lt;LoadImageNode&gt;()</c>. Throws if unregistered.</summary>
+    public NodeDescriptor GetDescriptorOf<TNode>() where TNode : Node =>
+        _byType.GetValueOrDefault(typeof(TNode))
+        ?? throw new InvalidOperationException($"Node class '{typeof(TNode).Name}' is not registered.");
+
     /// <summary>Descriptor of an existing node instance. Throws for unregistered classes.</summary>
     public NodeDescriptor GetDescriptor(Node node)
     {

@@ -28,8 +28,7 @@ public partial class MainViewModel : ViewModelBase
         _fileDialogs = fileDialogs;
         _messages = messages;
 
-        // Every node type except Output: there is exactly one, created by the editor and never deleted.
-        Palette = registry.Nodes.Where(d => d.NodeType != typeof(OutputNode)).ToList();
+        Palette = BuildPalette(registry);
         Editor = new EditorViewModel(registry, fileDialogs);
 
         // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
@@ -38,11 +37,31 @@ public partial class MainViewModel : ViewModelBase
 
     public EditorViewModel Editor { get; }
 
-    public IReadOnlyList<NodeDescriptor> Palette { get; }
+    /// <summary>
+    /// Top level of the palette tree: "Load image" on its own, then one collapsible group per category.
+    /// Mixed element types (item / category) - the view picks a template for each by its type.
+    /// </summary>
+    public IReadOnlyList<object> Palette { get; }
 
+    /// <summary>Selected palette entry: a node type, or a category (which cannot be added).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddNodeCommand))]
-    public partial NodeDescriptor? SelectedPaletteItem { get; set; }
+    public partial object? SelectedPaletteItem { get; set; }
+
+    private static IReadOnlyList<object> BuildPalette(NodeRegistry registry)
+    {
+        // Output is not in the palette: there is exactly one, created by the editor and never deleted.
+        // Load image is not in a group: every pipeline starts with it, so it sits on top.
+        var palette = new List<object>
+        {
+            new PaletteItemViewModel(registry.GetDescriptorOf<LoadImageNode>())
+        };
+        palette.AddRange(registry.Nodes
+            .Where(d => d.NodeType != typeof(OutputNode) && d.NodeType != typeof(LoadImageNode))
+            .GroupBy(d => d.Category)
+            .Select(g => new PaletteCategoryViewModel(g.Key, g.Select(d => new PaletteItemViewModel(d)).ToList())));
+        return palette;
+    }
 
     /// <summary>Full path of the open project file; null for a document that was never saved.</summary>
     [ObservableProperty]
@@ -65,9 +84,9 @@ public partial class MainViewModel : ViewModelBase
     // ---- nodes ----
 
     [RelayCommand(CanExecute = nameof(CanAddNode))]
-    private void AddNode() => Editor.AddNode(SelectedPaletteItem!);
+    private void AddNode() => Editor.AddNode(((PaletteItemViewModel)SelectedPaletteItem!).Descriptor);
 
-    private bool CanAddNode() => SelectedPaletteItem is not null;
+    private bool CanAddNode() => SelectedPaletteItem is PaletteItemViewModel;
 
     [RelayCommand]
     private async Task OpenImageAsync()

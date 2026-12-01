@@ -9,6 +9,19 @@
         <local:ViewLocator />
     </Application.DataTemplates>
 
+    <!--
+      Application-wide resources: visible to EVERY window and control. A {StaticResource Key} lookup
+      walks up from the control through its parents and ends here, so the editor (connectors, wires)
+      and the palette (dots) share ONE definition of the port colours.
+    -->
+    <Application.Resources>
+        <SolidColorBrush x:Key="PortImageBrush" Color="#4FA3E0" />
+        <SolidColorBrush x:Key="PortGrayBrush" Color="#B4B4B4" />
+        <SolidColorBrush x:Key="PortMaskBrush" Color="#F0C04A" />
+        <SolidColorBrush x:Key="PortLabelsBrush" Color="#C678DD" />
+        <SolidColorBrush x:Key="PortNumberBrush" Color="#7CC67C" />
+    </Application.Resources>
+
     <Application.Styles>
         <Fluent2Theme />
         <!--

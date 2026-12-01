@@ -3,6 +3,7 @@
         xmlns:vm="using:VisionNodes.App.ViewModels"
         xmlns:registry="using:VisionNodes.Core.Registry"
         xmlns:views="using:VisionNodes.App.Views"
+        xmlns:sys="using:System"
         x:Class="VisionNodes.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
@@ -15,6 +16,28 @@
     -->
 
     <Window.Styles>
+        <!-- Palette port dots: same colours as the connectors in the editor (brushes in App.axaml). -->
+        <Style Selector="Ellipse.port">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Fill" Value="Gray" />
+        </Style>
+        <Style Selector="Ellipse.port[Tag=Image]">
+            <Setter Property="Fill" Value="{StaticResource PortImageBrush}" />
+        </Style>
+        <Style Selector="Ellipse.port[Tag=GrayImage]">
+            <Setter Property="Fill" Value="{StaticResource PortGrayBrush}" />
+        </Style>
+        <Style Selector="Ellipse.port[Tag=BinaryMask]">
+            <Setter Property="Fill" Value="{StaticResource PortMaskBrush}" />
+        </Style>
+        <Style Selector="Ellipse.port[Tag=Labels]">
+            <Setter Property="Fill" Value="{StaticResource PortLabelsBrush}" />
+        </Style>
+        <Style Selector="Ellipse.port[Tag=Number]">
+            <Setter Property="Fill" Value="{StaticResource PortNumberBrush}" />
+        </Style>
+
         <Style Selector="TextBlock.header">
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,6" />
@@ -35,6 +58,11 @@
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding Editor.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding Editor.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+E" Command="{Binding Editor.ExportImageCommand}" />
+        <!-- A focused TextBox handles its own Ctrl+C/X/V (text) first, like Ctrl+Z. -->
+        <KeyBinding Gesture="Ctrl+C" Command="{Binding Editor.CopySelectionCommand}" />
+        <KeyBinding Gesture="Ctrl+X" Command="{Binding Editor.CutSelectionCommand}" />
+        <KeyBinding Gesture="Ctrl+V" Command="{Binding Editor.PasteCommand}" />
+        <KeyBinding Gesture="Ctrl+D" Command="{Binding Editor.DuplicateSelectionCommand}" />
     </Window.KeyBindings>
 
     <DockPanel>
@@ -59,6 +87,11 @@
                 <MenuItem Header="{Binding Editor.UndoText}" Command="{Binding Editor.UndoCommand}" InputGesture="Ctrl+Z" />
                 <MenuItem Header="{Binding Editor.RedoText}" Command="{Binding Editor.RedoCommand}" InputGesture="Ctrl+Y" />
                 <Separator />
+                <MenuItem Header="Cu_t" Command="{Binding Editor.CutSelectionCommand}" InputGesture="Ctrl+X" />
+                <MenuItem Header="_Copy" Command="{Binding Editor.CopySelectionCommand}" InputGesture="Ctrl+C" />
+                <MenuItem Header="_Paste" Command="{Binding Editor.PasteCommand}" InputGesture="Ctrl+V" />
+                <MenuItem Header="D_uplicate" Command="{Binding Editor.DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
+                <Separator />
                 <MenuItem Header="_Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" InputGesture="Delete" />
             </MenuItem>
         </Menu>
@@ -81,7 +114,8 @@
           GridSplitter columns (Auto) let the user drag the borders between panels.
           A splitter resizes the columns on both sides of it.
         -->
-        <Grid ColumnDefinitions="220,Auto,*,Auto,360">
+        <!-- x:Name: the code-behind widens the palette column when an expanded category does not fit. -->
+        <Grid x:Name="LayoutGrid" ColumnDefinitions="220,Auto,*,Auto,360">
 
             <!-- Palette -->
             <DockPanel Grid.Column="0" Margin="8">
@@ -89,22 +123,61 @@
                 <Button DockPanel.Dock="Bottom" Margin="0,6,0,0" HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center"
                         Content="Add node" Command="{Binding AddNodeCommand}" />
-                <!-- DoubleTapped: an EVENT handled in code-behind (MainWindow.axaml.cs) - double-click adds the node. -->
                 <!--
-                  x:Name: the code-behind needs the control itself to listen to its pointer events
-                  (dragging an entry onto the canvas starts there).
+                  A TreeView instead of a flat list: categories are collapsible groups.
+                  - DoubleTapped: an EVENT handled in code-behind - double-click adds the node.
+                  - x:Name: the code-behind listens to its pointer events (dragging onto the canvas).
+                  The top level mixes two element types (the "Load image" entry and categories); each
+                  gets its own template by TYPE, like the parameter editors.
                 -->
-                <ListBox x:Name="PaletteList" ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}"
-                         DoubleTapped="OnPaletteDoubleTapped">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="registry:NodeDescriptor">
-                            <StackPanel ToolTip.Tip="{Binding Description}">
-                                <TextBlock Text="{Binding DisplayName}" />
-                                <TextBlock Text="{Binding Category}" FontSize="11" Opacity="0.6" />
-                            </StackPanel>
+                <TreeView x:Name="PaletteTree" ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}"
+                          DoubleTapped="OnPaletteDoubleTapped">
+                    <TreeView.DataTemplates>
+                        <!--
+                          TreeDataTemplate = a DataTemplate that also says where the CHILDREN are
+                          (ItemsSource). TreeView builds the expandable levels from it.
+                        -->
+                        <TreeDataTemplate DataType="vm:PaletteCategoryViewModel" ItemsSource="{Binding Items}">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                        </TreeDataTemplate>
+
+                        <!--
+                          A node type: input dots | name | output dots, coloured by port type.
+                          The dot column on the left has a fixed width, so all names line up.
+                        -->
+                        <DataTemplate DataType="vm:PaletteItemViewModel">
+                            <Grid ColumnDefinitions="22,*,Auto" ToolTip.Tip="{Binding Description}" Background="Transparent">
+                                <ItemsControl Grid.Column="0" ItemsSource="{Binding InputTypes}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <!-- Each item is a string (the type name); sys:String is its compile-time type. -->
+                                        <DataTemplate x:DataType="sys:String">
+                                            <Ellipse Classes="port" Tag="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Grid.Column="1" Text="{Binding DisplayName}" Margin="6,0" VerticalAlignment="Center" />
+                                <ItemsControl Grid.Column="2" ItemsSource="{Binding OutputTypes}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="sys:String">
+                                            <Ellipse Classes="port" Tag="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
                         </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                    </TreeView.DataTemplates>
+                </TreeView>
             </DockPanel>
 
             <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" Background="#20808080" />

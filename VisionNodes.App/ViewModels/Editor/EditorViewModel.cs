@@ -52,7 +52,7 @@ public partial class EditorViewModel : ViewModelBase
         _dialogs = dialogs;
         PendingConnection = new PendingConnectionViewModel(this);
         SelectedNodes.CollectionChanged += OnSelectedNodesChanged;
-        AddNodeMenu = BuildAddNodeMenu(registry);
+        CanvasMenu = BuildCanvasMenu(registry);
 
         ReplaceGraph(CreateDefaultGraph());
 
@@ -75,8 +75,8 @@ public partial class EditorViewModel : ViewModelBase
 
     public PendingConnectionViewModel PendingConnection { get; }
 
-    /// <summary>Right-click menu: node types grouped by category.</summary>
-    public IReadOnlyList<MenuItemViewModel> AddNodeMenu { get; }
+    /// <summary>Right-click menu on empty canvas: Paste, then node types grouped by category.</summary>
+    public IReadOnlyList<MenuItemViewModel> CanvasMenu { get; }
 
     /// <summary>Canvas position where the context menu was opened (set by the view).</summary>
     public Point MenuLocation { get; set; }
@@ -314,14 +314,19 @@ public partial class EditorViewModel : ViewModelBase
     /// One submenu per category, one entry per node type. Every entry runs the same command with its
     /// NodeDescriptor as the parameter. (Instance method: it needs the generated command property.)
     /// </summary>
-    private IReadOnlyList<MenuItemViewModel> BuildAddNodeMenu(NodeRegistry registry) =>
-        registry.Nodes
+    private IReadOnlyList<MenuItemViewModel> BuildCanvasMenu(NodeRegistry registry) =>
+        new[]
+        {
+            new MenuItemViewModel("Paste", command: PasteAtMenuLocationCommand),
+            new MenuItemViewModel("-") // Avalonia shows a MenuItem whose Header is "-" as a separator
+        }
+        .Concat(registry.Nodes
             .Where(d => d.NodeType != typeof(OutputNode)) // exactly one Output, created by the editor
             .GroupBy(d => d.Category)                     // registry order is already by category, name
             .Select(category => new MenuItemViewModel(category.Key,
                 category.Select(d => new MenuItemViewModel(d.DisplayName,
-                    command: AddNodeAtMenuLocationCommand, commandParameter: d)).ToList()))
-            .ToList();
+                    command: AddNodeAtMenuLocationCommand, commandParameter: d)).ToList())))
+        .ToList();
 
     // ---- connecting ----
 
@@ -410,7 +415,8 @@ public partial class EditorViewModel : ViewModelBase
 
     // ---- deleting ----
 
-    [RelayCommand]
+    // Disabled when only the Output node (which cannot be deleted) or nothing is selected.
+    [RelayCommand(CanExecute = nameof(HasEditableSelection))]
     private void DeleteSelection() => Edit("Delete", () =>
     {
         List<NodeViewModel> toDelete = SelectedNodes.Where(n => !n.IsOutput).ToList(); // Output stays
@@ -534,8 +540,16 @@ public partial class EditorViewModel : ViewModelBase
         }
     }
 
-    private void OnSelectedNodesChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+    private void OnSelectedNodesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
         SelectedNode = SelectedNodes.LastOrDefault(); // the most recently selected node is "the" selected one
+
+        // Commands that act on the selection may have become (un)available: let buttons/menus re-ask.
+        CopySelectionCommand.NotifyCanExecuteChanged();
+        CutSelectionCommand.NotifyCanExecuteChanged();
+        DuplicateSelectionCommand.NotifyCanExecuteChanged();
+        DeleteSelectionCommand.NotifyCanExecuteChanged();
+    }
 
     partial void OnSelectedNodeChanged(NodeViewModel? value) => RequestRefresh(); // other full-res preview
 
