@@ -123,6 +123,10 @@ public partial class EditorViewModel : ViewModelBase
     [ObservableProperty]
     public partial Bitmap? Preview { get; set; }
 
+    /// <summary>The previewed node's table (Object features); shown instead of the image when not null.</summary>
+    [ObservableProperty]
+    public partial TablePreviewViewModel? PreviewTable { get; set; }
+
     /// <summary>Image pixel under the mouse in the preview; written by the view (ImageViewer, OneWayToSource).</summary>
     [ObservableProperty]
     public partial PixelPoint? HoveredPixel { get; set; }
@@ -770,6 +774,11 @@ public partial class EditorViewModel : ViewModelBase
             }
             EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused in "
                              + $"{NodeViewModel.FormatDuration(report.Elapsed)} · Preview: {SelectedNode?.Title ?? "Output"}";
+
+            // Tables are immutable and small: taken straight from the report, no copy, no background work.
+            OutputRef? tableOutput = (SelectedNode ?? _outputNode).TableOutput;
+            PreviewTable = TablePreviewViewModel.Update(PreviewTable,
+                tableOutput is { } t ? report.GetTable(t.NodeId, t.PortId) : null);
 
             // The image is TAKEN out of the report: the report is disposed when this method ends, the preview
             // keeps the image (for pixel values) until the next one replaces it.

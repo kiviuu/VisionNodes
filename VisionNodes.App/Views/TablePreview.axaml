@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:editor="using:VisionNodes.App.ViewModels.Editor"
+             x:Class="VisionNodes.App.Views.TablePreview"
+             x:DataType="editor:TablePreviewViewModel">
+
+    <!--
+      TableView (new in Avalonia 12): a read-only table with columns and virtualized rows. The columns depend
+      on the data (with or without Hu moments), so they are created in the code-behind, one per table column.
+    -->
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Summary}" Opacity="0.7" FontSize="12" Margin="0,0,0,4" />
+        <TableView x:Name="Table" ItemsSource="{Binding Rows}" CanUserResizeColumns="True" />
+    </DockPanel>
+</UserControl>

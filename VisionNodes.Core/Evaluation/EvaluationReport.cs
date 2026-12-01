@@ -27,6 +27,7 @@ public sealed class EvaluationReport : IDisposable
     private readonly IReadOnlyDictionary<OutputRef, Mat> _thumbnails;
     private readonly IReadOnlyDictionary<OutputRef, double> _numbers;
     private readonly IReadOnlyDictionary<Guid, TimeSpan> _durations;
+    private readonly IReadOnlyDictionary<OutputRef, MeasurementTable> _tables;
     private bool _disposed;
 
     internal EvaluationReport(
@@ -36,6 +37,7 @@ public sealed class EvaluationReport : IDisposable
         IReadOnlyDictionary<Guid, TimeSpan> durations,
         IReadOnlyDictionary<OutputRef, Mat> thumbnails,
         IReadOnlyDictionary<OutputRef, double> numbers,
+        IReadOnlyDictionary<OutputRef, MeasurementTable> tables,
         OutputRef? fullResolutionOutput,
         Mat? fullResolution)
     {
@@ -43,6 +45,7 @@ public sealed class EvaluationReport : IDisposable
         Elapsed = elapsed;
         _outcomes = outcomes;
         _durations = durations;
+        _tables = tables;
         _thumbnails = thumbnails;
         _numbers = numbers;
         FullResolutionOutput = fullResolutionOutput;
@@ -89,6 +92,13 @@ public sealed class EvaluationReport : IDisposable
 
     public double? GetNumber(Guid nodeId, string portId) =>
         _numbers.TryGetValue(new OutputRef(nodeId, portId), out double value) ? value : null;
+
+    /// <summary>
+    /// A table output. Not a copy - and it does not need to be: a MeasurementTable cannot change, so
+    /// sharing it with the cache and the background thread is safe (unlike a Mat).
+    /// </summary>
+    public MeasurementTable? GetTable(Guid nodeId, string portId) =>
+        _tables.GetValueOrDefault(new OutputRef(nodeId, portId));
 
     public void Dispose()
     {

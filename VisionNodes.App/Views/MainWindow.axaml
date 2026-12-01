@@ -242,15 +242,26 @@
                     </DockPanel>
 
                     <Border Background="#18808080" CornerRadius="4">
-                        <!--
-                          Our own control (Controls/ImageViewer.cs). Mode=OneWayToSource: data flows from the
-                          CONTROL to the ViewModel - the viewer knows which pixel is under the mouse, the
-                          ViewModel looks up its value in the full-resolution image.
-                        -->
-                        <controls:ImageViewer x:Name="PreviewViewer" Source="{Binding Editor.Preview}"
-                                              Background="Transparent"
-                                              HoveredPixel="{Binding Editor.HoveredPixel, Mode=OneWayToSource}"
-                                              ToolTip.Tip="Wheel: zoom · Drag: pan · Double-click: fit" />
+                        <Grid>
+                            <!--
+                              Our own control (Controls/ImageViewer.cs). Mode=OneWayToSource: data flows from the
+                              CONTROL to the ViewModel - the viewer knows which pixel is under the mouse, the
+                              ViewModel looks up its value in the full-resolution image.
+                            -->
+                            <controls:ImageViewer x:Name="PreviewViewer" Source="{Binding Editor.Preview}"
+                                                  Background="Transparent"
+                                                  HoveredPixel="{Binding Editor.HoveredPixel, Mode=OneWayToSource}"
+                                                  ToolTip.Tip="Wheel: zoom · Drag: pan · Double-click: fit"
+                                                  IsVisible="{Binding Editor.PreviewTable, Converter={x:Static ObjectConverters.IsNull}}" />
+                            <!--
+                              A node with a table (Object features): the table takes the place of the image.
+                              The familiar pitfall: IsVisible on the OUTER element, because on the element whose
+                              DataContext is switched every other binding would already look at the table.
+                            -->
+                            <Border IsVisible="{Binding Editor.PreviewTable, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                <views:TablePreview DataContext="{Binding Editor.PreviewTable}" Margin="6" />
+                            </Border>
+                        </Grid>
                     </Border>
                 </DockPanel>
 

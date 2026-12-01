@@ -25,6 +25,7 @@ Frames are saved with the project and only organise the canvas: they do not chan
 - **Binary mask** (yellow): 0 = background, 255 = object. Thresholding nodes create masks.
 - **Labels** (purple): a number per pixel: 0 background, 1..N objects, -1 watershed border.
 - **Number** (green): a single value, shown on the node.
+- **Table** (teal): measurements of many objects, one row per object; shown in the preview area when the node is selected.
 
 A more specific type fits where a more general one is expected: a mask can go into a Gray image input, a gray image into an Image input - never the other way round. An input circle shows, in colour, every type it accepts. Some outputs follow their input: Gaussian blur gives gray for a gray image and colour for a colour one.
 
@@ -34,7 +35,7 @@ A more specific type fits where a more general one is expected: a mask can go in
 - Selecting another node with an image of the same size keeps the view: handy to compare steps at the same spot.
 
 ## Batch processing
-Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv are written to the output folder.
+Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv (one row per image) are written to the output folder, plus objects.csv (one row per object) when the graph contains Object features.
 
 ## Keyboard
 - Ctrl+N, Ctrl+O, Ctrl+S: new, open, save project

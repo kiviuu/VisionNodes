@@ -28,6 +28,9 @@ public sealed class NodeInputs
     /// <summary>Returns the number connected to a Number input port.</summary>
     public double GetNumber(string portId) => Get<double>(portId);
 
+    /// <summary>Returns the table connected to a Table input port.</summary>
+    public MeasurementTable GetTable(string portId) => Get<MeasurementTable>(portId);
+
     /// <summary>True when the given Mat is one of this node's inputs (used by the ownership guard).</summary>
     internal bool Contains(Mat mat)
     {

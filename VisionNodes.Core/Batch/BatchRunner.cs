@@ -83,7 +83,7 @@ public static class BatchRunner
 
         // Fail fast, before any work: a locked CSV or a read-only folder is found now, not after an hour.
         Directory.CreateDirectory(plan.OutputFolder);
-        await using MeasurementCsv? csv = plan.CsvPath is null ? null : MeasurementCsv.Create(plan.CsvPath, plan.Columns);
+        await using CsvFiles csv = await CsvFiles.OpenAsync(plan).ConfigureAwait(false);
 
         // Cancelled by the caller OR by us, when the consumer fails (e.g. the disk is full): the workers
         // must stop then too, otherwise they would wait forever on a full channel nobody reads.
@@ -133,6 +133,7 @@ public static class BatchRunner
     {
         EvaluationCache cache = caches.TryTake(out EvaluationCache? pooled) ? pooled : new EvaluationCache();
         var measurements = new double?[plan.Columns.Count];
+        var tables = new MeasurementTable?[plan.Tables.Count];
         try
         {
             // This image's own copy of the source node; all other nodes are shared (read-only).
@@ -145,21 +146,27 @@ public static class BatchRunner
                 OutputRef column = plan.Columns[i].Output;
                 measurements[i] = cache.GetNumber(column.NodeId, column.PortId);
             }
+            for (int i = 0; i < tables.Length; i++)
+            {
+                // Immutable, so it can leave the cache as it is (the cache may replace it for the next image).
+                OutputRef output = plan.Tables[i].Output;
+                tables[i] = cache.GetTable(output.NodeId, output.PortId);
+            }
 
             // Borrowed from the cache: only read (encoded), never disposed here.
             Mat? image = cache.GetImage(plan.Result.NodeId, plan.Result.PortId);
             if (image is null)
             {
                 return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Output node received no image.",
-                    measurements);
+                    measurements, tables);
             }
             ImageFile.Save(image, item.OutputPath, options.JpegQuality);
-            return new BatchItemResult(item, null, measurements);
+            return new BatchItemResult(item, null, measurements, tables);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // One bad file (or a full disk for one image) must not stop the other 999.
-            return new BatchItemResult(item, ex.Message, measurements);
+            return new BatchItemResult(item, ex.Message, measurements, tables);
         }
         finally
         {
@@ -177,7 +184,7 @@ public static class BatchRunner
 
     /// <summary>The single consumer: CSV rows and progress, one result at a time.</summary>
     private static async Task<(int, List<BatchFailure>)> ConsumeAsync(ChannelReader<BatchItemResult> reader,
-        MeasurementCsv? csv, int total, IProgress<BatchProgress>? progress, CancellationTokenSource stop)
+        CsvFiles csv, int total, IProgress<BatchProgress>? progress, CancellationTokenSource stop)
     {
         int completed = 0;
         var failures = new List<BatchFailure>();
@@ -192,10 +199,7 @@ public static class BatchRunner
                 {
                     failures.Add(new BatchFailure(result.Item.SourcePath, result.Error));
                 }
-                if (csv is not null)
-                {
-                    await csv.AddAsync(result).ConfigureAwait(false);
-                }
+                await csv.AddAsync(result).ConfigureAwait(false);
                 progress?.Report(new BatchProgress(completed, total, failures.Count, Path.GetFileName(result.Item.SourcePath)));
             }
             return (completed, failures);
@@ -204,6 +208,75 @@ public static class BatchRunner
         {
             await stop.CancelAsync().ConfigureAwait(false); // stop the workers, see RunAsync
             throw;
+        }
+    }
+
+    /// <summary>
+    /// The CSV files of one run: measurements.csv (one row per image) and one objects file per Table output
+    /// (one row per object). All are opened BEFORE the run starts, so a locked file is reported at once.
+    /// Used by the single consumer only.
+    /// </summary>
+    private sealed class CsvFiles : IAsyncDisposable
+    {
+        private readonly List<OrderedCsv> _tables = new();
+        private OrderedCsv? _measurements;
+
+        public static async Task<CsvFiles> OpenAsync(BatchPlan plan)
+        {
+            var files = new CsvFiles();
+            try
+            {
+                if (plan.CsvPath is not null)
+                {
+                    files._measurements = OrderedCsv.Create(plan.CsvPath,
+                        ["file", "status", "error", .. plan.Columns.Select(c => c.Header)]);
+                }
+                foreach (TableExport table in plan.Tables)
+                {
+                    files._tables.Add(OrderedCsv.Create(table.FilePath, ["file", .. table.Columns]));
+                }
+                return files;
+            }
+            catch
+            {
+                await files.DisposeAsync().ConfigureAwait(false); // close the files opened so far
+                throw;
+            }
+        }
+
+        public async Task AddAsync(BatchItemResult result)
+        {
+            string file = Path.GetFileName(result.Item.SourcePath);
+            int index = result.Item.Index;
+
+            if (_measurements is not null)
+            {
+                await _measurements.AddAsync(index,
+                [
+                    [file, result.Error is null ? "ok" : "failed", result.Error ?? "", .. result.Measurements.Select(OrderedCsv.Number)]
+                ]).ConfigureAwait(false);
+            }
+
+            for (int i = 0; i < _tables.Count; i++)
+            {
+                // A failed image adds no rows; its error is in measurements.csv.
+                IReadOnlyList<IReadOnlyList<string>> rows = result.Tables[i] is { } table
+                    ? table.Rows.Select(row => (IReadOnlyList<string>)[file, .. row.Select(v => OrderedCsv.Number(v))]).ToList()
+                    : [];
+                await _tables[i].AddAsync(index, rows).ConfigureAwait(false);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_measurements is not null)
+            {
+                await _measurements.DisposeAsync().ConfigureAwait(false);
+            }
+            foreach (OrderedCsv table in _tables)
+            {
+                await table.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 }

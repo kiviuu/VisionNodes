@@ -37,6 +37,9 @@ public sealed class EvaluationCache : IDisposable
 
     public double? GetNumber(Guid nodeId, string portId) => GetValue(nodeId, portId) is double number ? number : null;
 
+    /// <summary>A table output (immutable, may be kept after the cache changes), or null.</summary>
+    public MeasurementTable? GetTable(Guid nodeId, string portId) => GetValue(nodeId, portId) as MeasurementTable;
+
     /// <summary>
     /// How long the node took when it was last COMPUTED - also when this evaluation reused the result, because
     /// that is the node's cost. Null when the node did not run (skipped) or is unknown.

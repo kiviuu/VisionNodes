@@ -23,6 +23,10 @@ internal static class PortValueValidator
                 ? null
                 : "expected a finite number";
         }
+        if (type == PortType.Table)
+        {
+            return value is MeasurementTable ? null : $"expected a table, got {value.GetType().Name}";
+        }
 
         if (value is not Mat mat)
         {

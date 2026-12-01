@@ -206,6 +206,7 @@ public sealed class EvaluationSession : IAsyncDisposable
         var durations = new Dictionary<Guid, TimeSpan>();
         var thumbnails = new Dictionary<OutputRef, Mat>();
         var numbers = new Dictionary<OutputRef, double>();
+        var tables = new Dictionary<OutputRef, MeasurementTable>();
         Mat? fullResolution = null;
         try
         {
@@ -231,6 +232,9 @@ public sealed class EvaluationSession : IAsyncDisposable
                         case double number:
                             numbers.Add(key, number);
                             break;
+                        case MeasurementTable table:
+                            tables.Add(key, table); // immutable: shared, not copied
+                            break;
                         case Mat image:
                             usedThumbnails.Add(key);
                             // Clone of a ~256 px thumbnail costs microseconds; the resize
@@ -246,8 +250,8 @@ public sealed class EvaluationSession : IAsyncDisposable
             }
             DropUnusedThumbnails(usedThumbnails);
 
-            return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, fullResolutionOutput,
-                fullResolution);
+            return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, tables,
+                fullResolutionOutput, fullResolution);
         }
         catch
         {

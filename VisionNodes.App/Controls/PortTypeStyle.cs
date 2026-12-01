@@ -22,6 +22,7 @@ public static class PortTypeStyle
             nameof(PortType.BinaryMask) => "PortMaskBrush",
             nameof(PortType.Labels) => "PortLabelsBrush",
             nameof(PortType.Number) => "PortNumberBrush",
+            nameof(PortType.Table) => "PortTableBrush",
             _ => ""
         };
         return Application.Current?.TryGetResource(key, Application.Current.ActualThemeVariant, out object? value) == true
@@ -40,6 +41,7 @@ public static class PortTypeStyle
         PortType.BinaryMask => "Mask",
         PortType.Labels => "Labels",
         PortType.Number => "Number",
+        PortType.Table => "Table",
         _ => type.ToString()
     };
 

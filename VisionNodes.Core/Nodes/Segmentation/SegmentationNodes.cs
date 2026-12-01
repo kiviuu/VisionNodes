@@ -120,6 +120,70 @@ public sealed class RemoveSmallObjectsNode : Node
     }
 }
 
+/// <summary>Which labels become the mask.</summary>
+public enum LabelSelection
+{
+    [Description("Every object (label > 0). Watershed borders (-1) stay background, so touching objects stay apart.")]
+    All,
+
+    [Description("Only the labels from From to To (both included) - one object with From = To.")]
+    Range
+}
+
+[Node("segmentation.select-labels", "Select labels", Category = "Segmentation",
+    Description = "Turns a label map back into a mask: all objects, or only chosen label numbers.")]
+public sealed class SelectLabelsNode : Node
+{
+    public const string InputPort = "in";
+    public const string OutputPort = "out";
+
+    public SelectLabelsNode()
+    {
+        AddInput(InputPort, "Labels", PortType.Labels);
+        AddOutput(OutputPort, "Mask", PortType.BinaryMask);
+    }
+
+    [Param("Selection")]
+    public LabelSelection Selection
+    {
+        get => _selection;
+        set => SetParameter(ref _selection, value);
+    }
+    private LabelSelection _selection = LabelSelection.All;
+
+    [Param("From", Min = 1, Description = "Selection = Range: the first label number.")]
+    public int From
+    {
+        get => _from;
+        set => SetParameter(ref _from, value);
+    }
+    private int _from = 1;
+
+    [Param("To", Min = 1, Description = "Selection = Range: the last label number.")]
+    public int To
+    {
+        get => _to;
+        set => SetParameter(ref _to, value);
+    }
+    private int _to = 1;
+
+    protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+    {
+        Mat labels = inputs.GetImage(InputPort);
+        Mat mask = outputs.CreateImage(OutputPort);
+        if (Selection == LabelSelection.All)
+        {
+            Cv2.Compare(labels, Scalar.All(0), mask, CmpTypes.GT); // 255 where label > 0
+        }
+        else
+        {
+            // InRange: 255 where low <= value <= high (both ends included), for any pixel type.
+            int low = Math.Min(From, To), high = Math.Max(From, To);
+            Cv2.InRange(labels, Scalar.All(low), Scalar.All(high), mask);
+        }
+    }
+}
+
 [Node("segmentation.colorize-labels", "Colorize labels", Category = "Segmentation",
     Description = "Shows every object in its own colour (e.g. to save a visualisation).")]
 public sealed class ColorizeLabelsNode : Node

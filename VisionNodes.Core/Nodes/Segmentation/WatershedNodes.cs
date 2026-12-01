@@ -217,10 +217,19 @@ public sealed class LabelOverlayNode : Node
     }
     private int _outline = 1;
 
+    [Param("Numbers", Description = "Write each object's label number at its centre - the row number in Object features.")]
+    public bool Numbers
+    {
+        get => _numbers;
+        set => SetParameter(ref _numbers, value);
+    }
+    private bool _numbers;
+
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
         double opacity = Opacity;
         int outline = Outline;
+        bool numbers = Numbers;
         if (!(opacity is >= 0 and <= 1))
         {
             throw new ArgumentOutOfRangeException(nameof(Opacity), opacity, "Opacity must be between 0 and 1.");
@@ -257,6 +266,34 @@ public sealed class LabelOverlayNode : Node
             using var edges = new Mat();
             FindOutlines(labels, objects, outline, edges);
             colours.CopyTo(result, edges);
+        }
+
+        if (numbers)
+        {
+            DrawNumbers(result, labels);
+        }
+    }
+
+    /// <summary>
+    /// The label number in the middle of every object's bounding box: white text with a dark outline,
+    /// readable on any colour (the same text drawn twice - thick black first, thin white on top).
+    /// </summary>
+    private static void DrawNumbers(Mat target, Mat labels)
+    {
+        const HersheyFonts Font = HersheyFonts.HersheySimplex;
+        // Text size follows the image size, so numbers stay readable on large photos.
+        double scale = Math.Max(0.4, Math.Min(target.Width, target.Height) / 900.0);
+        int thickness = Math.Max(1, (int)Math.Round(scale * 1.5));
+
+        foreach (LabelRegion region in LabelRegions.Find(labels))
+        {
+            string text = region.Label.ToString();
+            Size size = Cv2.GetTextSize(text, Font, scale, thickness, out int baseline);
+            // PutText's point is the LEFT end of the text's BASELINE, so shift by half the size to centre it.
+            var origin = new Point(region.Box.X + region.Box.Width / 2 - size.Width / 2,
+                region.Box.Y + region.Box.Height / 2 + size.Height / 2);
+            Cv2.PutText(target, text, origin, Font, scale, Scalar.Black, thickness + 2, LineTypes.AntiAlias);
+            Cv2.PutText(target, text, origin, Font, scale, Scalar.White, thickness, LineTypes.AntiAlias);
         }
     }
 

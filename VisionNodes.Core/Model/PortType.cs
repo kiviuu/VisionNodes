@@ -25,5 +25,11 @@ public enum PortType
     Labels,
 
     /// <summary>A single scalar value, e.g. an Otsu threshold or an object count.</summary>
-    Number
+    Number,
+
+    /// <summary>
+    /// Measurements of many objects: one row per object, one column per feature (MeasurementTable).
+    /// Added at the END on purpose: existing values keep their numbers.
+    /// </summary>
+    Table
 }

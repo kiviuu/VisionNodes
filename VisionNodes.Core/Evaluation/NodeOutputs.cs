@@ -72,12 +72,24 @@ public sealed class NodeOutputs
         Register(portId, value); // double is boxed into object here; negligible for one value per port
     }
 
+    /// <summary>Sets a table output. Immutable, so no ownership rules: it may be shared freely.</summary>
+    public void SetTable(string portId, MeasurementTable table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        PortDefinition port = GetPort(portId);
+        if (port.Type != PortType.Table)
+        {
+            throw new InvalidOperationException($"Output '{portId}' is {port.Type}, not Table.");
+        }
+        Register(portId, table);
+    }
+
     private void EnsureImagePort(string portId)
     {
         PortDefinition port = GetPort(portId);
-        if (port.Type == PortType.Number)
+        if (port.Type is PortType.Number or PortType.Table)
         {
-            throw new InvalidOperationException($"Output '{portId}' is Number, not an image.");
+            throw new InvalidOperationException($"Output '{portId}' is {port.Type}, not an image.");
         }
     }
 

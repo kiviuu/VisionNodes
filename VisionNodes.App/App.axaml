@@ -20,6 +20,7 @@
         <SolidColorBrush x:Key="PortMaskBrush" Color="#F0C04A" />
         <SolidColorBrush x:Key="PortLabelsBrush" Color="#C678DD" />
         <SolidColorBrush x:Key="PortNumberBrush" Color="#7CC67C" />
+        <SolidColorBrush x:Key="PortTableBrush" Color="#56B6C2" />
     </Application.Resources>
 
     <Application.Styles>

@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Batch;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Analysis;
 using VisionNodes.Core.Nodes.Conversion;
 using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Segmentation;
 using VisionNodes.Core.Nodes.Thresholding;
 using static VisionNodes.Core.Tests.Nodes.NodeHarness;
 
@@ -110,6 +112,32 @@ public sealed class BatchTests : IDisposable
         Assert.Equal(["a.png,ok", "b.png,ok", "c.png,ok", "d_broken.png,failed"],
             lines.Skip(1).Select(line => string.Join(',', line.Split(',').Take(2))));
         Assert.Equal(["1", "2", "3"], lines.Skip(1).Take(3).Select(line => line.Split(',')[objects]));
+    }
+
+    [Fact]
+    public async Task Run_WithObjectFeatures_WritesOneRowPerObject_InFileOrder()
+    {
+        WriteImage("a.png", squares: 1);
+        WriteImage("b.png", squares: 3);
+        WriteImage("c.png", squares: 2);
+        Graph graph = Pipeline(out _);
+        Node otsu = graph.Nodes.OfType<OtsuThresholdNode>().Single();
+        var components = graph.AddNode(new ConnectedComponentsNode());
+        var features = graph.AddNode(new ObjectFeaturesNode());
+        graph.Connect(otsu.Id, ThresholdNodeBase.MaskPort, components.Id, ConnectedComponentsNode.InputPort);
+        graph.Connect(components.Id, ConnectedComponentsNode.LabelsPort, features.Id, ObjectFeaturesNode.InputPort);
+        BatchPlan plan = Plan(graph);
+
+        await BatchRunner.RunAsync(plan, new BatchOptions { MaxParallelism = 3 });
+
+        TableExport export = Assert.Single(plan.Tables);
+        Assert.Equal("objects.csv", Path.GetFileName(export.FilePath));
+        string[] lines = File.ReadAllLines(export.FilePath);
+        Assert.Equal(["file", .. ObjectFeatures.Columns(false)], lines[0].Split(','));
+        // 1 + 3 + 2 objects, grouped by file in file order; the area of every square is 20 x 20.
+        Assert.Equal(["a.png", "b.png", "b.png", "b.png", "c.png", "c.png"], lines.Skip(1).Select(l => l.Split(',')[0]));
+        int area = Array.IndexOf(lines[0].Split(','), ObjectFeatures.Area);
+        Assert.All(lines.Skip(1), l => Assert.Equal("400", l.Split(',')[area]));
     }
 
     [Fact]

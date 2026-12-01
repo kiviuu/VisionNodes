@@ -12,6 +12,9 @@ public sealed record BatchItem(int Index, string SourcePath, string OutputPath);
 /// <summary>One CSV column: a Number output of some node, e.g. "Measure objects / Objects".</summary>
 public sealed record MeasurementColumn(OutputRef Output, string Header);
 
+/// <summary>A Table output written to its own CSV file (objects.csv): one row per object of every image.</summary>
+public sealed record TableExport(OutputRef Output, string FilePath, IReadOnlyList<string> Columns);
+
 /// <summary>
 /// Everything a batch run needs, worked out and CHECKED before the first image is touched:
 /// the source node, the list of files, the output path of every file, the CSV columns.
@@ -32,8 +35,9 @@ public sealed class BatchPlan
 
     private BatchPlan(GraphSnapshot snapshot, Guid sourceNodeId, OutputRef result, string sourceFolder,
         string outputFolder, OutputFormat format, IReadOnlyList<BatchItem> items, string? csvPath,
-        IReadOnlyList<MeasurementColumn> columns)
+        IReadOnlyList<MeasurementColumn> columns, IReadOnlyList<TableExport> tables)
     {
+        Tables = tables;
         Snapshot = snapshot;
         SourceNodeId = sourceNodeId;
         Result = result;
@@ -65,6 +69,9 @@ public sealed class BatchPlan
     public string? CsvPath { get; }
 
     public IReadOnlyList<MeasurementColumn> Columns { get; }
+
+    /// <summary>Per-object tables, each into its own CSV (empty when the Output node does not ask for CSV).</summary>
+    public IReadOnlyList<TableExport> Tables { get; }
 
     /// <summary>
     /// Checks the graph and prepares the run. A configuration problem is a USER error, so it is returned
@@ -129,8 +136,34 @@ public sealed class BatchPlan
 
         plan = new BatchPlan(snapshot, source.Id, new OutputRef(feeding.SourceNodeId, feeding.SourcePortId),
             Path.GetFullPath(source.Folder!), outputFolder, output.Format, items,
-            output.WriteCsv ? Path.Combine(outputFolder, CsvFileName) : null, MeasurementColumns(snapshot));
+            output.WriteCsv ? Path.Combine(outputFolder, CsvFileName) : null, MeasurementColumns(snapshot),
+            output.WriteCsv ? TableExports(snapshot, outputFolder) : []);
         return null;
+    }
+
+    /// <summary>
+    /// Every Table output gets its own file: "objects.csv" when there is one, "objects - Object features #2.csv"
+    /// style names when there are more. The columns come from the node (ITableProducer), before running.
+    /// </summary>
+    private static IReadOnlyList<TableExport> TableExports(GraphSnapshot snapshot, string outputFolder)
+    {
+        var producers = snapshot.Nodes
+            .SelectMany(node => node.Outputs.Where(p => p.Type == PortType.Table).Select(port => (Node: node, Port: port)))
+            .ToList();
+        var exports = new List<TableExport>();
+        for (int i = 0; i < producers.Count; i++)
+        {
+            (Node node, PortDefinition port) = producers[i];
+            if (node is not ITableProducer producer)
+            {
+                // A programming error in the node class (a contract test guards it), not a user error.
+                throw new InvalidOperationException($"'{node.GetType().Name}' has a Table output but does not implement ITableProducer.");
+            }
+            string name = producers.Count == 1 ? "objects.csv" : $"objects - {DisplayNameOf(node)} #{i + 1}.csv";
+            exports.Add(new TableExport(new OutputRef(node.Id, port.Id), Path.Combine(outputFolder, name),
+                producer.GetTableColumns(port.Id)));
+        }
+        return exports;
     }
 
     /// <summary>Output path of every file; rejects names that collide or would overwrite a source image.</summary>

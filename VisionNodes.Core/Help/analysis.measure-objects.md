@@ -12,6 +12,7 @@ Objects are 8-connected: diagonal neighbours belong to the same object.
 - The numbers appear on the node. In a batch run every image gets its own row in measurements.csv.
 - Remove noise first (Remove small objects): every speck is counted.
 - Touching objects are counted as one.
+- For the values of every single object (and shape features like circularity) use **Object features**.
 - Areas are in pixels: for real units multiply by the square of the pixel size (e.g. mm per pixel of your camera or microscope).
 
 ## OpenCV

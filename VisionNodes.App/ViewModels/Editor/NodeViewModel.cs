@@ -49,8 +49,12 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Outputs = node.Outputs.Select(p => new ConnectorViewModel(this, p, isInput: false)).ToList();
 
         // Preview the first IMAGE output (a node like "Measure objects" has only Number outputs).
-        PortDefinition? imagePort = node.Outputs.FirstOrDefault(p => p.Type != PortType.Number);
+        PortDefinition? imagePort = node.Outputs.FirstOrDefault(p => p.Type is not (PortType.Number or PortType.Table));
         PreviewOutput = imagePort is null ? null : new OutputRef(node.Id, imagePort.Id);
+
+        // A table (Object features) is shown in the preview area instead of an image.
+        PortDefinition? tablePort = node.Outputs.FirstOrDefault(p => p.Type == PortType.Table);
+        TableOutput = tablePort is null ? null : new OutputRef(node.Id, tablePort.Id);
 
         // One editor ViewModel per [Param] property, in declaration order.
         Parameters = descriptor.Parameters
@@ -80,6 +84,9 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
 
     /// <summary>The node's own first image output (null for nodes without one, like Output).</summary>
     public OutputRef? PreviewOutput { get; }
+
+    /// <summary>The node's Table output, if it has one.</summary>
+    public OutputRef? TableOutput { get; }
 
     /// <summary>The special, undeletable pipeline result node.</summary>
     public bool IsOutput => Node is OutputNode;
