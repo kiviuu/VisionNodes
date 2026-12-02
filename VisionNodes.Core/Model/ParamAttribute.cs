@@ -1,5 +1,12 @@
 namespace VisionNodes.Core.Model;
 
+/// <summary>Which files a FilePath parameter takes (the file dialog's filter).</summary>
+public enum FileKind
+{
+    Image,
+    Video
+}
+
 /// <summary>How a parameter should be edited and stored.</summary>
 public enum ParamKind
 {
@@ -56,6 +63,9 @@ public sealed class ParamAttribute : Attribute
     public bool Logarithmic { get; set; }
 
     public ParamKind Kind { get; set; } = ParamKind.Default;
+
+    /// <summary>For Kind = FilePath: images (default) or videos - what the file dialog offers.</summary>
+    public FileKind Files { get; set; } = FileKind.Image;
 
     public string? Description { get; set; }
 }

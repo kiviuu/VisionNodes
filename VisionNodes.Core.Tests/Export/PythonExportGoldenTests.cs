@@ -79,7 +79,8 @@ internal static class GoldenCases
     {
         var cases = new List<GoldenCase>();
         foreach (NodeDescriptor descriptor in Registry.Nodes.Where(d => !d.IsHidden
-                     && d.NodeType != typeof(LoadImageNode) && d.NodeType != typeof(ImageFolderNode) && d.NodeType != typeof(OutputNode)))
+                     && d.NodeType != typeof(LoadImageNode) && d.NodeType != typeof(ImageFolderNode)
+                     && d.NodeType != typeof(VideoNode) && d.NodeType != typeof(OutputNode)))
         {
             cases.Add(new GoldenCase($"{descriptor.TypeId}/defaults", descriptor.Create));
             foreach (ParameterDescriptor parameter in descriptor.Parameters)

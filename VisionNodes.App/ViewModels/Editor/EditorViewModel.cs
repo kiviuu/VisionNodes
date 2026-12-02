@@ -561,7 +561,16 @@ public partial class EditorViewModel : ViewModelBase
     {
         List<string> folders = paths.Where(System.IO.Directory.Exists).ToList();
         List<string> images = paths.Where(p => System.IO.File.Exists(p) && ImageFile.HasImageExtension(p)).ToList();
-        int skipped = paths.Count - folders.Count - images.Count;
+        List<string> videos = paths.Where(p => System.IO.File.Exists(p) && VideoFile.HasVideoExtension(p)).ToList();
+        int skipped = paths.Count - folders.Count - images.Count - videos.Count;
+
+        // Onto a Video node: it plays that video from now on.
+        if (target is { Node: VideoNode videoNode } && videos.Count == 1 && folders.Count == 0 && images.Count == 0)
+        {
+            Edit("Choose video", () => { videoNode.FilePath = videos[0]; target.ReloadParameters(); RequestRefresh(); });
+            StatusText = $"'{target.Title}' now reads {System.IO.Path.GetFileName(videos[0])}.";
+            return;
+        }
 
         // Onto an input node: swap what it reads instead of adding a new node next to it.
         if (target is { Node: LoadImageNode load } && images.Count == 1 && folders.Count == 0)
@@ -577,12 +586,12 @@ public partial class EditorViewModel : ViewModelBase
             return;
         }
 
-        int count = folders.Count + images.Count;
+        int count = folders.Count + images.Count + videos.Count;
         if (count == 0)
         {
             StatusText = paths.Any(p => p.EndsWith($".{FileDialogService.ProjectExtension}", StringComparison.OrdinalIgnoreCase))
                 ? "Projects are opened with File > Open project (Ctrl+O)."
-                : "Only images and folders can be dropped on the canvas.";
+                : "Only images, videos and folders can be dropped on the canvas.";
             return;
         }
 
@@ -594,6 +603,7 @@ public partial class EditorViewModel : ViewModelBase
             var added = new List<NodeViewModel>();
             int index = 0;
             foreach (Node node in folders.Select(f => (Node)new ImageFolderNode { Folder = f })
+                         .Concat(videos.Select(v => new VideoNode { FilePath = v }))
                          .Concat(images.Select(i => new LoadImageNode { FilePath = i })))
             {
                 var at = new Point(location.X + index % PerRow * ColumnStep, location.Y + index / PerRow * RowStep);

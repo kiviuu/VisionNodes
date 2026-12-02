@@ -74,6 +74,8 @@ The **Profile** tab (below the preview column) shows where the time of the last 
 ## Batch processing
 Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv (one row per image) are written to the output folder, plus objects.csv (one row per object) when the graph contains Object features.
 
+A **Video** node works the same way: a batch run processes every n-th frame of the video (between its First and Last frame) - the video is read once, in order, and the frames are processed in parallel. Each result is named after the video and the frame number (clip_0120.png), and measurements.csv gets the frame number and time as columns.
+
 ## Export to Python
 Turns nodes into a ready-to-run Python script - e.g. to prepare training data with exactly the processing you tuned here.
 - **Export**: select nodes and press Ctrl+Shift+E (or right-click > Export to Python..., or File > Export to Python...). With nothing selected: the whole graph - or, inside a group, the whole group.

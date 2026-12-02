@@ -98,7 +98,7 @@ public partial class EditorViewModel
         }
 
         // An input node gets one extra item at the top of its menu (see BrowseContextInputAsync).
-        _contextInput = item is NodeViewModel { Node: LoadImageNode or ImageFolderNode } input ? input : null;
+        _contextInput = item is NodeViewModel { Node: LoadImageNode or ImageFolderNode or VideoNode } input ? input : null;
         OnPropertyChanged(nameof(HasContextInput));
         OnPropertyChanged(nameof(ContextInputHeader));
         // ...and a Compare node gets "Open comparison window".
@@ -115,7 +115,12 @@ public partial class EditorViewModel
     /// <summary>The node menu shows "Load image..." / "Choose image folder..." - only on input nodes.</summary>
     public bool HasContextInput => _contextInput is not null;
 
-    public string ContextInputHeader => _contextInput?.Node is ImageFolderNode ? "Choose image folder..." : "Load image...";
+    public string ContextInputHeader => _contextInput?.Node switch
+    {
+        ImageFolderNode => "Choose image folder...",
+        VideoNode => "Choose video...",
+        _ => "Load image..."
+    };
 
     /// <summary>
     /// Node menu "Load image..." / "Choose image folder...": picks the file or folder for the node the menu was
@@ -131,7 +136,9 @@ public partial class EditorViewModel
         // The node's path parameter, found through its descriptor: the same one the panel's "..." button edits.
         ParameterDescriptor path = node.Descriptor.Parameters.First(p => p.Kind is ParamKind.FilePath or ParamKind.FolderPath);
         bool isFolder = path.Kind == ParamKind.FolderPath;
-        string? selected = isFolder ? await _dialogs.PickFolderAsync() : await _dialogs.OpenImageAsync();
+        string? selected = isFolder ? await _dialogs.PickFolderAsync()
+            : path.Files == FileKind.Video ? await _dialogs.OpenVideoAsync()
+            : await _dialogs.OpenImageAsync();
 
         // Cancelled - or the node is gone while the dialog was open (an undo replaces all node ViewModels).
         if (selected is null || !Nodes.Contains(node))

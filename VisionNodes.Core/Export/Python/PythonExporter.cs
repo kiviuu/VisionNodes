@@ -83,7 +83,14 @@ public static class PythonExporter
 
         // ---- the pipeline function ----
 
-        private sealed record Parameter(string Name, OutputRef Source, PortType Type, string? DefaultPath, string? Filter);
+        private sealed record Parameter(string Name, OutputRef Source, PortType Type, string? DefaultPath, string? Filter)
+        {
+            /// <summary>Set when the parameter comes from a Video node (its image, frame or time output).</summary>
+            public VideoNode? Video { get; init; }
+        }
+
+        // Nodes that READ the data the pipeline works on: in pipeline() they become its parameters.
+        private static bool IsSource(Node node) => node is LoadImageNode or ImageFolderNode or VideoNode;
 
         private sealed record Result(string Name, string Expression, PortType Type, OutputNode? Output);
 
@@ -106,20 +113,27 @@ public static class PythonExporter
                 string wanted = sourceNode switch
                 {
                     LoadImageNode or ImageFolderNode => "image",
+                    VideoNode => source.PortId switch { VideoNode.FramePort => "frame", VideoNode.TimePort => "time", _ => "image" },
                     GroupInputNode => sourceNode.FindOutput(source.PortId)!.DisplayName,
                     _ => OutputName(sourceNode, source.PortId)
                 };
                 string name = names.Take(wanted);
                 parameterOf[source] = name;
                 parameters.Add(new Parameter(name, source, TypeOf(source),
-                    sourceNode switch { LoadImageNode load => load.FilePath, ImageFolderNode folder => folder.Folder, _ => null },
-                    (sourceNode as ImageFolderNode)?.Filter));
+                    sourceNode switch
+                    {
+                        LoadImageNode load => load.FilePath,
+                        ImageFolderNode folder => folder.Folder,
+                        VideoNode video => video.FilePath,
+                        _ => null
+                    },
+                    (sourceNode as ImageFolderNode)?.Filter) { Video = sourceNode as VideoNode });
                 return name;
             }
 
             var scope = new Scope(level, members, names, body,
                 Outside: wire => ParameterFor(new OutputRef(wire.SourceNodeId, wire.SourcePortId), level.FindNode(wire.SourceNodeId)!),
-                Source: node => ParameterFor(new OutputRef(node.Id, node.Outputs[0].Id), node),
+                Source: (node, port) => ParameterFor(new OutputRef(node.Id, port), node),
                 IsPipeline: true);
             Dictionary<OutputRef, string?> values = WriteScope(scope);
 
@@ -146,7 +160,7 @@ public static class PythonExporter
 
             var results = new List<Result>();
             bool withOutput = outputs.Count > 0, anyLeaving = leaving.Count > 0;
-            foreach (Node node in members.Where(n => n is not (LoadImageNode or ImageFolderNode or OutputNode or RerouteNode)))
+            foreach (Node node in members.Where(n => !IsSource(n) && n is not (OutputNode or RerouteNode)))
             {
                 foreach (PortDefinition port in node.Outputs)
                 {
@@ -175,9 +189,11 @@ public static class PythonExporter
         // ---- one graph level: the pipeline or a group's content ----
 
         /// <param name="Outside">The Python expression of a wire coming from outside this scope.</param>
-        /// <param name="Source">For a Load image / Image folder node in the pipeline: the parameter it becomes.</param>
+        /// <param name="Source">
+        /// For a source node (Load image, Image folder, Video) in the pipeline: the parameter one of its outputs becomes.
+        /// </param>
         private sealed record Scope(Graph Graph, List<Node> Members, PythonNames Names, CodeWriter Code,
-            Func<Connection, string?> Outside, Func<Node, string> Source, bool IsPipeline)
+            Func<Connection, string?> Outside, Func<Node, string, string> Source, bool IsPipeline)
         {
             public List<(OutputNode Node, string? Expression)> OutputNodes { get; } = new();
         }
@@ -197,9 +213,20 @@ public static class PythonExporter
             string? InputOf(Node node, PortDefinition input)
             {
                 Connection? wire = scope.Graph.GetInputConnection(node.Id, input.Id);
-                return wire is null ? null
-                    : memberIds.Contains(wire.SourceNodeId) ? values[new OutputRef(wire.SourceNodeId, wire.SourcePortId)]
-                    : scope.Outside(wire);
+                if (wire is null)
+                {
+                    return null;
+                }
+                if (!memberIds.Contains(wire.SourceNodeId))
+                {
+                    return scope.Outside(wire);
+                }
+                // A source node in the pipeline: the output in use becomes a parameter - only when something uses it,
+                // so a video's frame number appears in pipeline() only if the graph needs it.
+                Node source = scope.Graph.FindNode(wire.SourceNodeId)!;
+                return scope.IsPipeline && IsSource(source)
+                    ? scope.Source(source, wire.SourcePortId)
+                    : values[new OutputRef(wire.SourceNodeId, wire.SourcePortId)];
             }
 
             bool first = true;
@@ -211,10 +238,9 @@ public static class PythonExporter
                     values[new OutputRef(reroute.Id, RerouteNode.OutputPort)] = InputOf(reroute, reroute.Inputs[0]);
                     continue;
                 }
-                if (node is LoadImageNode or ImageFolderNode && scope.IsPipeline)
+                if (IsSource(node) && scope.IsPipeline)
                 {
-                    values[new OutputRef(node.Id, node.Outputs[0].Id)] = scope.Source(node); // a parameter: nothing to compute
-                    continue;
+                    continue; // parameters of pipeline(), created when used (InputOf): nothing to compute
                 }
                 if (!first)
                 {
@@ -261,6 +287,15 @@ public static class PythonExporter
                     code.Line($"# {CommentText(title)}");
                     _parts.UseHelper("_read_image");
                     code.Line($"{outputs[LoadImageNode.OutputPort]} = _read_image({String(load.FilePath)})");
+                    SetAll("read");
+                    return;
+
+                case VideoNode video:
+                    code.Line($"# {CommentText(title)} (inside a group: the frame the app previews)");
+                    _parts.UseHelper("_read_video_frame");
+                    code.Line($"{outputs[VideoNode.OutputPort]}, {outputs[VideoNode.TimePort]} = " +
+                              $"_read_video_frame({String(video.FilePath)}, {Int(video.PreviewFrame)})");
+                    code.Line($"{outputs[VideoNode.FramePort]} = {Float(video.PreviewFrame)}");
                     SetAll("read");
                     return;
 
@@ -372,7 +407,7 @@ public static class PythonExporter
             List<Node> members = group.Inner.Nodes.Where(n => n is not (GroupInputNode or GroupOutputNode)).ToList();
             var scope = new Scope(group.Inner, members, names, body,
                 Outside: wire => wire.SourceNodeId == group.InputNode.Id ? parameters[wire.SourcePortId] : null,
-                Source: _ => throw new InvalidOperationException("Not in the pipeline."),
+                Source: (_, _) => throw new InvalidOperationException("Not in the pipeline."),
                 IsPipeline: false);
             Dictionary<OutputRef, string?> values = WriteScope(scope);
 
@@ -431,31 +466,44 @@ public static class PythonExporter
             var code = new CodeWriter();
             code.Line("def main():");
             code.Indent = 1;
-            List<Parameter> fromFiles = pipeline.Parameters.Where(p => p.Type.IsImageChain()).ToList();
-            List<Parameter> notFromFiles = pipeline.Parameters.Where(p => !p.Type.IsImageChain()).ToList();
-            if (notFromFiles.Count > 0)
+            List<Parameter> images = pipeline.Parameters.Where(p => p.Type.IsImageChain()).ToList();
+            List<Parameter> numbers = pipeline.Parameters.Where(p => !p.Type.IsImageChain()).ToList();
+            // A video's frame / time are numbers the command line knows (it reads the frames); other numbers it does not.
+            List<Parameter> unknown = numbers.Where(p => p.Video is null).ToList();
+            if (unknown.Count > 0)
             {
                 code.Line($"raise SystemExit({String(
-                    $"pipeline() also needs {string.Join(", ", notFromFiles.Select(p => $"'{p.Name}' ({TypeText(p.Type)})"))}, " +
+                    $"pipeline() also needs {string.Join(", ", unknown.Select(p => $"'{p.Name}' ({TypeText(p.Type)})"))}, " +
                     "which cannot be read from an image file - call pipeline() from your own code.")})");
                 return code;
             }
             _parts.Import("import argparse");
-            _parts.UseHelper("_read_image");
-            _parts.UseHelper("_image_files");
-            _parts.UseHelper("_write_image");
             _parts.Import("from pathlib import Path");
+            _parts.UseHelper("_write_image");
 
-            Parameter? batch = fromFiles.FirstOrDefault();
+            Parameter? batch = images.FirstOrDefault();
+            VideoNode? video = batch?.Video;
             OutputNode? outputNode = pipeline.Results.FirstOrDefault(r => r.Output is not null)?.Output;
-            code.Line("parser = argparse.ArgumentParser(description=\"Runs the exported VisionNodes pipeline on one image \"");
-            code.Line("                                              \"or on every image of a folder.\")");
+            code.Line(video is null
+                ? "parser = argparse.ArgumentParser(description=\"Runs the exported VisionNodes pipeline on one image \""
+                : "parser = argparse.ArgumentParser(description=\"Runs the exported VisionNodes pipeline on frames of a video \"");
+            code.Line(video is null
+                ? "                                              \"or on every image of a folder.\")"
+                : "                                              \"(as the app's batch run does).\")");
             if (batch is not null)
             {
                 code.Line($"parser.add_argument(\"{batch.Name}\", nargs=\"?\", default={String(batch.DefaultPath)},");
-                code.Line("                    help=\"an image file, or a folder of images\")");
+                code.Line(video is null
+                    ? "                    help=\"an image file, or a folder of images\")"
+                    : "                    help=\"a video file\")");
             }
-            foreach (Parameter extra in fromFiles.Skip(1))
+            if (video is not null)
+            {
+                code.Line($"parser.add_argument(\"--step\", type=int, default={Int(video.Step)}, help=\"every n-th frame\")");
+                code.Line($"parser.add_argument(\"--first\", type=int, default={Int(video.First)}, help=\"the first frame\")");
+                code.Line($"parser.add_argument(\"--last\", type=int, default={Int(video.Last)}, help=\"the last frame (0 = to the end)\")");
+            }
+            foreach (Parameter extra in images.Skip(1))
             {
                 code.Line($"parser.add_argument(\"--{extra.Name}\", default={String(extra.DefaultPath)},");
                 code.Line($"                    help=\"image file for '{extra.Name}' (the same for every image)\")");
@@ -463,34 +511,54 @@ public static class PythonExporter
             code.Line($"parser.add_argument(\"-o\", \"--output\", default={String(outputNode?.Folder ?? "results")},");
             code.Line("                    help=\"folder for the results (created when missing)\")");
             code.Line("args = parser.parse_args()");
-            foreach (Parameter parameter in fromFiles)
+            foreach (Parameter parameter in images)
             {
-                string argument = $"args.{parameter.Name}";
-                code.Line($"if {argument} is None:");
-                code.Line($"    parser.error(\"give an image for '{parameter.Name}'\")");
+                code.Line($"if args.{parameter.Name} is None:");
+                code.Line($"    parser.error(\"give {(parameter.Video is null ? "an image" : "a video")} for '{parameter.Name}'\")");
             }
-            if (batch is not null)
+
+            // The items to process: (name stem, extension, label for messages, image, frame number, time) each.
+            if (video is not null)
             {
+                _parts.UseHelper("_video_plan");
+                _parts.UseHelper("_video_frames");
+                code.Line($"video = Path(args.{batch!.Name})");
+                code.Line("frames, fps = _video_plan(video, args.first, args.last, args.step)");
+                code.Line("frame_digits = len(str(frames[-1]))");
+                code.Line("count = len(frames)");
+                code.Line("items = ((f\"{video.stem}_{str(f).zfill(frame_digits)}\", video.suffix.lstrip(\".\"), f\"{video.name} #{f}\",");
+                code.Line("          image, f, f / fps if fps > 0 else 0.0) for f, image in _video_frames(video, frames))");
+            }
+            else if (batch is not null)
+            {
+                _parts.UseHelper("_read_image");
+                _parts.UseHelper("_image_files");
                 code.Line($"files = _image_files(args.{batch.Name}, {String(batch.Filter ?? "")})");
                 code.Line("if not files:");
                 code.Line("    parser.error(\"no images found\")");
+                code.Line("count = len(files)");
+                code.Line("items = ((path.stem, path.suffix.lstrip(\".\"), path.name, _read_image(path), None, None) for path in files)");
             }
             else
             {
-                code.Line("files = [Path(\"result\")]  # nothing to read: the pipeline runs once");
+                code.Line("count = 1  # nothing to read: the pipeline runs once");
+                code.Line("items = [(\"result\", \"\", \"result\", None, None, None)]");
             }
-            foreach (Parameter extra in fromFiles.Skip(1))
+            foreach (Parameter extra in images.Skip(1))
             {
+                _parts.UseHelper("_read_image");
                 code.Line($"{extra.Name} = _read_image(args.{extra.Name})");
             }
             code.Line("folder = Path(args.output)");
-            code.Line("digits = len(str(len(files)))");
+            code.Line("digits = len(str(count))");
             code.Line("measurements = []");
-            code.Line("for index, path in enumerate(files, start=1):");
+            code.Line("for index, (stem, ext, label, image, frame, time) in enumerate(items, start=1):");
             code.Indent = 2;
-            string arguments = string.Join(", ", fromFiles.Select((p, i) => i == 0 ? "_read_image(path)" : p.Name));
-            code.Line($"results = pipeline({arguments})");
-            code.Line("numbers = {\"file\": path.name}");
+            string Argument(Parameter p, int i) => p.Video is not null
+                ? p.Source.PortId switch { VideoNode.FramePort => "float(frame)", VideoNode.TimePort => "time", _ => "image" }
+                : i == 0 ? "image" : p.Name;
+            code.Line($"results = pipeline({string.Join(", ", pipeline.Parameters.Select((p, i) => Argument(p, images.IndexOf(p))))})");
+            code.Line("numbers = {\"file\": label}");
             code.Line("for name, value in results.items():");
             code.Indent = 3;
             code.Line("if value is None:");
@@ -500,9 +568,11 @@ public static class PythonExporter
                 // The Output node's batch settings: file name pattern and format, as the app's batch run.
                 string extension = Batch.BatchPlan.ExtensionOf(outputNode.Format);
                 code.Line("if name == \"output\":");
-                code.Line($"    file_name = ({String(outputNode.FileName)}.replace(\"{{name}}\", path.stem)");
-                code.Line("                 .replace(\"{ext}\", path.suffix.lstrip(\".\"))");
-                code.Line($"                 .replace(\"{{index}}\", str(index).zfill(digits))) + {String(extension)}");
+                code.Line($"    file_name = ({String(outputNode.FileName)}.replace(\"{{name}}\", stem).replace(\"{{ext}}\", ext)");
+                code.Line("                 .replace(\"{index}\", str(index).zfill(digits))");
+                code.Line(video is null
+                    ? $"                 .replace(\"{{frame}}\", \"\")) + {String(extension)}"
+                    : $"                 .replace(\"{{frame}}\", str(frame).zfill(frame_digits))) + {String(extension)}");
                 code.Line("    _write_image(folder / file_name, value)");
                 code.Line("elif isinstance(value, np.ndarray):");
             }
@@ -510,19 +580,19 @@ public static class PythonExporter
             {
                 code.Line("if isinstance(value, np.ndarray):");
             }
-            code.Line("    _write_image(folder / f\"{path.stem}_{name}.png\", value)");
+            code.Line("    _write_image(folder / f\"{stem}_{name}.png\", value)");
             if (_parts.Helpers.Any(h => h.Name == "Table"))
             {
                 _parts.UseHelper("_write_table");
                 code.Line("elif isinstance(value, Table):");
-                code.Line("    _write_table(folder / f\"{path.stem}_{name}.csv\", value)");
+                code.Line("    _write_table(folder / f\"{stem}_{name}.csv\", value)");
             }
             code.Line("else:");
             code.Line("    numbers[name] = value");
             code.Indent = 2;
             code.Line("if len(numbers) > 1:");
             code.Line("    measurements.append(numbers)");
-            code.Line("print(f\"{index}/{len(files)}: {path.name}\")");
+            code.Line("print(f\"{index}/{count}: {label}\")");
             code.Indent = 1;
             code.Line("if measurements:");
             _parts.Import("import csv");

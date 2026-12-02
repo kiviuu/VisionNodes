@@ -25,6 +25,7 @@ public sealed class ParameterDescriptor
         Min = attribute.Min;
         Max = attribute.Max;
         Kind = attribute.Kind;
+        Files = attribute.Files;
         IsLogarithmic = attribute.Logarithmic;
         Choices = ValueType.IsEnum ? ReadChoices(ValueType) : [];
     }
@@ -66,6 +67,9 @@ public sealed class ParameterDescriptor
     public double Max { get; }
 
     public ParamKind Kind { get; }
+
+    /// <summary>For a file path: which files the file dialog offers.</summary>
+    public FileKind Files { get; }
 
     /// <summary>The value of a freshly created node (boxed; null for an unset path).</summary>
     public object? DefaultValue { get; }

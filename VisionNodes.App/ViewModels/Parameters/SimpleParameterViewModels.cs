@@ -91,9 +91,10 @@ public sealed partial class PathParameterViewModel(Node node, ParameterDescripto
     [RelayCommand]
     private async Task BrowseAsync()
     {
-        // Only image files are picked today (the one FilePath parameter is LoadImageNode.FilePath).
-        // A generic file filter can be added to [Param] when a node needs other files.
-        string? selected = IsFolder ? await dialogs.PickFolderAsync() : await dialogs.OpenImageAsync();
+        // [Param(Files = ...)] says which files: images (Load image) or videos (Video).
+        string? selected = IsFolder ? await dialogs.PickFolderAsync()
+            : Descriptor.Files == FileKind.Video ? await dialogs.OpenVideoAsync()
+            : await dialogs.OpenImageAsync();
         if (selected is not null)
         {
             Path = selected;

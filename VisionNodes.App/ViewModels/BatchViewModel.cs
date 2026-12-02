@@ -29,7 +29,9 @@ public sealed partial class BatchViewModel : ViewModelBase
         Failures.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasFailures));
         if (plan is not null)
         {
-            SourceText = $"{plan.Items.Count} image(s) from {plan.SourceFolder}";
+            SourceText = plan.IsVideo
+                ? $"{plan.Items.Count} frame(s) of {System.IO.Path.GetFileName(plan.Items[0].SourcePath)}"
+                : $"{plan.Items.Count} image(s) from {plan.SourceFolder}";
             TargetText = $"{FormatName(plan.Format)} files to {plan.OutputFolder}" +
                          (plan.CsvPath is null ? "" : $", measurements in {BatchPlan.CsvFileName}");
             Total = plan.Items.Count;
@@ -99,7 +101,7 @@ public sealed partial class BatchViewModel : ViewModelBase
 
             foreach (BatchFailure failure in summary.Failures)
             {
-                Failures.Add($"{Path.GetFileName(failure.SourcePath)}: {failure.Message}");
+                Failures.Add($"{failure.Label}: {failure.Message}");
             }
             string time = $"{summary.Elapsed.TotalSeconds:0.0} s";
             ResultText = summary.Cancelled

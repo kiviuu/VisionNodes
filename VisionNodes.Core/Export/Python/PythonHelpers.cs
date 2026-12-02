@@ -659,6 +659,62 @@ internal static class PythonHelpers
                 return cv2.copyMakeBorder(image, top, bottom, left, right, border, value=value)
             """");
 
+        // ---- video ----
+
+        Add("_video_plan", """"
+            def _video_plan(path, first, last, step):
+                """The frame numbers to process - every step-th from first to last (0 = the end) - and the frame rate."""
+                capture = cv2.VideoCapture(str(path))
+                if not capture.isOpened():
+                    raise ValueError(f"'{Path(path).name}' cannot be opened as a video.")
+                count, fps = int(capture.get(cv2.CAP_PROP_FRAME_COUNT)), capture.get(cv2.CAP_PROP_FPS)
+                capture.release()
+                if count <= 0:
+                    raise ValueError("The video does not tell how many frames it has.")
+                end = min(last, count - 1) if last > 0 else count - 1
+                if first < 0 or first > end:
+                    raise ValueError(f"The first frame ({first}) lies after the last one ({end}); the video has {count} frames.")
+                return list(range(first, end + 1, step)), fps
+            """", imports: ["from pathlib import Path"]);
+
+        Add("_video_frames", """"
+            def _video_frames(path, frames):
+                """(frame number, image) for the given frames, read IN ORDER: the frames between are only grabbed."""
+                capture = cv2.VideoCapture(str(path))
+                try:
+                    position = frames[0] if frames else 0
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, position)  # one jump to the first wanted frame
+                    for wanted in frames:
+                        while position < wanted:
+                            if not capture.grab():
+                                return
+                            position += 1
+                        ok, image = capture.read()
+                        position += 1
+                        if not ok or image is None:
+                            return  # the container's frame count was an estimate
+                        yield wanted, image
+                finally:
+                    capture.release()
+            """");
+
+        Add("_read_video_frame", """"
+            def _read_video_frame(path, frame):
+                """One frame of a video (seeking to it) and its time in seconds."""
+                capture = cv2.VideoCapture(str(path))
+                try:
+                    if not capture.isOpened():
+                        raise ValueError(f"'{Path(path).name}' cannot be opened as a video.")
+                    fps = capture.get(cv2.CAP_PROP_FPS)
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, frame)
+                    ok, image = capture.read()
+                    if not ok or image is None:
+                        raise ValueError(f"The video has no frame {frame}.")
+                    return image, frame / fps if fps > 0 else 0.0
+                finally:
+                    capture.release()
+            """", imports: ["from pathlib import Path"]);
+
         // ---- files (the command line part) ----
 
         Add("_read_image", """"

@@ -27,6 +27,24 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         AppleUniformTypeIdentifiers = ["public.json"]
     };
 
+    private static readonly FilePickerFileType Videos = new("Videos")
+    {
+        Patterns = ["*.mp4", "*.avi", "*.mov", "*.mkv", "*.wmv", "*.webm", "*.m4v", "*.mpg", "*.mpeg"],
+        MimeTypes = ["video/*"],
+        AppleUniformTypeIdentifiers = ["public.movie"]
+    };
+
+    public async Task<string?> OpenVideoAsync()
+    {
+        IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open video",
+            AllowMultiple = false,
+            FileTypeFilter = [Videos]
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
     public async Task<string?> OpenImageAsync()
     {
         // StorageProvider is Avalonia's cross-platform file access: native dialogs on every OS,

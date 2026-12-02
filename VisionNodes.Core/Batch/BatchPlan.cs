@@ -7,7 +7,14 @@ namespace VisionNodes.Core.Batch;
 
 /// <summary>One image of a batch run: where it comes from and where its result goes.</summary>
 /// <param name="Index">0-based position in the run (= row of the CSV).</param>
-public sealed record BatchItem(int Index, string SourcePath, string OutputPath);
+public sealed record BatchItem(int Index, string SourcePath, string OutputPath)
+{
+    /// <summary>For a video source: the frame this item processes; null for an image file.</summary>
+    public int? Frame { get; init; }
+
+    /// <summary>How the item is called in progress, errors and CSV files: "a.png" or "clip.mp4 #120".</summary>
+    public string Label => Frame is { } frame ? $"{Path.GetFileName(SourcePath)} #{frame}" : Path.GetFileName(SourcePath);
+}
 
 /// <summary>One CSV column: a Number output of some node, e.g. "Measure objects / Objects".</summary>
 public sealed record MeasurementColumn(OutputRef Output, string Header);
@@ -73,6 +80,9 @@ public sealed class BatchPlan
     /// <summary>Per-object tables, each into its own CSV (empty when the Output node does not ask for CSV).</summary>
     public IReadOnlyList<TableExport> Tables { get; }
 
+    /// <summary>The source is a Video node: the items are its frames, read in order by one reader.</summary>
+    public bool IsVideo { get; private init; }
+
     /// <summary>
     /// Checks the graph and prepares the run. A configuration problem is a USER error, so it is returned
     /// as a message (null plan), not thrown - the same rule as Graph.Connect / ConnectResult.
@@ -88,14 +98,15 @@ public sealed class BatchPlan
     {
         plan = null;
 
-        List<ImageFolderNode> sources = snapshot.Nodes.OfType<ImageFolderNode>().ToList();
+        // The source: an image folder OR a video - exactly one of them.
+        List<Node> sources = snapshot.Nodes.Where(n => n is ImageFolderNode or VideoNode).ToList();
         if (sources.Count != 1)
         {
             return sources.Count == 0
-                ? "Add an 'Image folder' node: a batch run processes every image of its folder."
-                : $"The graph has {sources.Count} 'Image folder' nodes; a batch run needs exactly one.";
+                ? "Add an 'Image folder' node (or a 'Video' node): a batch run processes every image of its folder (or frames of the video)."
+                : $"The graph has {sources.Count} 'Image folder' / 'Video' nodes; a batch run needs exactly one.";
         }
-        ImageFolderNode source = sources[0];
+        Node source = sources[0];
 
         List<OutputNode> outputNodes = snapshot.Nodes.OfType<OutputNode>().ToList();
         if (outputNodes.Count != 1)
@@ -113,31 +124,47 @@ public sealed class BatchPlan
             return "Connect something to the Output node: that image is what a batch run saves.";
         }
 
-        IReadOnlyList<string> files;
+        // What to process: the folder's files, or the video's frames - one (path, frame) per item.
+        List<(string Path, int? Frame)> sourceItems;
+        string sourceFolder;
         try
         {
-            files = source.GetFiles();
+            if (source is VideoNode video)
+            {
+                string path = Path.GetFullPath(video.FilePath ?? "");
+                sourceItems = video.PlanFrames().Select(frame => (path, (int?)frame)).ToList();
+                sourceFolder = Path.GetDirectoryName(path)!;
+            }
+            else
+            {
+                var folder = (ImageFolderNode)source;
+                sourceItems = folder.GetFiles().Select(file => (file, (int?)null)).ToList();
+                if (sourceItems.Count == 0)
+                {
+                    return $"Image folder: no matching images in '{folder.Folder}'.";
+                }
+                sourceFolder = Path.GetFullPath(folder.Folder!);
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            return $"Image folder: {ex.Message}";
-        }
-        if (files.Count == 0)
-        {
-            return $"Image folder: no matching images in '{source.Folder}'.";
+            return $"{(source is VideoNode ? "Video" : "Image folder")}: {ex.Message}";
         }
 
         string outputFolder = Path.GetFullPath(output.Folder);
-        string? problem = PlanItems(files, output, outputFolder, out List<BatchItem> items);
+        string? problem = PlanItems(sourceItems, output, outputFolder, out List<BatchItem> items);
         if (problem is not null)
         {
             return problem;
         }
 
         plan = new BatchPlan(snapshot, source.Id, new OutputRef(feeding.SourceNodeId, feeding.SourcePortId),
-            Path.GetFullPath(source.Folder!), outputFolder, output.Format, items,
+            sourceFolder, outputFolder, output.Format, items,
             output.WriteCsv ? Path.Combine(outputFolder, CsvFileName) : null, MeasurementColumns(snapshot),
-            output.WriteCsv ? TableExports(snapshot, outputFolder) : []);
+            output.WriteCsv ? TableExports(snapshot, outputFolder) : [])
+        {
+            IsVideo = source is VideoNode
+        };
         return null;
     }
 
@@ -167,9 +194,10 @@ public sealed class BatchPlan
     }
 
     /// <summary>Output path of every file; rejects names that collide or would overwrite a source image.</summary>
-    private static string? PlanItems(IReadOnlyList<string> files, OutputNode output, string outputFolder,
+    private static string? PlanItems(IReadOnlyList<(string Path, int? Frame)> sources, OutputNode output, string outputFolder,
         out List<BatchItem> items)
     {
+        IReadOnlyList<string> files = sources.Select(s => s.Path).ToList();
         items = new List<BatchItem>(files.Count);
         string pattern = output.FileName;
         if (string.IsNullOrWhiteSpace(pattern))
@@ -181,12 +209,14 @@ public sealed class BatchPlan
         // everywhere - on Linux it may reject a few names that would actually work, never the other way.
         var sourcePaths = new HashSet<string>(files.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
         var usedBy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        // {index} is padded to the number of digits of the count (01..24), so the results sort correctly.
+        // {index} is padded to the number of digits of the count (01..24), so the results sort correctly;
+        // a frame number to the digits of the last frame.
         int digits = files.Count.ToString().Length;
+        int frameDigits = sources.Count > 0 && sources[^1].Frame is { } lastFrame ? lastFrame.ToString().Length : 1;
 
         for (int i = 0; i < files.Count; i++)
         {
-            string name = FormatName(pattern, files[i], i + 1, digits);
+            string name = FormatName(pattern, files[i], i + 1, digits, sources[i].Frame, frameDigits);
             if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
                 return $"Output node: the file name '{name}' contains characters that are not allowed in file names.";
@@ -203,17 +233,27 @@ public sealed class BatchPlan
                 return $"'{Path.GetFileName(usedBy[path])}' and '{Path.GetFileName(files[i])}' would both be saved as " +
                        $"'{Path.GetFileName(path)}'. Add {{ext}} or {{index}} to 'Batch: file name'.";
             }
-            items.Add(new BatchItem(i, files[i], path));
+            items.Add(new BatchItem(i, files[i], path) { Frame = sources[i].Frame });
         }
         return null;
     }
 
     /// <summary>"{name}_mask" for "C:\in\cell.tif" (item 3 of 24) -> "cell_mask"; {index} -> "03", {ext} -> "tif".</summary>
-    public static string FormatName(string pattern, string sourcePath, int index, int digits) =>
-        pattern
-            .Replace("{name}", Path.GetFileNameWithoutExtension(sourcePath), StringComparison.Ordinal)
+    /// <summary>
+    /// The output file name (without extension) for an item. For a video frame {name} is the video's name with the
+    /// frame number ("clip_0120"), so the default pattern gives every frame its own file; {frame} is the number alone.
+    /// </summary>
+    public static string FormatName(string pattern, string sourcePath, int index, int digits, int? frame = null,
+        int frameDigits = 1)
+    {
+        string stem = Path.GetFileNameWithoutExtension(sourcePath);
+        string frameText = frame?.ToString().PadLeft(frameDigits, '0') ?? "";
+        return pattern
+            .Replace("{name}", frame is null ? stem : $"{stem}_{frameText}", StringComparison.Ordinal)
             .Replace("{ext}", Path.GetExtension(sourcePath).TrimStart('.'), StringComparison.Ordinal)
-            .Replace("{index}", index.ToString().PadLeft(digits, '0'), StringComparison.Ordinal);
+            .Replace("{index}", index.ToString().PadLeft(digits, '0'), StringComparison.Ordinal)
+            .Replace("{frame}", frameText, StringComparison.Ordinal);
+    }
 
     public static string ExtensionOf(OutputFormat format) => format switch
     {

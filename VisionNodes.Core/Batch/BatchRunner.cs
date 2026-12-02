@@ -29,7 +29,11 @@ public sealed record BatchOptions
 /// <summary>Progress after each finished image.</summary>
 public readonly record struct BatchProgress(int Completed, int Total, int Failed, string LastFile);
 
-public sealed record BatchFailure(string SourcePath, string Message);
+public sealed record BatchFailure(string SourcePath, string Message)
+{
+    /// <summary>"a.png" or "clip.mp4 #120" (see BatchItem.Label).</summary>
+    public string Label { get; init; } = Path.GetFileName(SourcePath);
+}
 
 /// <summary>What happened in a run.</summary>
 /// <param name="Cancelled">True when the caller cancelled; <paramref name="Completed"/> images were finished.</param>
@@ -101,11 +105,18 @@ public static class BatchRunner
         try
         {
             var parallel = new ParallelOptions { MaxDegreeOfParallelism = options.MaxParallelism, CancellationToken = stop.Token };
-            await Parallel.ForEachAsync(plan.Items, parallel, async (item, token) =>
+            if (plan.IsVideo)
             {
-                BatchItemResult result = Process(plan, item, caches, options, token);
-                await results.Writer.WriteAsync(result, token).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+                await RunVideoAsync(plan, options, parallel, caches, results.Writer, stop.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                await Parallel.ForEachAsync(plan.Items, parallel, async (item, token) =>
+                {
+                    BatchItemResult result = Process(plan, item, null, caches, options, token);
+                    await results.Writer.WriteAsync(result, token).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -128,8 +139,132 @@ public static class BatchRunner
     }
 
     /// <summary>One image: runs on a worker (thread-pool) thread. Errors become a failed result.</summary>
-    private static BatchItemResult Process(BatchPlan plan, BatchItem item, ConcurrentBag<EvaluationCache> caches,
-        BatchOptions options, CancellationToken token)
+    /// <summary>
+    /// A video: producer - consumers. ONE reader decodes the video in order (Grab for the frames in between,
+    /// Retrieve only for the wanted ones) and puts the frames into a small bounded channel; the workers take them
+    /// out and evaluate the graph in parallel, as for files.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Why not let every worker seek to its frame: in a compressed video a frame can only be decoded from the
+    /// previous key frame on - N workers seeking would decode the same stretches N times, and seeking is not
+    /// exact for every format. Reading in order is exact and decodes every frame once.
+    /// </para>
+    /// <para>
+    /// The channel is BOUNDED (two frames per worker): a fast reader waits when the workers are busy, so a long
+    /// 4K video never fills the memory with decoded frames. Every frame that was read is disposed exactly once:
+    /// by the worker after processing, or below if the run stops first.
+    /// </para>
+    /// </remarks>
+    private static async Task RunVideoAsync(BatchPlan plan, BatchOptions options, ParallelOptions parallel,
+        ConcurrentBag<EvaluationCache> caches, ChannelWriter<BatchItemResult> results, CancellationToken token)
+    {
+        Channel<(BatchItem Item, VideoFrame? Frame)> frames = Channel.CreateBounded<(BatchItem, VideoFrame?)>(
+            new BoundedChannelOptions(options.MaxParallelism * 2) { SingleWriter = true });
+        // The reader's own stop: cancelled in any case when the workers are done - also when they stopped with an
+        // error (then nobody would ever make room in the channel again, and the reader would wait forever).
+        using var readerStop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task reader = Task.Run(() => ReadFramesAsync(plan, frames.Writer, readerStop.Token), readerStop.Token);
+        try
+        {
+            await Parallel.ForEachAsync(frames.Reader.ReadAllAsync(token), parallel, async (work, workerToken) =>
+            {
+                BatchItemResult result;
+                try
+                {
+                    result = work.Frame is null
+                        ? new BatchItemResult(work.Item, $"The video ended before frame {work.Item.Frame}.",
+                            new double?[plan.Columns.Count], new MeasurementTable?[plan.Tables.Count])
+                        : Process(plan, work.Item, work.Frame, caches, options, workerToken);
+                }
+                finally
+                {
+                    work.Frame?.Image.Dispose();
+                }
+                await results.WriteAsync(result, workerToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            // First make sure the reader has stopped - only then can no frame arrive after the cleanup below.
+            await readerStop.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await reader.ConfigureAwait(false);
+            }
+            catch
+            {
+                // Its error (if any) was already passed to the workers through the channel; here it only has to end.
+            }
+            // Stopped early: frames read but never processed are still ours to free.
+            while (frames.Reader.TryRead(out (BatchItem Item, VideoFrame? Frame) left))
+            {
+                left.Frame?.Image.Dispose();
+            }
+        }
+    }
+
+    /// <summary>The producer: every planned frame in order, or null for those past the video's real end.</summary>
+    private static async Task ReadFramesAsync(BatchPlan plan, ChannelWriter<(BatchItem, VideoFrame?)> writer,
+        CancellationToken token)
+    {
+        Exception? failure = null;
+        try
+        {
+            using VideoCapture capture = VideoFile.Open(plan.Items[0].SourcePath);
+            double fps = capture.Fps;
+            int position = plan.Items[0].Frame!.Value;
+            capture.Set(VideoCaptureProperties.PosFrames, position); // jump to the first wanted frame once
+            bool ended = false;
+            foreach (BatchItem item in plan.Items)
+            {
+                token.ThrowIfCancellationRequested();
+                int wanted = item.Frame!.Value;
+                while (!ended && position < wanted)
+                {
+                    ended = !capture.Grab(); // decode without converting: the cheap way to skip a frame
+                    position++;
+                }
+                VideoFrame? frame = null;
+                if (!ended)
+                {
+                    var image = new Mat();
+                    if (capture.Read(image) && !image.Empty())
+                    {
+                        frame = new VideoFrame(image, wanted, VideoFile.TimeOf(wanted, fps));
+                    }
+                    else
+                    {
+                        image.Dispose();
+                        ended = true; // the container's frame count was an estimate
+                    }
+                    position++;
+                }
+                try
+                {
+                    await writer.WriteAsync((item, frame), token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    frame?.Image.Dispose(); // never handed over: ours to free
+                    throw;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+            throw;
+        }
+        finally
+        {
+            // Complete (with the error, if any): the workers' ReadAllAsync ends instead of waiting forever.
+            writer.TryComplete(failure is OperationCanceledException ? null : failure);
+        }
+    }
+
+    private static BatchItemResult Process(BatchPlan plan, BatchItem item, VideoFrame? frame,
+        ConcurrentBag<EvaluationCache> caches, BatchOptions options, CancellationToken token)
     {
         EvaluationCache cache = caches.TryTake(out EvaluationCache? pooled) ? pooled : new EvaluationCache();
         var measurements = new double?[plan.Columns.Count];
@@ -137,8 +272,9 @@ public static class BatchRunner
         try
         {
             // This image's own copy of the source node; all other nodes are shared (read-only).
-            GraphSnapshot snapshot = plan.Snapshot.WithChangedNode<ImageFolderNode>(
-                plan.SourceNodeId, source => source.BatchFile = item.SourcePath);
+            GraphSnapshot snapshot = frame is not null
+                ? plan.Snapshot.WithChangedNode<VideoNode>(plan.SourceNodeId, source => source.BatchFrame = frame)
+                : plan.Snapshot.WithChangedNode<ImageFolderNode>(plan.SourceNodeId, source => source.BatchFile = item.SourcePath);
             GraphEvaluator.Evaluate(snapshot, cache, token);
 
             for (int i = 0; i < measurements.Length; i++)
@@ -197,10 +333,10 @@ public static class BatchRunner
                 completed++;
                 if (result.Error is not null)
                 {
-                    failures.Add(new BatchFailure(result.Item.SourcePath, result.Error));
+                    failures.Add(new BatchFailure(result.Item.SourcePath, result.Error) { Label = result.Item.Label });
                 }
                 await csv.AddAsync(result).ConfigureAwait(false);
-                progress?.Report(new BatchProgress(completed, total, failures.Count, Path.GetFileName(result.Item.SourcePath)));
+                progress?.Report(new BatchProgress(completed, total, failures.Count, result.Item.Label));
             }
             return (completed, failures);
         }
@@ -246,7 +382,7 @@ public static class BatchRunner
 
         public async Task AddAsync(BatchItemResult result)
         {
-            string file = Path.GetFileName(result.Item.SourcePath);
+            string file = result.Item.Label;
             int index = result.Item.Index;
 
             if (_measurements is not null)
