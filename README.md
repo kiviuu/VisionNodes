@@ -1,34 +1,250 @@
-# VisionNodes
+<p align="center">
+  <img src="VisionNodes.App/Assets/Branding/visionnodes-logo.png"
+       width="240"
+       alt="VisionNodes logo - an otter holding a camera lens inside a node graph" />
+</p>
 
-> **Status: in development.** The core features work and are covered by tests, but the app is not released yet - expect changes.
+<h1 align="center">VisionNodes</h1>
 
-VisionNodes is a cross-platform desktop app (Windows / macOS / Linux) for **image processing and analysis as a node graph**. You build a pipeline from nodes - load an image, filter it, threshold, apply morphology, segment and measure objects - and see the result of every step live.
+<p align="center">
+  <strong>Node-based image processing and analysis for Windows, macOS and Linux</strong>
+</p>
 
-## Highlights
+<p align="center">
+  Build an image processing pipeline from nodes - load, filter, threshold, apply morphology, segment and measure -
+  see the result of every step live, run it on whole folders or videos, and export it to Python.
+</p>
 
-- **Node editor** with live preview, undo/redo, groups (sub-graphs), templates, bypass, reroute points and a minimap
-- **60+ operations** built on OpenCV: filters, edges, thresholding, morphology, skeletonization, segmentation (watershed, connected components, contours), geometry, color, histograms, feature detection (Hough lines / circles, corners, template matching) and object measurements
-- **Batch processing** of a whole image folder or of video frames, in parallel, with progress, cancellation and CSV measurements
-- **Export to Python**: the selected nodes or the whole graph become a standalone OpenCV script (function + CLI), checked against the app by golden tests
-- Built-in help page for every node
+<p align="center">
+  <a href="https://github.com/kiviuu/VisionNodes/actions/workflows/ci.yml">
+    <img src="https://github.com/kiviuu/VisionNodes/actions/workflows/ci.yml/badge.svg" alt="CI status" />
+  </a>
+</p>
 
-## Tech stack
+> [!WARNING]
+> VisionNodes is under active development and has not been released yet.
+> Nodes, the user interface and the project file format may still change.
 
-- **C# / .NET 10**
-- **Avalonia 12** (MVVM, compiled bindings) + **CommunityToolkit.Mvvm**
-- **Nodify.Avalonia** for the graph canvas
-- **OpenCvSharp4** (OpenCV 4.14)
-- **xUnit** - 1000+ tests of the engine and the nodes
-- `System.Text.Json` for saving projects
+## About
 
-The graph engine (`VisionNodes.Core`) does not depend on the UI: it evaluates the graph topologically, in parallel, with result caching, cancellation and progress reporting.
+VisionNodes is a desktop editor for image processing pipelines. Instead of writing code, you connect nodes in a
+visual graph: every node takes data from its inputs, computes something with OpenCV and offers the result on its
+outputs. The preview shows any step of the pipeline at full resolution, and every node shows a thumbnail, its
+numbers and how long it took.
 
-## Build and run
+A pipeline built in the editor can then:
 
-Requires the .NET 10 SDK.
+* run on **every image of a folder** or on **frames of a video**, in parallel, with measurements written to CSV,
+* turn recordings into a **training data set** (YOLO or COCO, split into train / val, with augmentation),
+* be **exported to a Python script** that computes the same results as the app.
 
-```
+The graph engine is independent of the user interface, so the same pipeline can later run without it (a command-line
+runner is planned).
+
+## Features
+
+The list below is what already works in the app. It is kept up to date with every change.
+
+### Node editor
+
+* [x] Visual node graph with typed, colour-coded ports (image, gray image, binary mask, labels, number, table)
+* [x] Connections checked while dragging: only fitting inputs are highlighted
+* [x] Live preview of any node at full resolution, with pixel values under the cursor and 1:1 zoom
+* [x] Thumbnails, numbers and computation time on every node; slow nodes highlighted
+* [x] Palette with categories and port previews, drag and drop or double-click to add
+* [x] Quick add: Space / Tab opens a search (by name, initials or category); a wire dropped on empty canvas offers only the nodes that fit
+* [x] Undo / redo of every edit
+* [x] Cut, copy, paste and duplicate of nodes
+* [x] Bypass (mute) of nodes, with a type check of what is passed on
+* [x] Frames with title, comment and colour to organise the canvas
+* [x] Groups (sub-graphs): collapse nodes into one, open and edit inside, own ports, parameters shown on the group, nesting, ungroup
+* [x] Reroute points on wires
+* [x] Minimap
+* [x] Automatic layout of the selection or the whole graph (Ctrl+L)
+* [x] Pick on the image: parameters with a position (crop, perspective corners, region growing seeds, GrabCut box) set by clicking the preview
+* [x] Drop images, videos and folders from the file manager onto the canvas
+* [x] Compare window: two images side by side, with a wipe slider or as a difference map
+* [x] Reset button for every changed parameter
+* [x] Built-in help page for every node (F1) and a getting started guide
+
+### Projects and templates
+
+* [x] Projects saved as JSON (`.vnproj`), with paths relative to the project file
+* [x] Recent projects
+* [x] Built-in templates (sharpening, saliency, fire candidates, object measurement, denoising comparison)
+* [x] Own templates: save a selection, insert, rename, replace, delete
+
+### Image processing
+
+* [x] 66 nodes in 15 categories (see [Available nodes](#available-nodes))
+* [x] Masks stay masks: geometry and filters keep binary masks binary
+* [x] Own implementations only where OpenCV has nothing (e.g. statistics of an existing label map); everything else uses OpenCV
+
+### Performance
+
+* [x] Incremental evaluation: a change recomputes only the nodes it affects, results are cached
+* [x] Independent branches computed in parallel
+* [x] Evaluation in the background, cancelled when a newer change arrives
+* [x] Profile tab: per-node time, threads, memory and history of the last runs
+
+### Batch processing
+
+* [x] Run the pipeline on every image of a folder (file filters, output file name patterns, PNG / JPEG / TIFF / BMP)
+* [x] Run it on every n-th frame of a video (the video is read once, frames are processed in parallel)
+* [x] Parallel workers with progress, cancellation and a list of failed items
+* [x] `measurements.csv` (one row per image) and `objects.csv` (one row per object)
+
+### Training data sets
+
+* [x] Dataset node: YOLO (Ultralytics) or COCO annotations, boxes or polygons
+* [x] Several classes, one input each (e.g. fire, smoke)
+* [x] Reproducible train / val split, with consecutive frames kept together
+* [x] Augmentation of training images (flip, rotation, zoom, shift, brightness, contrast, colour, blur, noise) with the annotations moved along
+* [x] Preview of exactly what will be written
+* [x] Repeated runs add to the same data set without duplicates between train and val
+
+### Export to Python
+
+* [x] The selection or the whole graph as a standalone Python script (numpy + opencv-contrib-python)
+* [x] Groups exported as functions, an optional command line that processes a file, a folder or a video like the batch run
+* [x] Golden tests: every node type and option is run in Python and compared with the app pixel by pixel
+* [x] Steps whose results may differ slightly are marked in the window and commented in the script
+
+### Quality
+
+* [x] 1100+ automated tests of the engine and the nodes (xUnit)
+* [x] Continuous integration on Windows, Linux and macOS (Apple Silicon and Intel)
+
+## Available nodes
+
+| Category | Nodes |
+| --- | --- |
+| **Input / output** | Load image, Image folder, Video, Output, Dataset |
+| **Conversion** | Grayscale |
+| **Point operations** | Brightness / contrast, Gamma correction, Log transform, Tone curve (LUT), Posterize, Bit plane |
+| **Histogram** | Histogram adjust, Histogram plot |
+| **Color** | Color space, Split channels, Merge channels, Color threshold |
+| **Arithmetic & logic** | Arithmetic, Mask logic, Invert, Apply mask |
+| **Filters** | Gaussian blur, Median blur, Bilateral filter, Convolution (kernel), Sharpen (unsharp mask) |
+| **Noise** | Add noise, Salt & pepper, Denoise (non-local means) |
+| **Edges** | Sobel, Laplacian, Canny |
+| **Thresholding** | Threshold, Otsu threshold, Adaptive threshold |
+| **Morphology** | Morphology (erode, dilate, open, close, gradient, top-hat, black-hat), Fill holes, Skeleton (thinning), Hit-or-miss |
+| **Geometry** | Crop, Resize, Flip / rotate 90, Rotate, Pad, Perspective |
+| **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency |
+| **Detection** | Hough lines, Hough circles, Corners, Template matching |
+| **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare |
+
+## Quick start
+
+1. Start VisionNodes. A new project contains an **Output** node.
+2. Drag an image file onto the canvas - it becomes a **Load image** node.
+3. Press **Space** on the canvas, type `gray` and press Enter to add **Grayscale**; connect the image to it.
+4. Add **Otsu threshold** the same way and connect it; then connect its mask to the **Output** node.
+5. Click any node to see its result in the preview; change a parameter and watch the pipeline update.
+6. Press **F1** with a node selected to read its help page.
+
+To process a whole folder, replace **Load image** with **Image folder**, set **Batch: folder** on the Output node and
+choose **Batch > Run on image folder** (Ctrl+B).
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| New / open / save project | Ctrl+N / Ctrl+O / Ctrl+S |
+| Undo / redo | Ctrl+Z / Ctrl+Y |
+| Cut / copy / paste / duplicate | Ctrl+X / Ctrl+C / Ctrl+V / Ctrl+D |
+| Quick add a node | Space or Tab |
+| Bypass selected nodes | M |
+| Group / ungroup | Ctrl+G / Ctrl+Shift+G |
+| Arrange nodes | Ctrl+L |
+| Batch run | Ctrl+B |
+| Export image / to Python | Ctrl+E / Ctrl+Shift+E |
+| Copy the preview image | Ctrl+Shift+C |
+| Help for the selected node | F1 |
+
+## System requirements
+
+* Windows 10 / 11, macOS (Apple Silicon or Intel) or a desktop Linux (x64)
+* .NET 10 SDK to build from source (no installer yet)
+* On Linux: OpenCV's system libraries - GTK 3, FreeType, HarfBuzz, libdrm, libatomic, X11
+  (the exact package list is in [.github/workflows/ci.yml](.github/workflows/ci.yml))
+* For the Python export: Python 3 with `numpy` and `opencv-contrib-python==4.14.0.94`
+
+## Building from source
+
+```text
+git clone https://github.com/kiviuu/VisionNodes.git
+cd VisionNodes
 dotnet build
 dotnet test
 dotnet run --project VisionNodes.App
 ```
+
+The golden tests of the Python export run only when the environment variable `VISIONNODES_PYTHON` points to a Python
+with the packages above; without it they are skipped.
+
+## Technology stack
+
+* **C# / .NET 10** - application and engine
+* **Avalonia 12** - cross-platform user interface (MVVM, compiled bindings)
+* **CommunityToolkit.Mvvm** - observable properties and commands
+* **Nodify.Avalonia** - node graph canvas
+* **OpenCvSharp4 (OpenCV 4.14)** - image processing, with native runtimes for every platform
+* **System.Text.Json** - project files and data set annotations
+* **xUnit** - tests; **GitHub Actions** - continuous integration
+
+## Architecture
+
+* `VisionNodes.Core` knows nothing about the UI: the graph model, the nodes, the evaluator, batch runs, data sets and
+  the Python export. A pipeline saved by the editor can run anywhere the engine runs.
+* Nodes are plain classes described by attributes (`[Node]`, `[Param]`); the palette, the parameter panel and the help
+  are built from them by reflection.
+* The graph is evaluated in topological order with a per-node cache keyed by parameter versions; independent branches
+  run in parallel, and every evaluation works on a snapshot, so the editor stays responsive.
+* Batch runs are a producer - consumer pipeline (`Parallel.ForEachAsync`, bounded `Channel`s), with native memory
+  (`Mat`) disposed deterministically.
+
+## Repository overview
+
+```text
+VisionNodes/
+├── VisionNodes.App/          Avalonia application: windows, view models, editor, preview
+│   ├── Assets/Branding/      Logo and application icon
+│   ├── Controls/             Custom controls (image viewer, port dots, sparkline, timeline)
+│   ├── Services/             Dialogs, clipboard, recent projects
+│   ├── ViewModels/           Editor, nodes, parameters, batch, profile, help
+│   └── Views/                Windows and panels (XAML)
+├── VisionNodes.Core/         Engine, no UI dependencies
+│   ├── Algorithms/           Own algorithms where OpenCV has none
+│   ├── Batch/                Batch runs, CSV files, data set writer
+│   ├── Evaluation/           Evaluator, cache, background sessions
+│   ├── Export/Python/        Python script generator
+│   ├── Groups/               Groups and their flattening before evaluation
+│   ├── Help/                 Help pages (Markdown, compiled in)
+│   ├── Model/                Graph, nodes, ports, connections
+│   ├── Nodes/                All node types, by category
+│   ├── Serialization/        Project files
+│   └── Templates/            Built-in and user templates
+└── VisionNodes.Core.Tests/   Tests of the engine, nodes, batch runs and Python export
+```
+
+## Known limitations
+
+* No installer or packaged release yet - the app is built from source.
+* No command-line runner yet: batch runs start from the app (the exported Python script can run without it).
+* The live camera source is implemented but switched off until its preview is fluent enough.
+* The Python export computes what the nodes compute; writing a data set (YOLO / COCO files) is done by the app only.
+
+## Roadmap
+
+* [ ] Python export of the data set writer (split, augmentation, YOLO / COCO files)
+* [ ] Live camera source (back once the live preview is fluent)
+* [ ] Command-line runner for saved projects (batch runs without the UI)
+* [ ] Self-contained builds and installers for Windows, macOS and Linux
+* [ ] A node with the user's own Python code (run in a separate process)
+* [ ] Example projects and screenshots in this README
+
+## Author
+
+Created and maintained by **Bartosz Zięba**.
