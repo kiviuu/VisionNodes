@@ -15,7 +15,9 @@ public enum FrameColor
     Green,
     Yellow,
     Red,
-    Purple
+    Purple,
+    // Added later - at the END, so nothing else changes (projects store the colour by name anyway).
+    Orange
 }
 
 /// <summary>
@@ -80,6 +82,7 @@ public sealed partial class FrameViewModel : CanvasItemViewModel
         FrameColor.Yellow => Avalonia.Media.Color.Parse("#F0C04A"),
         FrameColor.Red => Avalonia.Media.Color.Parse("#E06C75"),
         FrameColor.Purple => Avalonia.Media.Color.Parse("#C678DD"),
+        FrameColor.Orange => Avalonia.Media.Color.Parse("#FF8C1A"), // vivid: frames of inserted templates
         _ => Avalonia.Media.Color.Parse("#808080")
     };
 

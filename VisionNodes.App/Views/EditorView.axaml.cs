@@ -224,9 +224,23 @@ public partial class EditorView : UserControl
     private Rect? SelectedNodesBounds() =>
         NodesBounds(container => container is { IsSelected: true, DataContext: NodeViewModel });
 
-    /// <summary>The bounding box of the given nodes - what EditorViewModel.MeasureNodes asks for (templates).</summary>
-    private Rect? NodesBounds(IReadOnlyCollection<NodeViewModel> nodes) =>
-        NodesBounds(container => container.DataContext is NodeViewModel node && nodes.Contains(node));
+    /// <summary>
+    /// Where each of the given nodes is drawn and how big - what EditorViewModel.MeasureNodes asks for
+    /// (templates). Nodes without a container yet (not drawn) are left out.
+    /// </summary>
+    private IReadOnlyDictionary<NodeViewModel, Rect> NodeRects(IReadOnlyCollection<NodeViewModel> nodes)
+    {
+        var wanted = nodes as ISet<NodeViewModel> ?? nodes.ToHashSet(); // fast lookups for many nodes
+        var rects = new Dictionary<NodeViewModel, Rect>();
+        foreach (ItemContainer container in Editor.GetVisualDescendants().OfType<ItemContainer>())
+        {
+            if (container.DataContext is NodeViewModel node && wanted.Contains(node))
+            {
+                rects[node] = new Rect(container.Location, container.Bounds.Size);
+            }
+        }
+        return rects;
+    }
 
     /// <summary>The union of the drawn rectangles of every node container that <paramref name="include"/> accepts.</summary>
     private Rect? NodesBounds(Func<ItemContainer, bool> include)
@@ -257,7 +271,7 @@ public partial class EditorView : UserControl
         _measuredEditor = DataContext as EditorViewModel;
         if (_measuredEditor is not null)
         {
-            _measuredEditor.MeasureNodes = NodesBounds;
+            _measuredEditor.MeasureNodes = NodeRects;
         }
     }
 
