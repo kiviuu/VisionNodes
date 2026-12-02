@@ -27,9 +27,12 @@ public sealed record TableExport(OutputRef Output, string FilePath, IReadOnlyLis
 /// The training data set a run writes (a <see cref="DatasetNode"/> in the graph): where its inputs come from, the
 /// settings, and the split of every item - decided before the run, so it does not depend on the workers' order.
 /// </summary>
+/// <param name="Objects">Per class: where its label map comes from; null = that class input is not connected.</param>
+/// <param name="Classes">The class names; the index is the class number in the files.</param>
 /// <param name="IsValidation">Per item (by <see cref="BatchItem.Index"/>): true = val, false = train.</param>
-public sealed record DatasetExport(Guid NodeId, OutputRef Image, OutputRef Objects, string Folder, DatasetFormat Format,
-    AnnotationShape Shapes, string ClassName, OutputFormat ImageFormat, IReadOnlyList<bool> IsValidation)
+public sealed record DatasetExport(Guid NodeId, OutputRef Image, IReadOnlyList<OutputRef?> Objects, string Folder,
+    DatasetFormat Format, AnnotationShape Shapes, IReadOnlyList<string> Classes, OutputFormat ImageFormat,
+    IReadOnlyList<bool> IsValidation)
 {
     public const string Train = "train";
     public const string Val = "val";
@@ -78,7 +81,7 @@ public sealed class BatchPlan
 {
     public const string CsvFileName = "measurements.csv";
 
-    private BatchPlan(GraphSnapshot snapshot, Guid sourceNodeId, OutputRef result, string sourceFolder,
+    private BatchPlan(GraphSnapshot snapshot, Guid sourceNodeId, OutputRef? result, string sourceFolder,
         string outputFolder, OutputFormat format, IReadOnlyList<BatchItem> items, string? csvPath,
         IReadOnlyList<MeasurementColumn> columns, IReadOnlyList<TableExport> tables)
     {
@@ -99,11 +102,18 @@ public sealed class BatchPlan
     /// <summary>The <see cref="ImageFolderNode"/> whose file changes from item to item.</summary>
     public Guid SourceNodeId { get; }
 
-    /// <summary>The output wired into the Output node: the image that is saved.</summary>
-    public OutputRef Result { get; }
+    /// <summary>
+    /// The output wired into the Output node: the image that is saved. Null when the run saves no result images (the
+    /// Output node has no folder and the run writes a data set instead).
+    /// </summary>
+    public OutputRef? Result { get; }
+
+    /// <summary>The run saves the Output node's image of every item (see <see cref="Result"/>).</summary>
+    public bool SavesResults => Result is not null;
 
     public string SourceFolder { get; }
 
+    /// <summary>Where the results and the CSV files go: the Output node's folder, or the data set's when it has none.</summary>
     public string OutputFolder { get; }
 
     public OutputFormat Format { get; }
@@ -161,14 +171,28 @@ public sealed class BatchPlan
         }
         OutputNode output = outputNodes[0];
 
+        // Without a folder the Output node saves nothing - allowed when the run writes a data set instead (then the
+        // data set is the result, and a second copy of every image would only fill the disk).
+        DatasetNode? datasetNode = snapshot.Nodes.OfType<DatasetNode>().FirstOrDefault(n => !n.IsBypassed);
+        Connection? feeding = null;
         if (string.IsNullOrWhiteSpace(output.Folder))
         {
-            return "Select the Output node and set 'Batch: folder' - where the results are saved.";
+            if (datasetNode is null)
+            {
+                return "Select the Output node and set 'Batch: folder' - where the results are saved. " +
+                       "(Or add a Dataset node: then the run can write only a training data set.)";
+            }
+            if (string.IsNullOrWhiteSpace(datasetNode.Folder))
+            {
+                return "Select the Dataset node and set its 'Folder' - where the data set is written.";
+            }
         }
-        if (snapshot.GetInputConnection(output.Id, OutputNode.InputPort) is not { } feeding)
+        else if ((feeding = snapshot.GetInputConnection(output.Id, OutputNode.InputPort)) is null)
         {
-            return "Connect something to the Output node: that image is what a batch run saves.";
+            return "Connect something to the Output node: that image is what a batch run saves. " +
+                   "(Or clear its 'Batch: folder' when the run should only write a data set.)";
         }
+        bool savesResults = feeding is not null;
 
         // What to process: the folder's files, or the video's frames - one (path, frame) per item.
         List<(string Path, int? Frame)> sourceItems;
@@ -197,8 +221,10 @@ public sealed class BatchPlan
             return $"{(source is VideoNode ? "Video" : "Image folder")}: {ex.Message}";
         }
 
-        string outputFolder = Path.GetFullPath(output.Folder);
-        string? problem = PlanItems(sourceItems, output, outputFolder, out List<BatchItem> items);
+        // No result images: the names are still planned (the data set uses them, so they must be unique), in the
+        // data set's folder - where measurements.csv goes then.
+        string outputFolder = Path.GetFullPath(savesResults ? output.Folder! : datasetNode!.Folder!);
+        string? problem = PlanItems(sourceItems, output, outputFolder, savesResults, out List<BatchItem> items);
         if (problem is not null)
         {
             return problem;
@@ -210,7 +236,7 @@ public sealed class BatchPlan
             return problem;
         }
 
-        plan = new BatchPlan(snapshot, source.Id, new OutputRef(feeding.SourceNodeId, feeding.SourcePortId),
+        plan = new BatchPlan(snapshot, source.Id, feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId),
             sourceFolder, outputFolder, output.Format, items,
             output.WriteCsv ? Path.Combine(outputFolder, CsvFileName) : null, MeasurementColumns(snapshot),
             output.WriteCsv ? TableExports(snapshot, outputFolder) : [])
@@ -240,19 +266,32 @@ public sealed class BatchPlan
         {
             return "Select the Dataset node and set its 'Folder' - where the data set is written.";
         }
-        if (string.IsNullOrWhiteSpace(node.ClassName) || node.ClassName.IndexOfAny(['\r', '\n']) >= 0)
+        IReadOnlyList<string> classes = node.Classes;
+        if (classes.Count == 0 || node.ClassName.IndexOfAny(['\r', '\n']) >= 0)
         {
-            return "Dataset node: 'Class' must be a name on one line, e.g. fire.";
+            return "Dataset node: 'Classes' must name at least one class on one line, e.g. fire, smoke.";
         }
-        if (snapshot.GetInputConnection(node.Id, DatasetNode.ImagePort) is not { } image
-            || snapshot.GetInputConnection(node.Id, DatasetNode.ObjectsPort) is not { } objects)
+        if (classes.GroupBy(c => c, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
         {
-            return "Dataset node: connect both inputs - the image to save and the objects (labels) to annotate.";
+            return $"Dataset node: the class '{twice.Key}' is listed twice.";
+        }
+        if (snapshot.GetInputConnection(node.Id, DatasetNode.ImagePort) is not { } image)
+        {
+            return "Dataset node: connect its Image input - the picture saved into the data set.";
+        }
+        // Class inputs are optional, but a data set without any objects at all is surely a forgotten wire.
+        List<OutputRef?> objects = node.ClassInputs
+            .Select(port => snapshot.GetInputConnection(node.Id, port.Id) is { } wire
+                ? new OutputRef(wire.SourceNodeId, wire.SourcePortId)
+                : (OutputRef?)null)
+            .ToList();
+        if (objects.All(o => o is null))
+        {
+            return "Dataset node: connect the objects (labels) of at least one class.";
         }
 
         var export = new DatasetExport(node.Id, new OutputRef(image.SourceNodeId, image.SourcePortId),
-            new OutputRef(objects.SourceNodeId, objects.SourcePortId), Path.GetFullPath(node.Folder), node.Format,
-            node.Shapes, node.ClassName.Trim(), node.ImageFormat,
+            objects, Path.GetFullPath(node.Folder), node.Format, node.Shapes, classes, node.ImageFormat,
             PlanSplit(items.Count, node.ValidationPercent, node.KeepTogether, node.Seed))
         {
             Copies = node.AugmentCopies,
@@ -350,8 +389,9 @@ public sealed class BatchPlan
     }
 
     /// <summary>Output path of every file; rejects names that collide or would overwrite a source image.</summary>
+    /// <param name="savesResults">False: the paths are only names (nothing is written there), so they cannot overwrite a source.</param>
     private static string? PlanItems(IReadOnlyList<(string Path, int? Frame)> sources, OutputNode output, string outputFolder,
-        out List<BatchItem> items)
+        bool savesResults, out List<BatchItem> items)
     {
         IReadOnlyList<string> files = sources.Select(s => s.Path).ToList();
         items = new List<BatchItem>(files.Count);
@@ -379,7 +419,7 @@ public sealed class BatchPlan
             }
 
             string path = Path.Combine(outputFolder, name + ExtensionOf(output.Format));
-            if (sourcePaths.Contains(path))
+            if (savesResults && sourcePaths.Contains(path))
             {
                 return $"Saving '{Path.GetFileName(files[i])}' as '{path}' would overwrite a source image. " +
                        "Use another folder or a different file name.";

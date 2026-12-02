@@ -111,6 +111,8 @@ internal static class GoldenCases
         cases.Add(Special<TemplateMatchNode>("low-threshold", n => { n.Threshold = 0.2; n.MaxMatches = 5; }));
         cases.Add(Special<FilterObjectsNode>("area", n => { n.Feature = ObjectFeature.Area; n.Minimum = 20; n.Maximum = 400; }));
         cases.Add(Special<LabelOverlayNode>("numbers", n => { n.Numbers = true; n.Outline = 2; }));
+        cases.Add(Special<DatasetNode>("two-classes", n => n.ClassName = "fire, smoke"));
+        cases.Add(Special<DatasetNode>("coco-polygons", n => { n.Format = DatasetFormat.Coco; n.Shapes = AnnotationShape.Polygons; }));
 
         // Geometry: real rectangles and corners, sizes, and a mask in (it must come out as a mask: 0 / 255 only).
         cases.Add(Special<CropNode>("box", n => { n.X = 10; n.Y = 8; n.Width = 30; n.Height = 20; }));

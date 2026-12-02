@@ -48,7 +48,10 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Location = location;
         IsBypassed = node.IsBypassed; // a node restored by undo or loaded from a file may already be bypassed
 
-        // Ports never change after the node is created, so plain lists are enough (no ObservableCollection).
+        // Ports rarely change after the node is created (the Dataset node's class list does it): plain lists are
+        // enough, and when the node's port lists are replaced (PortsChanged) the editor rebuilds the whole ViewModel.
+        _builtInputs = node.Inputs;
+        _builtOutputs = node.Outputs;
         Inputs = node.Inputs.Select(p => new ConnectorViewModel(this, p, isInput: true)).ToList();
         Outputs = node.Outputs.Select(p => new ConnectorViewModel(this, p, isInput: false)).ToList();
 
@@ -205,6 +208,13 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// the editor passes the output wired INTO it (it has no image of its own).
     /// </param>
     /// <param name="thumbnail">False: keep the current thumbnail (live camera frames update it only a few times a second).</param>
+    // The node's port lists this ViewModel was built from. A node never changes a list in place - it makes a new one
+    // (copy-on-write, see Node) - so "another list" is exactly "the ports changed".
+    private readonly IReadOnlyList<PortDefinition> _builtInputs, _builtOutputs;
+
+    /// <summary>The node's ports are not the ones its connectors show any more (a parameter rebuilt them).</summary>
+    public bool PortsChanged => !ReferenceEquals(Node.Inputs, _builtInputs) || !ReferenceEquals(Node.Outputs, _builtOutputs);
+
     public void Apply(EvaluationReport report, OutputRef? previewSource, bool thumbnail = true)
     {
         NodeOutcome? outcome = report.GetOutcome(Node.Id);

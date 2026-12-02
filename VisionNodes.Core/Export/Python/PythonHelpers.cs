@@ -715,6 +715,58 @@ internal static class PythonHelpers
                     capture.release()
             """", imports: ["from pathlib import Path"]);
 
+        Add("_dataset_objects", """"
+            def _dataset_objects(labels_per_class, polygons):
+                """The annotated objects of every class, as the app finds them: (class, (x, y, w, h), area, outlines).
+                Per class sorted by label; outlines (only with polygons) are the outer contours simplified to 1 px,
+                largest first - a line or a single pixel gets its box as four corners."""
+                objects = []
+                for class_index, labels in enumerate(labels_per_class):
+                    if labels is None:
+                        continue
+                    for label in np.unique(labels[labels > 0]):
+                        ys, xs = np.nonzero(labels == label)
+                        x, y = int(xs.min()), int(ys.min())
+                        w, h = int(xs.max()) - x + 1, int(ys.max()) - y + 1
+                        outlines = []
+                        if polygons:
+                            mask = np.where(labels[y:y + h, x:x + w] == label, 255, 0).astype(np.uint8)
+                            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE, offset=(x, y))
+                            outlines = [p for p in (cv2.approxPolyDP(c, 1.0, True) for c in contours) if len(p) >= 3]
+                            outlines.sort(key=cv2.contourArea, reverse=True)  # stable, like the app's OrderByDescending
+                            if not outlines:
+                                outlines = [np.array([[[x, y]], [[x + w, y]], [[x + w, y + h]], [[x, y + h]]], dtype=np.int32)]
+                        objects.append((class_index, (x, y, w, h), len(xs), outlines))
+                return objects
+            """");
+
+        Add("_dataset_preview", """"
+            _CLASS_COLOURS = [(0, 165, 255), (255, 128, 0), (0, 200, 0), (200, 0, 200),
+                              (0, 220, 220), (220, 220, 0), (80, 80, 255), (255, 255, 255)]
+
+
+            def _dataset_preview(image, objects, names, polygons, all_outlines):
+                """The picture with what the data set gets: boxes or outlines and class names, one colour per class."""
+                if image.ndim == 2:
+                    result = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+                elif image.shape[2] == 4:
+                    result = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+                else:
+                    result = image.copy()
+                thickness = max(1, min(result.shape[0], result.shape[1]) // 250)
+                text_thickness = max(1, thickness // 2)
+                for class_index, (x, y, w, h), _, outlines in objects:
+                    colour = _CLASS_COLOURS[class_index % len(_CLASS_COLOURS)]
+                    if polygons:
+                        cv2.polylines(result, outlines if all_outlines else outlines[:1], True, colour, thickness)
+                    else:
+                        cv2.rectangle(result, (x, y), (x + w - 1, y + h - 1), colour, thickness)
+                    text_y = y - 3 * thickness if y >= 12 * thickness else y + h + 11 * thickness
+                    name = names[class_index] if class_index < len(names) else f"class {class_index}"
+                    cv2.putText(result, name, (x, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4 * thickness, colour, text_thickness)
+                return result
+            """");
+
         Add("_read_camera_frame", """"
             def _read_camera_frame(device, width, height):
                 """One frame of a camera (opened and closed again - slow; the command line keeps it open)."""

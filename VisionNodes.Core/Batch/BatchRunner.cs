@@ -292,14 +292,17 @@ public static class BatchRunner
                 tables[i] = cache.GetTable(output.NodeId, output.PortId);
             }
 
-            // Borrowed from the cache: only read (encoded), never disposed here.
-            Mat? image = cache.GetImage(plan.Result.NodeId, plan.Result.PortId);
-            if (image is null)
+            if (plan.Result is { } result)
             {
-                return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Output node received no image.",
-                    measurements, tables);
+                // Borrowed from the cache: only read (encoded), never disposed here.
+                Mat? image = cache.GetImage(result.NodeId, result.PortId);
+                if (image is null)
+                {
+                    return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Output node received no image.",
+                        measurements, tables);
+                }
+                ImageFile.Save(image, item.OutputPath, options.JpegQuality);
             }
-            ImageFile.Save(image, item.OutputPath, options.JpegQuality);
 
             IReadOnlyList<DatasetEntry>? entries = null;
             if (plan.Dataset is { } dataset)
@@ -310,8 +313,10 @@ public static class BatchRunner
                     return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Dataset node received no objects.",
                         measurements, tables);
                 }
+                // Per class: its label map, or null for a class input that is not connected.
+                var labels = dataset.Objects.Select(o => o is { } source ? cache.GetImage(source.NodeId, source.PortId) : null).ToList();
                 entries = DatasetWriter.WriteItem(dataset, item, cache.GetImage(dataset.Image.NodeId, dataset.Image.PortId)!,
-                    cache.GetImage(dataset.Objects.NodeId, dataset.Objects.PortId)!, options.JpegQuality);
+                    labels, options.JpegQuality);
             }
             return new BatchItemResult(item, null, measurements, tables) { Dataset = entries };
         }

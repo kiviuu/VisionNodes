@@ -249,11 +249,69 @@ public sealed class DatasetTests : IDisposable
         Assert.Contains("augmented copy of 'img00'", PlanError(Pipeline(d => d.AugmentCopies = 1)));
     }
 
+    /// <summary>The same objects fed to the second class too: every object is annotated once per class.</summary>
+    private Graph TwoClasses(Action<DatasetNode> settings)
+    {
+        Graph graph = Pipeline(d => { d.ClassName = "fire, smoke"; settings(d); });
+        var components = graph.Nodes.OfType<ConnectedComponentsNode>().Single();
+        var dataset = graph.Nodes.OfType<DatasetNode>().Single();
+        Assert.True(graph.Connect(components.Id, ConnectedComponentsNode.LabelsPort, dataset.Id, DatasetNode.ObjectsPortOf(1)).IsSuccess);
+        return graph;
+    }
+
+    [Fact]
+    public async Task TwoClasses_InYolo_ClassNumbersAndNames()
+    {
+        await Run(TwoClasses(_ => { }));
+
+        string split = Files("images", "train").Contains("img00.jpg") ? "train" : "val";
+        string[] lines = File.ReadAllLines(Path.Combine(DatasetFolder, "labels", split, "img00.txt"));
+        Assert.Equal(["0 0.116667 0.2 0.166667 0.2", "0 0.55 0.65 0.1 0.3", "1 0.116667 0.2 0.166667 0.2", "1 0.55 0.65 0.1 0.3"], lines);
+        string yaml = File.ReadAllText(Path.Combine(DatasetFolder, "data.yaml"));
+        Assert.Contains("  0: 'fire'\n  1: 'smoke'\n", yaml);
+    }
+
+    [Fact]
+    public async Task TwoClasses_InCoco_OneCategoryEach()
+    {
+        await Run(TwoClasses(d => d.Format = DatasetFormat.Coco));
+
+        JsonObject train = Coco("train");
+        Assert.Equal(["fire", "smoke"], train["categories"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()));
+        Assert.Equal([1, 2], train["annotations"]!.AsArray().Select(a => a!["category_id"]!.GetValue<int>()).Distinct().Order());
+    }
+
+    [Fact]
+    public async Task WithoutAnOutputFolder_OnlyTheDataSetIsWritten()
+    {
+        Graph graph = Pipeline(_ => { });
+        graph.Nodes.OfType<OutputNode>().Single().Folder = null;
+
+        BatchPlan plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error)!;
+        Assert.Null(error);
+        Assert.False(plan.SavesResults);
+        await BatchRunner.RunAsync(plan);
+
+        Assert.False(Directory.Exists(Path.Combine(_folder, "out")));
+        Assert.Equal(ImageCount, Files("images", "train").Length + Files("images", "val").Length);
+        Assert.True(File.Exists(Path.Combine(DatasetFolder, BatchPlan.CsvFileName))); // the CSV goes with the data set
+        Assert.DoesNotContain(Files(), name => name.EndsWith(".png", StringComparison.Ordinal)); // no result images
+    }
+
     [Fact]
     public void Plan_ReportsMissingSettings()
     {
+        Assert.Contains("listed twice", PlanError(Pipeline(d => d.ClassName = "fire, Fire")));
+        Graph noObjects = Pipeline(_ => { });
+        Assert.True(noObjects.Disconnect(noObjects.Connections.Single(c => c.TargetPortId == DatasetNode.ObjectsPort)));
+        Assert.Contains("at least one class", PlanError(noObjects));
+        Graph neither = Pipeline(_ => { });
+        neither.Nodes.OfType<OutputNode>().Single().Folder = null;
+        neither.Nodes.OfType<DatasetNode>().Single().Folder = null;
+        Assert.Contains("Dataset node", PlanError(neither));
+
         Assert.Contains("Folder", PlanError(Pipeline(d => d.Folder = null)));
-        Assert.Contains("Class", PlanError(Pipeline(d => d.ClassName = " ")));
+        Assert.Contains("Classes", PlanError(Pipeline(d => d.ClassName = " , ")));
 
         Graph two = Pipeline(_ => { });
         two.AddNode(new DatasetNode { Folder = DatasetFolder });

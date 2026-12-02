@@ -54,7 +54,8 @@ public sealed class OutputNode : Node
     public OutputNode() => AddInput(InputPort, "Image", PortType.Image);
 
     [Param("Batch: folder", Kind = ParamKind.FolderPath,
-        Description = "Where a batch run saves the results (created if missing). Existing files are overwritten.")]
+        Description = "Where a batch run saves the results (created if missing). Existing files are overwritten. " +
+                      "Empty with a Dataset node: the run writes only the data set.")]
     public string? Folder
     {
         get => _folder;

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
@@ -27,7 +28,7 @@ public enum AnnotationShape
 
 /// <summary>
 /// Turns the pipeline into a training data set: a batch run saves the image of every item into images/train or
-/// images/val and the objects (a label map) as YOLO or COCO annotations of one class.
+/// images/val and the objects (one label map per class) as YOLO or COCO annotations.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -45,6 +46,15 @@ public enum AnnotationShape
 /// same split every time, whatever order the parallel workers finish in.
 /// </para>
 /// <para>
+/// CLASSES: the "Classes" parameter (fire, smoke) gives the node one Objects input per class, named after it - the
+/// ports follow the parameter, like a reroute point's follow its kind. Class inputs are OPTIONAL: a class nobody
+/// detects in this pipeline is simply not annotated, the rest of the data set is still written. The class number in
+/// the files is the position in the list, so new classes go at the END (earlier runs keep their numbers).
+/// </para>
+/// <para>
+/// The Preview output draws exactly what the files will get: boxes or outlines and class names.
+/// </para>
+/// <para>
 /// Augmentation ("Aug:" parameters) happens while WRITING, not as a node of the graph: the graph computes one
 /// result per item, while augmentation turns one training image into several. See <see cref="Augmentation"/>.
 /// </para>
@@ -56,12 +66,53 @@ public sealed class DatasetNode : Node
     public const string ImagePort = "image";
     public const string ObjectsPort = "objects";
     public const string CountPort = "count";
+    public const string PreviewPort = "preview";
 
     public DatasetNode()
     {
         AddInput(ImagePort, "Image", PortType.Image);
-        AddInput(ObjectsPort, "Objects", PortType.Labels);
+        BuildClassInputs();
+        AddOutput(PreviewPort, "Preview", PortType.Image);
         AddOutput(CountPort, "Objects", PortType.Number);
+    }
+
+    /// <summary>The id of the input for class <paramref name="index"/>: "objects" (the first, as before), "objects2"...</summary>
+    public static string ObjectsPortOf(int index) => index == 0 ? ObjectsPort : $"{ObjectsPort}{index + 1}";
+
+    /// <summary>The class names from the "Classes" text: separated by commas, trimmed, empty ones left out.</summary>
+    public static IReadOnlyList<string> ParseClasses(string? text) =>
+        (text ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>The classes of the data set, in file order (class 0 first).</summary>
+    public IReadOnlyList<string> Classes => ParseClasses(ClassName);
+
+    /// <summary>The class inputs, in class order.</summary>
+    public IReadOnlyList<PortDefinition> ClassInputs => Inputs.Where(p => p.Id != ImagePort).ToList();
+
+    /// <summary>
+    /// One optional Labels input per class, named after it. Existing ports keep their ids (and wires); a shorter list
+    /// removes the last ones - their wires are removed by Graph.DisconnectMissingPorts (the editor calls it).
+    /// </summary>
+    private void BuildClassInputs()
+    {
+        IReadOnlyList<string> names = Classes;
+        int count = Math.Max(1, names.Count); // at least one input, also while the list is empty
+        for (int i = 0; i < count; i++)
+        {
+            string id = ObjectsPortOf(i), name = i < names.Count ? names[i] : "Objects";
+            if (FindInput(id) is not { } port)
+            {
+                AddInput(id, name, PortType.Labels, optional: true);
+            }
+            else if (port.DisplayName != name)
+            {
+                RenamePort(id, input: true, name);
+            }
+        }
+        foreach (PortDefinition extra in ClassInputs.Skip(count).ToList())
+        {
+            RemovePort(extra.Id, input: true);
+        }
     }
 
     [Param("Folder", Kind = ParamKind.FolderPath,
@@ -89,11 +140,20 @@ public sealed class DatasetNode : Node
     }
     private AnnotationShape _shapes = AnnotationShape.Boxes;
 
-    [Param("Class", Description = "The name of the objects' class (one class per data set), e.g. fire.")]
+    /// <remarks>Called ClassName for the project files saved before there were several classes.</remarks>
+    [Param("Classes",
+        Description = "The classes, separated by commas, e.g. fire, smoke. Each gets its own Objects input. The class number in the " +
+                      "files is its position: add new classes at the END, so earlier runs keep their numbers.")]
     public string ClassName
     {
         get => _className;
-        set => SetParameter(ref _className, value);
+        set
+        {
+            if (SetParameter(ref _className, value))
+            {
+                BuildClassInputs();
+            }
+        }
     }
     private string _className = "object";
 
@@ -240,14 +300,21 @@ public sealed class DatasetNode : Node
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
-        var image = inputs.GetImage(ImagePort);
-        var labels = inputs.GetImage(ObjectsPort);
+        Mat image = inputs.GetImage(ImagePort);
+        IReadOnlyList<PortDefinition> classInputs = ClassInputs;
+        var labels = classInputs.Select(p => inputs.TryGetImage(p.Id)).ToList();
         // Checked here, not only in the batch: the editor shows the problem on the node right away.
-        if (image.Size() != labels.Size())
+        for (int i = 0; i < labels.Count; i++)
         {
-            throw new InvalidOperationException(
-                $"The objects ({labels.Width}x{labels.Height}) must have the size of the image ({image.Width}x{image.Height}).");
+            if (labels[i] is { } map && map.Size() != image.Size())
+            {
+                throw new InvalidOperationException($"The objects of '{classInputs[i].DisplayName}' ({map.Width}x{map.Height}) " +
+                                                    $"must have the size of the image ({image.Width}x{image.Height}).");
+            }
         }
-        outputs.SetNumber(CountPort, LabelRegions.Find(labels).Count);
+        IReadOnlyList<ClassedObject> objects = Annotations.Extract(labels, Shapes == AnnotationShape.Polygons);
+        Annotations.Draw(image, objects, Classes, Shapes == AnnotationShape.Polygons, allOutlines: Format == DatasetFormat.Coco,
+            outputs.CreateImage(PreviewPort));
+        outputs.SetNumber(CountPort, objects.Count);
     }
 }

@@ -369,12 +369,39 @@ public partial class EditorViewModel : ViewModelBase
         _history.Commit(description); // records nothing if the edit changed nothing (e.g. rejected wire)
     }
 
+    /// <summary>
+    /// A parameter may have rebuilt a node's ports (the Dataset node's class list): wires on ports that are gone are
+    /// removed - in every graph, since an exposed parameter changes a node inside a closed group - and the level is
+    /// shown again, so the node gets its new connectors. Part of the same undo step as the parameter change.
+    /// </summary>
+    private void RebuildChangedPorts()
+    {
+        // Cheap enough for every slider tick: one pass over the wires, and usually nothing to do.
+        bool shownNodeChanged = Nodes.Any(n => n.PortsChanged);
+        int removed = AllGraphs(_rootGraph).Sum(graph => graph.DisconnectMissingPorts().Count);
+        if (!shownNodeChanged && removed == 0)
+        {
+            return;
+        }
+        StoreLevelLayout();
+        ShowLevel(_path, selectIds: SelectedItems.Select(IdOf).ToHashSet(), storeCurrent: false);
+        if (removed > 0)
+        {
+            StatusText = $"{removed} wire{(removed == 1 ? " was" : "s were")} removed: the port{(removed == 1 ? " is" : "s are")} gone.";
+        }
+    }
+
+    /// <summary>The main graph and every group's inner graph, at any depth.</summary>
+    private static IEnumerable<Graph> AllGraphs(Graph graph) =>
+        graph.Nodes.OfType<GroupNode>().SelectMany(group => AllGraphs(group.Inner)).Prepend(graph);
+
     /// <summary>Nodify finished dragging nodes (ItemsDragCompletedCommand): the move is one undo step.</summary>
     [RelayCommand]
     private void NodesMoved() => _history.Commit("Move nodes");
 
     private void OnParameterChanged()
     {
+        RebuildChangedPorts();
         RequestRefresh();
         _history.CommitLater("Change parameter"); // merged with the rest of the slider drag
         OnPropertyChanged(nameof(PickMarkers));    // typing a seed in the panel moves the cross in the preview

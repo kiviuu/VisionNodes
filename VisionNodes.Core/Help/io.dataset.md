@@ -1,16 +1,21 @@
 # Dataset
 
-Turns the pipeline into a training data set for object detection or segmentation (e.g. YOLO). A batch run saves the image of every item into images/train or images/val and writes the objects as YOLO or COCO annotations of one class. The editor only counts the objects.
+Turns the pipeline into a training data set for object detection or segmentation (e.g. YOLO). A batch run saves the image of every item into images/train or images/val and writes the objects as YOLO or COCO annotations of one or more classes. In the editor the node shows what will be written.
 
 ## Inputs
 - **Image**: what is saved as the training image - usually the original image or video frame, not the mask.
-- **Objects**: a label map - one label = one annotated object. A mask goes through **Connected components** first; **Filter objects** removes what should not be annotated (tiny specks, wrong shapes).
+- **One input per class** (named after it, see **Classes**): a label map - one label = one annotated object. A mask goes through **Connected components** first; **Filter objects** removes what should not be annotated (tiny specks, wrong shapes).
+- Class inputs may stay unconnected: that class then gets no objects in this run (useful when one recording shows only fire, another only smoke). At least one class must be connected for a batch run.
+
+## Outputs
+- **Preview**: the image with exactly what the files get - the boxes (or outlines) and the class names, one colour per class. Check it before a long run.
+- **Objects**: how many objects of all classes the image has; a column of measurements.csv in a batch run.
 
 ## Parameters
 - **Folder**: the data set's folder. Created if missing.
 - **Format**: **YOLO** (Ultralytics: one .txt per image plus data.yaml) or **COCO** (one JSON file per split).
 - **Shapes**: **Boxes** for object detection, **Polygons** (outlines) for instance segmentation. A polygon may leave the pixel outline by at most 1 px; holes are not written.
-- **Class**: the name of the objects' class, e.g. fire. One class per data set.
+- **Classes**: the class names, separated by commas, e.g. `fire, smoke`. Each gets its own input. The class number in the files is its position (fire = 0, smoke = 1): add new classes at the END, so that earlier runs into the same folder keep their numbers. Removing a class removes the wire of its input.
 - **Image format**: JPEG (quality 95) is the usual choice for photos and video frames.
 - **Validation (%)**: the share of the images for images/val; the rest is for training. The split is exact (20 % of 30 images = 6) and never leaves a side empty.
 - **Keep together**: consecutive images that always land in the same split. For video frames, set it to the frames of a few seconds: neighbouring frames are nearly identical, and one frame in train with its neighbour in val makes the validation results too optimistic.
@@ -40,8 +45,8 @@ COCO: folder/annotations/instances_train.json, instances_val.json
 - Several runs into the same folder add to the data set - e.g. one run per video. An image of the same name is replaced, also when it moves to the other split (it is never left in both); COCO files are merged.
 - The batch window shows how many images go to train and val before the run starts.
 - A bypassed Dataset node is switched off: the run then only writes the Output node's results.
+- Leave the Output node's **Batch: folder** empty to write ONLY the data set (no second copy of every image as a result); measurements.csv then goes into the data set's folder.
 
 ## Tips
-- Check the annotations before a long run: **Label overlay** with the same image and labels shows exactly the objects that will be written - one colour per object.
-- The Python export only counts the objects; the data set files are written by the app's batch run.
+- The Python export computes the Preview and the count like the app; the data set files are written by the app's batch run.
 - [Ultralytics: dataset format](https://docs.ultralytics.com/datasets/detect/) - [COCO: data format](https://cocodataset.org/#format-data)

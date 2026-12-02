@@ -45,10 +45,24 @@ public static class Augmentation
     /// <param name="labels">CV_32SC1 label map of the same size. Not changed.</param>
     public static (Mat Image, Mat Labels) Apply(Mat image, Mat labels, AugmentSettings settings, int seed)
     {
-        MatGuards.RequireType(labels, MatType.CV_32SC1, nameof(labels));
-        if (image.Size() != labels.Size())
+        (Mat copy, IReadOnlyList<Mat?> moved) = Apply(image, [labels], settings, seed);
+        return (copy, moved[0]!);
+    }
+
+    /// <summary>
+    /// A copy of <paramref name="image"/> and of every label map (one per class; null stays null), all moved by the
+    /// SAME transform. The caller disposes the results.
+    /// </summary>
+    public static (Mat Image, IReadOnlyList<Mat?> Labels) Apply(Mat image, IReadOnlyList<Mat?> labels,
+        AugmentSettings settings, int seed)
+    {
+        foreach (Mat map in labels.OfType<Mat>())
         {
-            throw new ArgumentException("The labels must have the size of the image.", nameof(labels));
+            MatGuards.RequireType(map, MatType.CV_32SC1, nameof(labels));
+            if (image.Size() != map.Size())
+            {
+                throw new ArgumentException("The labels must have the size of the image.", nameof(labels));
+            }
         }
         var random = new Random(seed);
         double Spread(double range) => range <= 0 ? 0 : (random.NextDouble() * 2 - 1) * range;
@@ -66,37 +80,50 @@ public static class Augmentation
         double blur = settings.BlurSigma <= 0 ? 0 : random.NextDouble() * settings.BlurSigma;
         double noise = settings.NoiseSigma <= 0 ? 0 : random.NextDouble() * settings.NoiseSigma;
 
-        Mat outImage = new(), outLabels = new();
+        Mat outImage = new();
+        var outLabels = new List<Mat?>(labels.Count);
         try
         {
-            Geometry(image, labels, outImage, outLabels, flip, angle, scale, shiftX, shiftY);
-            DropMostlyHidden(labels, outLabels, scale * scale, settings.MinVisiblePercent);
+            using Mat? matrix = Matrix(image.Size(), flip, angle, scale, shiftX, shiftY);
+            Warp(image, outImage, matrix, InterpolationFlags.Linear);
+            foreach (Mat? map in labels)
+            {
+                if (map is null)
+                {
+                    outLabels.Add(null);
+                    continue;
+                }
+                var moved = new Mat();
+                outLabels.Add(moved);
+                // Nearest neighbour: a label stays a label, never a blend of two neighbouring ones.
+                Warp(map, moved, matrix, InterpolationFlags.Nearest);
+                DropMostlyHidden(map, moved, scale * scale, settings.MinVisiblePercent);
+            }
             Photometry(outImage, brightness, contrast, saturation, hue, blur, noise, seed);
             return (outImage, outLabels);
         }
         catch
         {
             outImage.Dispose();
-            outLabels.Dispose();
+            foreach (Mat? map in outLabels)
+            {
+                map?.Dispose();
+            }
             throw;
         }
     }
 
     /// <summary>
-    /// One affine transform for both: rotation and zoom around the centre, a shift, then the mirror. Outside the
-    /// original picture: black, and label 0 (no object) - a mirrored border (BorderTypes.Reflect) would invent
-    /// copies of objects without annotations.
+    /// One affine transform for the image and every label map: rotation and zoom around the centre, a shift, then
+    /// the mirror. Null when nothing moves (then the maps are just copied).
     /// </summary>
-    private static void Geometry(Mat image, Mat labels, Mat outImage, Mat outLabels, bool flip, double angle,
-        double scale, double shiftX, double shiftY)
+    private static Mat? Matrix(Size size, bool flip, double angle, double scale, double shiftX, double shiftY)
     {
         if (!flip && angle == 0 && scale == 1 && shiftX == 0 && shiftY == 0)
         {
-            image.CopyTo(outImage);
-            labels.CopyTo(outLabels);
-            return;
+            return null;
         }
-        using Mat matrix = Cv2.GetRotationMatrix2D(new Point2f((image.Width - 1) / 2f, (image.Height - 1) / 2f), angle, scale);
+        Mat matrix = Cv2.GetRotationMatrix2D(new Point2f((size.Width - 1) / 2f, (size.Height - 1) / 2f), angle, scale);
         matrix.Set(0, 2, matrix.At<double>(0, 2) + shiftX);
         matrix.Set(1, 2, matrix.At<double>(1, 2) + shiftY);
         if (flip)
@@ -106,10 +133,23 @@ public static class Augmentation
             {
                 matrix.Set(0, column, -matrix.At<double>(0, column));
             }
-            matrix.Set(0, 2, matrix.At<double>(0, 2) + image.Width - 1);
+            matrix.Set(0, 2, matrix.At<double>(0, 2) + size.Width - 1);
         }
-        Cv2.WarpAffine(image, outImage, matrix, image.Size(), InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
-        Cv2.WarpAffine(labels, outLabels, matrix, labels.Size(), InterpolationFlags.Nearest, BorderTypes.Constant, Scalar.All(0));
+        return matrix;
+    }
+
+    /// <summary>
+    /// Outside the original picture: black, and label 0 (no object) - a mirrored border (BorderTypes.Reflect) would
+    /// invent copies of objects without annotations.
+    /// </summary>
+    private static void Warp(Mat source, Mat target, Mat? matrix, InterpolationFlags interpolation)
+    {
+        if (matrix is null)
+        {
+            source.CopyTo(target);
+            return;
+        }
+        Cv2.WarpAffine(source, target, matrix, source.Size(), interpolation, BorderTypes.Constant, Scalar.All(0));
     }
 
     /// <summary>

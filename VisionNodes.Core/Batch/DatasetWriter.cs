@@ -14,7 +14,7 @@ namespace VisionNodes.Core.Batch;
 /// <param name="Copy">0 = the item itself, 1, 2... = its augmented copies.</param>
 /// <param name="Objects">The annotations; empty for YOLO (already in the image's .txt file).</param>
 internal sealed record DatasetEntry(int Index, int Copy, string Split, string FileName, int Width, int Height,
-    IReadOnlyList<AnnotatedObject> Objects);
+    IReadOnlyList<ClassedObject> Objects);
 
 /// <summary>
 /// Writes the training data set of a batch run. Layout (the one Ultralytics and most COCO tools expect):
@@ -106,10 +106,10 @@ internal sealed class DatasetWriter
     /// augmented copies. Removes first what an earlier run left of this item (other split, other format, old copies).
     /// </summary>
     /// <param name="image">Borrowed from the evaluation cache: only read.</param>
-    /// <param name="labels">Borrowed from the evaluation cache: only read.</param>
+    /// <param name="labels">One label map per class (null: not connected). Borrowed from the evaluation cache: only read.</param>
     /// <returns>The item itself first, then its copies.</returns>
-    public static IReadOnlyList<DatasetEntry> WriteItem(DatasetExport dataset, BatchItem item, Mat image, Mat labels,
-        int jpegQuality)
+    public static IReadOnlyList<DatasetEntry> WriteItem(DatasetExport dataset, BatchItem item, Mat image,
+        IReadOnlyList<Mat?> labels, int jpegQuality)
     {
         string split = dataset.SplitOf(item);
         string stem = DatasetExport.StemOf(item);
@@ -120,12 +120,20 @@ internal sealed class DatasetWriter
         {
             for (int copy = 1; copy <= dataset.Copies; copy++)
             {
-                (Mat augmented, Mat moved) = Augmentation.Apply(image, labels, settings, CopySeed(dataset.Seed, item.Index, copy));
-                using (augmented)
-                using (moved)
+                (Mat augmented, IReadOnlyList<Mat?> moved) =
+                    Augmentation.Apply(image, labels, settings, CopySeed(dataset.Seed, item.Index, copy));
+                try
                 {
                     entries.Add(WriteImage(dataset, item.Index, copy, split, DatasetExport.CopyStem(stem, copy), augmented,
                         moved, jpegQuality));
+                }
+                finally
+                {
+                    augmented.Dispose();
+                    foreach (Mat? map in moved)
+                    {
+                        map?.Dispose();
+                    }
                 }
             }
         }
@@ -134,10 +142,10 @@ internal sealed class DatasetWriter
 
     /// <summary>Saves one image of the data set with its annotations (YOLO: its .txt; COCO: kept in the entry).</summary>
     private static DatasetEntry WriteImage(DatasetExport dataset, int index, int copy, string split, string stem, Mat image,
-        Mat labels, int jpegQuality)
+        IReadOnlyList<Mat?> labels, int jpegQuality)
     {
         string imagePath = Path.Combine(dataset.Folder, "images", split, stem + BatchPlan.ExtensionOf(dataset.ImageFormat));
-        IReadOnlyList<AnnotatedObject> objects = Annotations.Extract(labels, dataset.Shapes == AnnotationShape.Polygons);
+        IReadOnlyList<ClassedObject> objects = Annotations.Extract(labels, dataset.Shapes == AnnotationShape.Polygons);
         ImageFile.Save(image, imagePath, jpegQuality);
         if (dataset.Format == DatasetFormat.Yolo)
         {
@@ -210,12 +218,12 @@ internal sealed class DatasetWriter
     /// YOLO: one line per object, "class x_center y_center width height" (boxes) or "class x1 y1 x2 y2 ..." (polygon),
     /// all relative to the image size (0..1). An image without objects gets an empty file: a background example.
     /// </summary>
-    internal static string YoloLines(IReadOnlyList<AnnotatedObject> objects, int width, int height, AnnotationShape shapes)
+    internal static string YoloLines(IReadOnlyList<ClassedObject> objects, int width, int height, AnnotationShape shapes)
     {
         var text = new StringBuilder();
-        foreach (AnnotatedObject o in objects)
+        foreach ((int classIndex, AnnotatedObject o) in objects)
         {
-            text.Append('0'); // the class index: one class per data set
+            text.Append(classIndex.ToString(CultureInfo.InvariantCulture)); // the class number = position in the list
             if (shapes == AnnotationShape.Boxes)
             {
                 Rect box = o.Box;
@@ -249,7 +257,7 @@ internal sealed class DatasetWriter
     {
         if (_dataset.Format == DatasetFormat.Yolo)
         {
-            File.WriteAllText(Path.Combine(_dataset.Folder, "data.yaml"), DataYaml(_dataset.ClassName));
+            File.WriteAllText(Path.Combine(_dataset.Folder, "data.yaml"), DataYaml(_dataset.Classes));
             return;
         }
         // Every item of this run is removed from BOTH files - with all its old copies - before its new entries are
@@ -274,16 +282,18 @@ internal sealed class DatasetWriter
     /// No "path:" on purpose: Ultralytics then uses the folder of data.yaml itself, so the data set can be moved or
     /// copied to another machine (a relative path would be resolved against Ultralytics' own datasets folder).
     /// </summary>
-    internal static string DataYaml(string className) =>
+    internal static string DataYaml(IReadOnlyList<string> classes) =>
         "# Created by VisionNodes. Train with e.g.: yolo detect train data=data.yaml model=yolo11n.pt\n" +
         "train: images/train\n" +
         "val: images/val\n" +
         "names:\n" +
-        $"  0: '{className.Replace("'", "''", StringComparison.Ordinal)}'\n"; // YAML single quotes: ' is written twice
+        // YAML single quotes: a ' inside is written twice.
+        string.Concat(classes.Select((name, i) => $"  {i}: '{name.Replace("'", "''", StringComparison.Ordinal)}'\n"));
 
     /// <summary>
     /// A COCO file: the entries of earlier runs that this run did not replace, then this run's items with new ids.
-    /// One category (id 1). Boxes are [x, y, width, height] in pixels; "area" is the object's pixel count.
+    /// One category per class (id = position + 1: COCO ids start at 1). Boxes are [x, y, width, height] in pixels;
+    /// "area" is the object's pixel count.
     /// </summary>
     private static JsonObject Coco(JsonObject? existing, IReadOnlyList<DatasetEntry> entries, HashSet<string> replaced,
         DatasetExport dataset)
@@ -327,13 +337,13 @@ internal sealed class DatasetWriter
                 ["width"] = entry.Width,
                 ["height"] = entry.Height
             });
-            foreach (AnnotatedObject o in entry.Objects)
+            foreach ((int classIndex, AnnotatedObject o) in entry.Objects)
             {
                 var annotation = new JsonObject
                 {
                     ["id"] = nextAnnotationId++,
                     ["image_id"] = imageId,
-                    ["category_id"] = 1,
+                    ["category_id"] = classIndex + 1,
                     ["bbox"] = new JsonArray(o.Box.X, o.Box.Y, o.Box.Width, o.Box.Height),
                     ["area"] = o.Area,
                     ["iscrowd"] = 0
@@ -354,7 +364,9 @@ internal sealed class DatasetWriter
             ["info"] = new JsonObject { ["description"] = "Created by VisionNodes" },
             ["images"] = images,
             ["annotations"] = annotations,
-            ["categories"] = new JsonArray(new JsonObject { ["id"] = 1, ["name"] = dataset.ClassName, ["supercategory"] = "none" })
+            ["categories"] = new JsonArray(dataset.Classes
+                .Select((name, i) => (JsonNode)new JsonObject { ["id"] = i + 1, ["name"] = name, ["supercategory"] = "none" })
+                .ToArray())
         };
     }
 }

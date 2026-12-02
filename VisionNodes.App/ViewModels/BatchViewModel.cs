@@ -32,8 +32,11 @@ public sealed partial class BatchViewModel : ViewModelBase
             SourceText = plan.IsVideo
                 ? $"{plan.Items.Count} frame(s) of {System.IO.Path.GetFileName(plan.Items[0].SourcePath)}"
                 : $"{plan.Items.Count} image(s) from {plan.SourceFolder}";
-            TargetText = $"{FormatName(plan.Format)} files to {plan.OutputFolder}" +
-                         (plan.CsvPath is null ? "" : $", measurements in {BatchPlan.CsvFileName}") +
+            TargetText = (plan.SavesResults
+                             ? $"{FormatName(plan.Format)} files to {plan.OutputFolder}"
+                             : "no result images (the Output node has no folder)") +
+                         (plan.CsvPath is null ? "" : $", measurements in {BatchPlan.CsvFileName}" +
+                                                      (plan.SavesResults ? "" : " (in the data set's folder)")) +
                          // The split is planned before the run, so the window can show it before anything starts.
                          (plan.Dataset is { } dataset
                              ? $"; data set ({dataset.Format.ToString().ToUpperInvariant()}): {plan.Items.Count - dataset.ValidationCount} train" +

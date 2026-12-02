@@ -69,17 +69,26 @@ internal static class PythonEmitters
     // ---- data set ----
 
     /// <summary>
-    /// The script only counts the objects (and checks the sizes, like the node): writing a data set needs the whole
-    /// run - split, file layout, merged COCO files - which is the app's batch runner, not a node's step.
+    /// The objects of every class, their preview and their count - what the node computes. Writing a data set needs
+    /// the whole run (split, file layout, merged COCO files): that is the app's batch runner, not a node's step.
     /// </summary>
     private static void RegisterDataset() =>
-        Register<DatasetNode>((e, _) =>
+        Register<DatasetNode>((e, n) =>
         {
-            string image = e.In(DatasetNode.ImagePort), labels = e.In(DatasetNode.ObjectsPort);
-            e.Line($"if {image}.shape[:2] != {labels}.shape[:2]:");
+            e.Use("_dataset_objects");
+            e.Use("_dataset_preview");
+            bool polygons = n.Shapes == AnnotationShape.Polygons;
+            string image = e.In(DatasetNode.ImagePort);
+            // One label map per class; None for a class input that is not connected.
+            string labels = e.Temp("class_labels"), objects = e.Temp("objects");
+            e.Line($"{labels} = [{string.Join(", ", n.ClassInputs.Select(p => e.In(p.Id)))}]");
+            e.Line($"if any(m is not None and m.shape[:2] != {image}.shape[:2] for m in {labels}):");
             e.Line("    raise ValueError(\"Dataset: the objects must have the size of the image.\")");
             e.Line("# The data set itself (YOLO / COCO files) is written by the app's batch run, not by this script.");
-            Assign(e, DatasetNode.CountPort, $"float(np.count_nonzero(np.unique({labels}) > 0))");
+            e.Line($"{objects} = _dataset_objects({labels}, {Bool(polygons)})");
+            Assign(e, DatasetNode.PreviewPort, $"_dataset_preview({image}, {objects}, [{string.Join(", ", n.Classes.Select(String))}], " +
+                                               $"{Bool(polygons)}, {Bool(n.Format == DatasetFormat.Coco)})");
+            Assign(e, DatasetNode.CountPort, $"float(len({objects}))");
         });
 
     // ---- conversion, filters ----
