@@ -177,7 +177,7 @@ public abstract class Node
     /// <summary>Replaces every output with <paramref name="change"/>(output) - in a NEW list (copy-on-write).</summary>
     private protected void UpdateOutputs(Func<PortDefinition, PortDefinition> change) => _outputs = _outputs.Select(change).ToList();
 
-    /// <summary>Gives a port another display name (groups only, see GroupNode) - in a new list, like every change.</summary>
+    /// <summary>Gives a port another display name (groups, nodes whose ports follow a parameter) - in a new list, like every change.</summary>
     private protected void RenamePort(string portId, bool input, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -193,7 +193,7 @@ public abstract class Node
         }
     }
 
-    /// <summary>Removes a port (only groups and their connection points do that, see GroupNode).</summary>
+    /// <summary>Removes a port (groups and their connection points, and nodes whose ports follow a parameter).</summary>
     private protected void RemovePort(string portId, bool input)
     {
         if (input)
@@ -225,8 +225,18 @@ public abstract class Node
     protected internal abstract void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken);
 
     /// <summary>Declares an input port. Call from the derived class constructor.</summary>
-    protected PortDefinition AddInput(string id, string displayName, PortType type) =>
-        Add(ref _inputs, id, displayName, type, "input");
+    /// <param name="optional">The node runs also when nothing is connected here (see <see cref="PortDefinition.Optional"/>).</param>
+    protected PortDefinition AddInput(string id, string displayName, PortType type, bool optional = false)
+    {
+        PortDefinition port = Add(ref _inputs, id, displayName, type, "input");
+        if (!optional)
+        {
+            return port;
+        }
+        PortDefinition marked = port with { Optional = true };
+        _inputs = [.. _inputs.Take(_inputs.Count - 1), marked]; // replace the one just added (a new list, as always)
+        return marked;
+    }
 
     /// <summary>Declares an output port. Call from the derived class constructor.</summary>
     /// <param name="typeFrom">

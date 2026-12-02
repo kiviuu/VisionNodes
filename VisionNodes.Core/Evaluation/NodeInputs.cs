@@ -25,6 +25,9 @@ public sealed class NodeInputs
     /// <summary>Returns the image connected to an image-typed input port.</summary>
     public Mat GetImage(string portId) => Get<Mat>(portId);
 
+    /// <summary>The image at an OPTIONAL input, or null when nothing is connected there.</summary>
+    public Mat? TryGetImage(string portId) => _values.ContainsKey(portId) ? Get<Mat>(portId) : null;
+
     /// <summary>Returns the number connected to a Number input port.</summary>
     public double GetNumber(string portId) => Get<double>(portId);
 

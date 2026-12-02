@@ -213,6 +213,10 @@ public static class GraphEvaluator
             string portName = node.Inputs[i].DisplayName;
             if (binding.SourceNodeId == Guid.Empty)
             {
+                if (node.Inputs[i].Optional)
+                {
+                    continue; // allowed to stay empty: the node gets no value there
+                }
                 return Finished(NodeStatus.Skipped, $"Input '{portName}' is not connected.");
             }
 

@@ -98,6 +98,24 @@ public sealed class Graph
     public Node? FindNode(Guid nodeId) => _nodesById.GetValueOrDefault(nodeId);
 
     /// <summary>
+    /// Removes the wires whose port no longer exists: after a node rebuilt its ports from a parameter (the Dataset
+    /// node's class list). Removing wires can only make types narrower, so the rest stays valid.
+    /// </summary>
+    /// <returns>The wires removed.</returns>
+    public IReadOnlyList<Connection> DisconnectMissingPorts()
+    {
+        List<Connection> broken = _connections
+            .Where(c => FindNode(c.SourceNodeId)?.FindOutput(c.SourcePortId) is null
+                        || FindNode(c.TargetNodeId)?.FindInput(c.TargetPortId) is null)
+            .ToList();
+        foreach (Connection wire in broken)
+        {
+            Disconnect(wire);
+        }
+        return broken;
+    }
+
+    /// <summary>
     /// Creates an immutable copy for evaluation. Call it on the thread that edits the graph
     /// (the UI thread), BEFORE handing work to a background thread.
     /// </summary>

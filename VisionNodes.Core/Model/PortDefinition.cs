@@ -45,4 +45,11 @@ public sealed record PortDefinition(string Id, string DisplayName, PortType Type
 
     /// <summary>True when the type of this output depends on what is connected to some inputs.</summary>
     public bool FollowsInputs => TypeSources.Count > 0;
+
+    /// <summary>
+    /// Inputs only. An optional input may stay unconnected: the node still runs and gets no value there
+    /// (<see cref="Evaluation.NodeInputs.TryGetImage"/>). A CONNECTED optional input whose upstream node did not
+    /// succeed still skips the node - "no data" and "broken data" are not the same.
+    /// </summary>
+    public bool Optional { get; init; }
 }

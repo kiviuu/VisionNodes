@@ -347,7 +347,9 @@ public static class PythonExporter
             }
 
             // An input without a value: the app skips the node - so does the script.
-            PortDefinition? missing = node.Inputs.FirstOrDefault(input => inputOf(input) is null);
+            // An OPTIONAL input left unconnected is fine (the node gets None there); connected but without a value is not.
+            PortDefinition? missing = node.Inputs.FirstOrDefault(input => inputOf(input) is null
+                && !(input.Optional && scope.Graph.GetInputConnection(node.Id, input.Id) is null));
             if (missing is not null)
             {
                 code.Line($"# {CommentText(title)} - skipped: input '{CommentText(missing.DisplayName)}' has no value");
@@ -369,7 +371,7 @@ public static class PythonExporter
                 SetAll(null);
                 return;
             }
-            var context = new NodeEmitContext(node, port => inputOf(node.FindInput(port)!)!, port => outputs[port], _parts, scope.Names);
+            var context = new NodeEmitContext(node, port => inputOf(node.FindInput(port)!) ?? "None", port => outputs[port], _parts, scope.Names);
             emitter.Emit(context, node);
             // Said in the code too, not only in the window: the script may be read long after it was exported.
             if ((emitter.MayDiffer ?? context.MayDifferReason) is { } differs)
