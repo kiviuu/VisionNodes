@@ -66,6 +66,56 @@ public static class MatBitmapConverter
         }
     }
 
+    /// <summary>
+    /// |A - B| as a false-colour map for the comparison window: black = equal, through purple and orange to
+    /// bright yellow = the LARGEST difference in this pair. <paramref name="largest"/> says what that is
+    /// (in gray levels), so the colours can be read as numbers.
+    /// </summary>
+    /// <remarks>
+    /// Stretched to the largest difference on purpose: the differences between two filter results are often a
+    /// few gray levels, invisible in the plain |A - B| image. Colour channels: per pixel the largest one.
+    /// </remarks>
+    public static WriteableBitmap ToDifferenceMap(Mat a, Mat b, out double largest)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        using Mat left = ToBgr8(a);
+        using Mat right = ToBgr8(b);
+        using var difference = new Mat();
+        Cv2.Absdiff(left, right, difference);
+
+        Mat[] planes = Cv2.Split(difference);
+        using var perPixel = new Mat();
+        try
+        {
+            Cv2.Max(planes[0], planes[1], perPixel);
+            Cv2.Max(perPixel, planes[2], perPixel);
+        }
+        finally
+        {
+            foreach (Mat plane in planes)
+            {
+                plane.Dispose();
+            }
+        }
+
+        Cv2.MinMaxLoc(perPixel, out _, out largest);
+        using var stretched = new Mat();
+        perPixel.ConvertTo(stretched, MatType.CV_8U, largest > 0 ? 255 / largest : 1);
+        using var coloured = new Mat();
+        Cv2.ApplyColorMap(stretched, coloured, ColormapTypes.Inferno);
+        return ToBitmap(coloured);
+    }
+
+    /// <summary>A NEW 8-bit BGR copy (gray converted up), so two images can be subtracted channel by channel.</summary>
+    private static Mat ToBgr8(Mat source)
+    {
+        using Mat bgra = ToBgra8(source);
+        var bgr = new Mat();
+        Cv2.CvtColor(bgra, bgr, ColorConversionCodes.BGRA2BGR);
+        return bgr;
+    }
+
     /// <summary>Copies an 8-bit BGRA Mat into a new bitmap.</summary>
     private static WriteableBitmap CreateBitmap(Mat bgra, AlphaFormat alphaFormat)
     {

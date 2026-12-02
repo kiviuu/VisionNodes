@@ -34,12 +34,14 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// easily, so the command is handed to every node and the template binds to <see cref="ExportCommand"/>
     /// with the node itself as the parameter.
     /// </param>
+    /// <param name="compareCommand">The editor's "open comparison window" command (the button on Compare nodes).</param>
     public NodeViewModel(Node node, NodeDescriptor descriptor, Point location, IFileDialogService dialogs,
-        Action parameterChanged, ICommand exportCommand)
+        Action parameterChanged, ICommand exportCommand, ICommand compareCommand)
     {
         Node = node;
         Descriptor = descriptor;
         ExportCommand = exportCommand;
+        CompareCommand = compareCommand;
         Title = descriptor.DisplayName;
         Description = descriptor.Description;
         Location = location;
@@ -69,6 +71,12 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
 
     /// <summary>Exports this node's image (used by the "Save image..." button on the Output node).</summary>
     public ICommand ExportCommand { get; }
+
+    /// <summary>Opens the comparison window (the "Open comparison" button on Compare nodes).</summary>
+    public ICommand CompareCommand { get; }
+
+    /// <summary>A Compare node: the node shows its "Open comparison" button.</summary>
+    public bool IsCompare => Node is VisionNodes.Core.Nodes.Analysis.CompareNode;
 
     public string Title { get; }
 

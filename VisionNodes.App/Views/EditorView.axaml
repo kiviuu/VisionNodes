@@ -30,6 +30,9 @@
             <MenuItem Header="{Binding ContextInputHeader}" Command="{Binding BrowseContextInputCommand}"
                       IsVisible="{Binding HasContextInput}" />
             <Separator IsVisible="{Binding HasContextInput}" />
+            <MenuItem Header="Open comparison window" Command="{Binding OpenContextComparisonCommand}"
+                      IsVisible="{Binding HasContextCompare}" />
+            <Separator IsVisible="{Binding HasContextCompare}" />
             <MenuItem Header="Copy" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
             <MenuItem Header="Cut" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
             <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
@@ -310,6 +313,10 @@
                         <Button Content="Save image..." HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                 Command="{Binding ExportCommand}" CommandParameter="{Binding}"
                                 IsVisible="{Binding IsOutput}" />
+                        <!-- Compare nodes: the live comparison window of this node. -->
+                        <Button Content="Open comparison" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Command="{Binding CompareCommand}" CommandParameter="{Binding}"
+                                IsVisible="{Binding IsCompare}" />
                     </StackPanel>
                 </nodes:Node>
             </DataTemplate>

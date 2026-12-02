@@ -98,6 +98,9 @@ public partial class EditorViewModel
         _contextInput = item is NodeViewModel { Node: LoadImageNode or ImageFolderNode } input ? input : null;
         OnPropertyChanged(nameof(HasContextInput));
         OnPropertyChanged(nameof(ContextInputHeader));
+        // ...and a Compare node gets "Open comparison window".
+        _contextCompare = item is NodeViewModel { Node: VisionNodes.Core.Nodes.Analysis.CompareNode } compare ? compare : null;
+        OnPropertyChanged(nameof(HasContextCompare));
     }
 
     /// <summary>The input node (Load image / Image folder) the node menu was opened on; null for other nodes.</summary>

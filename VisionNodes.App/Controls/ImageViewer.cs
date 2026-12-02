@@ -111,6 +111,19 @@ public sealed class ImageViewer : Control
     /// MEANS, it only reports it. The ViewModel binds its own command here and decides the rest (which
     /// parameters, the undo step, re-evaluation). A plain C# event would need code-behind to forward it.
     /// </remarks>
+    /// <summary>
+    /// Viewers with the same link share their zoom and position (side-by-side comparison). Null = on its own.
+    /// </summary>
+    public static readonly StyledProperty<ImageViewLink?> LinkProperty =
+        AvaloniaProperty.Register<ImageViewer, ImageViewLink?>(nameof(Link));
+
+    /// <summary>
+    /// "Wipe" comparison: the <see cref="Overlay"/> is drawn only RIGHT of this fraction of the image's width
+    /// (0..1), with a line at the split - left of it the image, right of it the overlay. Null = the whole overlay.
+    /// </summary>
+    public static readonly StyledProperty<double?> WipeFractionProperty =
+        AvaloniaProperty.Register<ImageViewer, double?>(nameof(WipeFraction));
+
     public static readonly StyledProperty<ICommand?> PickCommandProperty =
         AvaloniaProperty.Register<ImageViewer, ICommand?>(nameof(PickCommand));
 
@@ -145,7 +158,8 @@ public sealed class ImageViewer : Control
 
     static ImageViewer()
     {
-        AffectsRender<ImageViewer>(SourceProperty, OverlayProperty, BackgroundProperty, PickModeProperty, MarkersProperty);
+        AffectsRender<ImageViewer>(SourceProperty, OverlayProperty, BackgroundProperty, PickModeProperty, MarkersProperty,
+            WipeFractionProperty);
     }
 
     public ImageViewer()
@@ -186,6 +200,18 @@ public sealed class ImageViewer : Control
     {
         get => GetValue(MarkersProperty);
         set => SetValue(MarkersProperty, value);
+    }
+
+    public ImageViewLink? Link
+    {
+        get => GetValue(LinkProperty);
+        set => SetValue(LinkProperty, value);
+    }
+
+    public double? WipeFraction
+    {
+        get => GetValue(WipeFractionProperty);
+        set => SetValue(WipeFractionProperty, value);
     }
 
     public ICommand? PickCommand
@@ -265,8 +291,28 @@ public sealed class ImageViewer : Control
             // Its transparent pixels let the image show through.
             if (Overlay is { } overlay && overlay.PixelSize == _imageSize)
             {
-                context.DrawImage(overlay, new Rect(overlay.Size), destination);
+                if (WipeFraction is { } fraction)
+                {
+                    // Wipe: only the part right of the split. PushClip limits all drawing to a rectangle
+                    // until it is disposed - the overlay is simply cut off at the line.
+                    double splitX = destination.X + destination.Width * Math.Clamp(fraction, 0, 1);
+                    using (context.PushClip(new Rect(splitX, destination.Y, Math.Max(0, destination.Right - splitX), destination.Height)))
+                    {
+                        context.DrawImage(overlay, new Rect(overlay.Size), destination);
+                    }
+                }
+                else
+                {
+                    context.DrawImage(overlay, new Rect(overlay.Size), destination);
+                }
             }
+        }
+        if (WipeFraction is { } wipe && Overlay is not null)
+        {
+            // The split line over the whole height of the control, in the marker's two-tone style.
+            double x = destination.X + destination.Width * Math.Clamp(wipe, 0, 1);
+            context.DrawLine(MarkerShadow, new Point(x, 0), new Point(x, Bounds.Height));
+            context.DrawLine(MarkerLine, new Point(x, 0), new Point(x, Bounds.Height));
         }
         DrawPickMarker(context, corner);
     }
@@ -339,6 +385,12 @@ public sealed class ImageViewer : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == LinkProperty)
+        {
+            (change.OldValue as ImageViewLink)?.Remove(this);
+            (change.NewValue as ImageViewLink)?.Add(this);
+            return;
+        }
         if (change.Property == PickModeProperty)
         {
             _pickStart = null; // a pick in progress belonged to the old mode
@@ -572,6 +624,33 @@ public sealed class ImageViewer : Control
         ZoomPercent = _zoom * Scaling * 100;
         UpdateHoveredPixel();
         InvalidateVisual(); // zoom and offset are plain fields, so Avalonia does not know it must repaint
+        Link?.Publish(this, _zoom, _offsetX, _offsetY, _fitToView); // the linked viewers follow
+    }
+
+    /// <summary>Another viewer of the same <see cref="Link"/> changed its view: take it over (without publishing it again).</summary>
+    internal void ApplyLinkedView(double zoom, double offsetX, double offsetY, bool fitToView)
+    {
+        _zoom = zoom;
+        _offsetX = offsetX;
+        _offsetY = offsetY;
+        _fitToView = fitToView;
+        ZoomPercent = _zoom * Scaling * 100;
+        UpdateHoveredPixel();
+        InvalidateVisual();
+    }
+
+    // The link knows only viewers that are on screen: registered when attached, removed when detached
+    // (and when the Link property itself changes - see OnPropertyChanged).
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Link?.Add(this);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        Link?.Remove(this);
     }
 
     /// <summary>

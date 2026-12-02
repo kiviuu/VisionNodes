@@ -71,8 +71,9 @@ public partial class EditorViewModel : ViewModelBase
     private int _refreshGeneration;
 
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
-        UserTemplateStore userTemplates, ITemplateDialogService templateDialogs)
+        UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows)
     {
+        _compareWindows = compareWindows;
         _registry = registry;
         _dialogs = dialogs;
         _systemClipboard = clipboard;
@@ -493,7 +494,8 @@ public partial class EditorViewModel : ViewModelBase
     }
 
     private NodeViewModel CreateNodeViewModel(Node node, Point location) =>
-        new(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged, ExportImageCommand);
+        new(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged, ExportImageCommand,
+            OpenComparisonCommand);
 
     /// <summary>A palette entry was dropped on the canvas at <paramref name="location"/> (canvas coordinates).</summary>
     public void AddNodeAt(NodeDescriptor descriptor, Point location) =>
@@ -1121,6 +1123,10 @@ public partial class EditorViewModel : ViewModelBase
             {
                 fullResolution.Add(overlayRef);
             }
+            // Open comparison windows want the two inputs of their Compare node in full size - in the SAME
+            // evaluation, so the window always shows the state the preview shows.
+            List<ComparisonRequest> comparisons = ComparisonRequests();
+            fullResolution.AddRange(comparisons.SelectMany(c => c.Sources));
             // Read BEFORE the await: by the time the report arrives, the selection may have changed.
             string previewName = ActivePick is null
                 ? SelectedNode?.Title ?? "Output"
@@ -1143,6 +1149,10 @@ public partial class EditorViewModel : ViewModelBase
             OutputRef? tableOutput = (SelectedNode ?? _outputNode).TableOutput;
             PreviewTable = TablePreviewViewModel.Update(PreviewTable,
                 tableOutput is { } t ? report.GetTable(t.NodeId, t.PortId) : null);
+
+            // Comparison windows BEFORE the preview below takes its image out of the report: they only borrow
+            // (and copy) their images, and the same output may feed both.
+            await UpdateComparisonsAsync(report, comparisons, generation);
 
             // The image is TAKEN out of the report: the report is disposed when this method ends, the preview
             // keeps the image (for pixel values) until the next one replaces it.
