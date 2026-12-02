@@ -55,7 +55,8 @@ public partial class MainViewModel : ViewModelBase
     public EditorViewModel Editor { get; }
 
     /// <summary>
-    /// Top level of the palette tree: "Load image" on its own, then one collapsible group per category.
+    /// Top level of the palette tree: the sources (Load image, Image folder, Video) on their own, then one
+    /// collapsible group per category.
     /// Mixed element types (item / category) - the view picks a template for each by its type.
     /// </summary>
     public IReadOnlyList<object> Palette { get; }
@@ -68,16 +69,23 @@ public partial class MainViewModel : ViewModelBase
     private static IReadOnlyList<object> BuildPalette(NodeRegistry registry)
     {
         // Output is not in the palette: there is exactly one, created by the editor and never deleted.
-        // Load image is not in a group: every pipeline starts with it, so it sits on top.
-        var palette = new List<object>
-        {
-            new PaletteItemViewModel(registry.GetDescriptorOf<LoadImageNode>())
-        };
-        palette.AddRange(registry.Nodes
-            .Where(d => d.NodeType != typeof(OutputNode) && d.NodeType != typeof(LoadImageNode) && !d.IsHidden)
+        // The other Input/Output nodes are the sources every pipeline starts with, so they sit on top,
+        // without a group: Load image first (the usual start), then the rest by name (registry order).
+        List<NodeDescriptor> visible = registry.Nodes
+            .Where(d => d.NodeType != typeof(OutputNode) && !d.IsHidden)
+            .ToList();
+        var palette = new List<object>();
+        palette.AddRange(visible
+            .Where(IsSource)
+            .OrderBy(d => d.NodeType != typeof(LoadImageNode)) // false < true: Load image first; OrderBy is stable
+            .Select(d => new PaletteItemViewModel(d)));
+        palette.AddRange(visible
+            .Where(d => !IsSource(d))
             .GroupBy(d => d.Category)
             .Select(g => new PaletteCategoryViewModel(g.Key, g.Select(d => new PaletteItemViewModel(d)).ToList())));
         return palette;
+
+        static bool IsSource(NodeDescriptor d) => d.Category == "Input/Output";
     }
 
     /// <summary>Full path of the open project file; null for a document that was never saved.</summary>

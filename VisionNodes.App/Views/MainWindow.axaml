@@ -171,7 +171,7 @@
                   A TreeView instead of a flat list: categories are collapsible groups.
                   - DoubleTapped: an EVENT handled in code-behind - double-click adds the node.
                   - x:Name: the code-behind listens to its pointer events (dragging onto the canvas).
-                  The top level mixes two element types (the "Load image" entry and categories); each
+                  The top level mixes two element types (the source entries and categories); each
                   gets its own template by TYPE, like the parameter editors.
                 -->
                 <TreeView x:Name="PaletteTree" ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}"
