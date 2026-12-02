@@ -2,6 +2,7 @@ using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Utility;
 using VisionNodes.Core.Registry;
 using static VisionNodes.Core.Export.Python.PythonCode;
 
@@ -145,7 +146,7 @@ public static class PythonExporter
 
             var results = new List<Result>();
             bool withOutput = outputs.Count > 0, anyLeaving = leaving.Count > 0;
-            foreach (Node node in members.Where(n => n is not (LoadImageNode or ImageFolderNode or OutputNode)))
+            foreach (Node node in members.Where(n => n is not (LoadImageNode or ImageFolderNode or OutputNode or RerouteNode)))
             {
                 foreach (PortDefinition port in node.Outputs)
                 {
@@ -204,6 +205,12 @@ public static class PythonExporter
             bool first = true;
             foreach (Node node in TopologicalSort.Layers(scope.Members, inside).SelectMany(layer => layer))
             {
+                if (node is RerouteNode reroute)
+                {
+                    // Only a point on a wire: its output IS its input - no statement at all.
+                    values[new OutputRef(reroute.Id, RerouteNode.OutputPort)] = InputOf(reroute, reroute.Inputs[0]);
+                    continue;
+                }
                 if (node is LoadImageNode or ImageFolderNode && scope.IsPipeline)
                 {
                     values[new OutputRef(node.Id, node.Outputs[0].Id)] = scope.Source(node); // a parameter: nothing to compute

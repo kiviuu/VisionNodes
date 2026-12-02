@@ -1,5 +1,6 @@
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Utility;
 
 namespace VisionNodes.Core.Groups;
 
@@ -50,6 +51,9 @@ internal static class GraphFlattener
                         break;
                     case GroupOutputNode:
                         break; // only a connection point: its wires are followed from the outside
+                    case RerouteNode reroute:
+                        AddAliases(scope, reroute); // only a point on a wire: the wire goes straight through
+                        break;
                     default:
                         nodes.Add(node.CreateSnapshot());
                         added.Add(node.Id);
@@ -62,7 +66,7 @@ internal static class GraphFlattener
                 // Wires INTO an expanded group or into the output connection point are not real: they are
                 // followed (by SourceOf) from the inner node that reads them.
                 Node target = scope.Graph.FindNode(wire.TargetNodeId)!;
-                if (target is GroupOutputNode or GroupNode { IsBypassed: false })
+                if (target is GroupOutputNode or RerouteNode or GroupNode { IsBypassed: false })
                 {
                     continue;
                 }
@@ -112,6 +116,9 @@ internal static class GraphFlattener
                     break;
                 case GroupInputNode:
                     return null; // a connection point outside any group: nothing can arrive there
+                case RerouteNode reroute:
+                    wire = scope.Graph.GetInputConnection(reroute.Id, RerouteNode.InputPort); // the same level
+                    break;
                 default:
                     return new OutputRef(nodeId, portId);
             }

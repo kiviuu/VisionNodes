@@ -9,6 +9,7 @@ using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Utility;
 using VisionNodes.Core.Serialization;
 
 namespace VisionNodes.App.ViewModels.Editor;
@@ -441,6 +442,60 @@ public partial class EditorViewModel
             ShowLevel(_path, selectIds: SelectedItems.Select(IdOf).ToHashSet(), storeCurrent: false);
         });
         StatusText = $"Removed {unused.Count} unused port{(unused.Count == 1 ? "" : "s")} of the group '{group.Name}'.";
+    }
+
+    // ---- reroute points ----
+
+    /// <summary>
+    /// Double-click on a wire: a reroute point there. It carries the wire's kind of data, so both new wires are
+    /// valid; one undo step.
+    /// </summary>
+    public void InsertReroute(ConnectionViewModel wire, Point location)
+    {
+        if (!Connections.Contains(wire))
+        {
+            return; // replaced meanwhile
+        }
+        Edit("Add reroute point", () =>
+        {
+            PortType type = ActualType(new OutputRef(wire.Source.Node.Node.Id, wire.Source.Port.Id));
+            var reroute = new RerouteNode { Carries = RerouteNode.KindOf(type) };
+            _graph.Disconnect(wire.Model);
+            Connections.Remove(wire);
+            // The view draws the point as a ring (RerouteViewModel.Size): its centre goes where the user clicked.
+            NodeViewModel point = AddNode(reroute, location - new Vector(RerouteViewModel.Size / 2, RerouteViewModel.Size / 2));
+            ConnectCore(wire.Source, point.Inputs[0]);
+            ConnectCore(point.Outputs[0], wire.Target);
+        });
+        StatusText = "Reroute point added: drag its ring to move it; Delete removes it and keeps the wire.";
+    }
+
+    /// <summary>
+    /// For reroute points about to be deleted: the wires that must survive them - from the first real output before
+    /// the (chain of) deleted points to every input after them that stays.
+    /// </summary>
+    private List<(ConnectorViewModel Source, ConnectorViewModel Target)> WiresThroughDeletedReroutes(IReadOnlyList<NodeViewModel> nodes)
+    {
+        var deleting = nodes.ToHashSet();
+        var wires = new List<(ConnectorViewModel, ConnectorViewModel)>();
+        foreach (RerouteViewModel point in deleting.OfType<RerouteViewModel>())
+        {
+            // Upstream through deleted points to a real output that stays; none -> nothing to keep.
+            ConnectorViewModel? source = point.Input;
+            while (source is not null && source.Node is RerouteViewModel upstream && deleting.Contains(upstream))
+            {
+                source = Connections.FirstOrDefault(c => c.Target == upstream.Input)?.Source;
+            }
+            if (source is null || deleting.Contains(source.Node))
+            {
+                continue;
+            }
+            foreach (ConnectionViewModel leaving in Connections.Where(c => c.Source == point.Output && !deleting.Contains(c.Target.Node)))
+            {
+                wires.Add((source, leaving.Target));
+            }
+        }
+        return wires;
     }
 
     // ---- names ----

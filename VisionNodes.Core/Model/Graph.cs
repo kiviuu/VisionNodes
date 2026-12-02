@@ -1,4 +1,5 @@
 using VisionNodes.Core.Groups;
+using VisionNodes.Core.Nodes.Utility;
 
 namespace VisionNodes.Core.Model;
 
@@ -315,9 +316,9 @@ public sealed class Graph
         {
             return true;
         }
-        if (node is GroupInputNode or GroupOutputNode)
+        if (node is GroupInputNode or GroupOutputNode or RerouteNode)
         {
-            problem = "The connection points of a group cannot be bypassed.";
+            problem = "Connection points and reroute points cannot be bypassed (they compute nothing).";
             return false;
         }
 

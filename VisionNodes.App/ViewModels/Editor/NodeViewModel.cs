@@ -12,6 +12,7 @@ using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Utility;
 using VisionNodes.Core.Registry;
 // Both Avalonia and OpenCvSharp define "Point". Importing the whole OpenCvSharp namespace would make
 // every "Point" ambiguous (error CS0104), so only the one OpenCV type used here is imported, as an alias.
@@ -75,9 +76,10 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Action changed = node is GroupNode
             ? () => { parameterChanged(); OnPropertyChanged(nameof(Title)); }
             : parameterChanged;
-        Parameters = descriptor.Parameters
-            .Select(p => ParameterViewModel.Create(node, p, dialogs, changed))
-            .ToList();
+        // A reroute point's only parameter (what it carries) is fixed by its wire: nothing for the panel.
+        Parameters = node is RerouteNode
+            ? []
+            : descriptor.Parameters.Select(p => ParameterViewModel.Create(node, p, dialogs, changed)).ToList();
     }
 
     public Node Node { get; }
@@ -105,6 +107,9 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
 
     /// <summary>"Group input" / "Group output" inside a group: cannot be deleted, copied or bypassed.</summary>
     public bool IsConnectionPoint => Node is GroupInputNode or GroupOutputNode;
+
+    /// <summary>A point on a wire (RerouteViewModel): computes nothing, cannot be bypassed.</summary>
+    public bool IsReroute => Node is RerouteNode;
 
     /// <summary>Created and owned by the editor: the Output node and a group's connection points.</summary>
     public bool IsProtected => IsOutput || IsConnectionPoint;

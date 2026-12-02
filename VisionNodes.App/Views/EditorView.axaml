@@ -342,6 +342,33 @@
                 </nodes:GroupingNode>
             </DataTemplate>
 
+            <!--
+              A reroute point - matched before the general node template below, because Avalonia uses the FIRST
+              DataTemplate whose type fits (RerouteViewModel is a NodeViewModel too).
+              A ring to grab (the container moves with it) and one dot in the middle: the point's input and output
+              are two connectors drawn on top of each other. The output, declared later, lies on top and gets the
+              mouse - dragging from the dot starts a new wire; a wire dropped on it goes to the input
+              (EditorViewModel.PartnerOf). Header="" and the fixed 14 x 14 size (the dot's own size): only the dots, exactly overlapping.
+              Grabbing: the ring around the dot is what moves the point, so the dot must stay SMALL. Nodify's
+              connector templates have a minimum size, and in Avalonia MinWidth / MinHeight win over Width / Height:
+              without MinWidth="0" the connectors grew over most of the ring and every click started a wire.
+              ClipToBounds on the dot's panel is the safety net: Avalonia hit-tests only inside a clip, so whatever
+              size the connectors want, the mouse reaches them only inside these 14 px.
+            -->
+            <DataTemplate DataType="editor:RerouteViewModel">
+                <Border Width="34" Height="34" CornerRadius="17" Background="#30808080" BorderBrush="#90808080"
+                        BorderThickness="1" Cursor="SizeAll"
+                        ToolTip.Tip="Reroute point - drag the ring to move it, drag the dot for another wire; Delete removes it (the wire stays)">
+                    <Panel Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True"
+                           Cursor="Hand">
+                        <nodes:NodeInput DataContext="{Binding Input}" Header="" Width="14" Height="14" MinWidth="0" MinHeight="0"
+                                         Padding="0" Margin="0" />
+                        <nodes:NodeOutput DataContext="{Binding Output}" Header="" Width="14" Height="14" MinWidth="0" MinHeight="0"
+                                          Padding="0" Margin="0" />
+                    </Panel>
+                </Border>
+            </DataTemplate>
+
             <DataTemplate DataType="editor:NodeViewModel">
                 <nodes:Node Input="{Binding Inputs}" Output="{Binding Outputs}"
                             Classes.output="{Binding IsOutput}"
@@ -393,6 +420,40 @@
             </DataTemplate>
         </nodify:NodifyEditor.DataTemplates>
     </nodify:NodifyEditor>
+
+    <!--
+      The minimap (Nodify's Minimap): the whole level in small, the visible part as a rectangle. Dragging in it
+      moves the view (ViewportLocation is two-way, the same property the canvas uses), the wheel zooms.
+      MinimapItem is its container per item, like ItemContainer on the canvas: the style puts each one at its
+      item's Location. Sizes are approximate (a node's real size is known to the canvas only) - enough to find things.
+    -->
+    <Border IsVisible="{Binding ShowMinimap}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8"
+            Width="220" Height="150" CornerRadius="4" ClipToBounds="True"
+            Background="{DynamicResource FlyoutPresenterBackground}" BorderBrush="#40808080" BorderThickness="1">
+        <nodify:Minimap ItemsSource="{Binding CanvasItems}"
+                        ViewportLocation="{Binding ViewportLocation, Mode=TwoWay}"
+                        ViewportSize="{Binding #Editor.ViewportSize}"
+                        Zoom="OnMinimapZoom"
+                        ToolTip.Tip="Map of the canvas: drag to move the view, wheel to zoom (View > Minimap hides it)">
+            <nodify:Minimap.Styles>
+                <Style Selector="nodify|MinimapItem" x:DataType="editor:CanvasItemViewModel">
+                    <Setter Property="Location" Value="{Binding Location}" />
+                </Style>
+            </nodify:Minimap.Styles>
+            <nodify:Minimap.DataTemplates>
+                <DataTemplate DataType="editor:FrameViewModel">
+                    <Border Width="{Binding Size.Width}" Height="{Binding Size.Height}" Background="#28808080" CornerRadius="6" />
+                </DataTemplate>
+                <DataTemplate DataType="editor:RerouteViewModel">
+                    <Ellipse Width="34" Height="34" Fill="#90808080" />
+                </DataTemplate>
+                <DataTemplate DataType="editor:NodeViewModel">
+                    <Border Width="170" Height="90" CornerRadius="4" Background="#A0808080"
+                            Classes.group="{Binding IsGroup}" Classes.output="{Binding IsOutput}" />
+                </DataTemplate>
+            </nodify:Minimap.DataTemplates>
+        </nodify:Minimap>
+    </Border>
 
     <!--
       The path above the canvas while a group is open: "Graph > Segment > Clean". Every part but the last is

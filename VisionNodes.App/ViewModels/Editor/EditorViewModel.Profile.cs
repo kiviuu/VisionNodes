@@ -17,6 +17,10 @@ public partial class EditorViewModel
     /// The profile (second tab of the preview column). Created on first use: a field initializer could not pass
     /// <see cref="RevealNode"/> - an initializer runs before the object exists and cannot use its methods.
     /// </summary>
+    /// <summary>The minimap in the canvas corner (View > Minimap).</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    public partial bool ShowMinimap { get; set; } = true;
+
     public ProfileViewModel Profile => _profile ??=
         new ProfileViewModel(RevealNode, SetParallelism, RecomputeAll, _session.MaxParallelism);
 

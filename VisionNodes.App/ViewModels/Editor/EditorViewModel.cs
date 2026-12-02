@@ -20,6 +20,7 @@ using VisionNodes.Core.Groups;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Utility;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Serialization;
 using VisionNodes.Core.Templates;
@@ -527,8 +528,12 @@ public partial class EditorViewModel : ViewModelBase
 
     private NodeViewModel CreateNodeViewModel(Node node, Point location)
     {
-        var viewModel = new NodeViewModel(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged,
-            ExportImageCommand, OpenComparisonCommand);
+        // A reroute point gets its own ViewModel type: the view draws it as a dot (a DataTemplate per type).
+        NodeViewModel viewModel = node is RerouteNode
+            ? new RerouteViewModel(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged,
+                ExportImageCommand, OpenComparisonCommand)
+            : new NodeViewModel(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged,
+                ExportImageCommand, OpenComparisonCommand);
         foreach (ParameterViewModel parameter in viewModel.Parameters)
         {
             parameter.MenuFactory = BuildParameterMenu; // "Show on the group" (EditorViewModel.Groups.cs)
@@ -731,7 +736,16 @@ public partial class EditorViewModel : ViewModelBase
 
     /// <summary>Called when a wire is dropped on a connector (see PendingConnectionViewModel).</summary>
     public void Connect(ConnectorViewModel first, ConnectorViewModel second) =>
-        Edit("Connect", () => ConnectCore(first, second));
+        Edit("Connect", () => ConnectCore(first, PartnerOf(first, second)));
+
+    /// <summary>
+    /// A reroute point is ONE dot made of two connectors on top of each other; the topmost (its output) gets the
+    /// mouse. A wire from an output dropped there means its INPUT: this picks the connector that fits the other end.
+    /// </summary>
+    private static ConnectorViewModel PartnerOf(ConnectorViewModel other, ConnectorViewModel target) =>
+        target.Node is RerouteViewModel point && target.IsInput == other.IsInput
+            ? target.IsInput ? point.Output : point.Input
+            : target;
 
     private void ConnectCore(ConnectorViewModel first, ConnectorViewModel second)
     {
@@ -798,6 +812,7 @@ public partial class EditorViewModel : ViewModelBase
 
     private bool CanConnect(ConnectorViewModel a, ConnectorViewModel b)
     {
+        b = PartnerOf(a, b);
         if (a.IsInput == b.IsInput)
         {
             return false;
@@ -851,6 +866,9 @@ public partial class EditorViewModel : ViewModelBase
     /// <summary>Removes nodes (never the Output node) with their wires, and frames. Used by Delete and Cut.</summary>
     private void DeleteItems(IReadOnlyList<NodeViewModel> nodes, IReadOnlyList<FrameViewModel> frames)
     {
+        // Deleted reroute points dissolve: the wire stays, only the point goes (worked out before anything is removed).
+        List<(ConnectorViewModel Source, ConnectorViewModel Target)> keep = WiresThroughDeletedReroutes(nodes);
+
         foreach (FrameViewModel frame in frames)
         {
             SelectedItems.Remove(frame);
@@ -863,6 +881,10 @@ public partial class EditorViewModel : ViewModelBase
             SelectedItems.Remove(node);
             CanvasItems.Remove(node);
             node.Dispose();
+        }
+        foreach ((ConnectorViewModel source, ConnectorViewModel target) in keep)
+        {
+            ConnectCore(source, target);
         }
         RefreshConnectors();
         RequestRefresh();

@@ -485,7 +485,14 @@ public partial class EditorView : UserControl
             return;
         }
         Point point = e.GetPosition(Editor);
-        if (ConnectorAt(point) is { } port && EditorViewModel.CanRenamePort(port))
+        if (WireAt(point) is { } wire)
+        {
+            // A double-click on a wire: a reroute point there. MouseLocation = canvas coordinates (pan and zoom applied).
+            e.Handled = true;
+            Point at = Editor.MouseLocation;
+            Dispatcher.UIThread.Post(() => editor.InsertReroute(wire, at));
+        }
+        else if (ConnectorAt(point) is { } port && EditorViewModel.CanRenamePort(port))
         {
             e.Handled = true;
             Dispatcher.UIThread.Post(() => _ = RenamePortAsync(port));
@@ -511,6 +518,22 @@ public partial class EditorView : UserControl
             .Select(control => control.DataContext)
             .OfType<ConnectorViewModel>()
             .FirstOrDefault();
+
+    /// <summary>The wire under a point, or null - the same walk up the visual tree as ConnectorAt.</summary>
+    private ConnectionViewModel? WireAt(Point point) =>
+        (Editor.InputHitTest(point) as Visual)?.GetSelfAndVisualAncestors()
+            .TakeWhile(visual => visual != Editor)
+            .OfType<Control>()
+            .Select(control => control.DataContext)
+            .OfType<ConnectionViewModel>()
+            .FirstOrDefault();
+
+    /// <summary>The wheel over the minimap: zoom the canvas there (the minimap only reports where and how much).</summary>
+    private void OnMinimapZoom(object? sender, Nodify.Avalonia.Events.ZoomEventArgs e)
+    {
+        Editor.ZoomAtPosition(e.Zoom, e.Location);
+        e.Handled = true;
+    }
 
     private void OnRenameGroupClick(object? sender, RoutedEventArgs e)
     {

@@ -8,7 +8,7 @@ namespace VisionNodes.App.ViewModels.Editor;
 public partial class EditorViewModel
 {
     /// <summary>The nodes bypass acts on: the selected ones, without the Output node (it has nothing to pass).</summary>
-    private List<NodeViewModel> BypassableSelection() => SelectedNodes.Where(n => !n.IsProtected).ToList();
+    private List<NodeViewModel> BypassableSelection() => SelectedNodes.Where(n => !n.IsProtected && !n.IsReroute).ToList();
 
     /// <summary>
     /// The node menu's "Bypass" check mark: on when every selected node is bypassed. Asked when the menu opens
@@ -76,5 +76,5 @@ public partial class EditorViewModel
         static string Count(int n) => n == 1 ? "1 node" : $"{n} nodes";
     }
 
-    private bool CanToggleBypass() => SelectedNodes.Any(n => !n.IsProtected);
+    private bool CanToggleBypass() => SelectedNodes.Any(n => !n.IsProtected && !n.IsReroute);
 }
