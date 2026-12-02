@@ -66,6 +66,9 @@ public sealed class EvaluationReport : IDisposable
     /// <summary>Bytes of image data the evaluation cache holds after this run (native memory).</summary>
     public long CacheBytes { get; init; }
 
+    /// <summary>How many nodes were allowed to compute at the same time in this run (1 = one after another).</summary>
+    public int MaxParallelism { get; init; } = 1;
+
     /// <summary>How many threads OpenCV may use INSIDE one node (cv::getNumThreads).</summary>
     public int OpenCvThreads { get; init; }
 

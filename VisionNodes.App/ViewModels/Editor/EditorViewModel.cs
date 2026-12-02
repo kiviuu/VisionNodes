@@ -82,6 +82,7 @@ public partial class EditorViewModel : ViewModelBase
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows)
     {
         _compareWindows = compareWindows;
+        _session.MaxParallelism = DefaultParallelism; // independent branches at the same time (Profile tab: change)
         _registry = registry;
         _dialogs = dialogs;
         _systemClipboard = clipboard;

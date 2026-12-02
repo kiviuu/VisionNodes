@@ -56,6 +56,18 @@
 
             <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Classes="small" Text="{Binding ThreadsText}" TextWrapping="Wrap" />
+            <!--
+              NumericUpDown edits a decimal? (Value); FormatString="0" shows whole numbers, Increment="1" steps by one.
+              Changing it applies from the next evaluation; "Recompute all" runs one at once, without the cache.
+            -->
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Nodes at once" VerticalAlignment="Center"
+                           ToolTip.Tip="How many independent nodes may compute at the same time (1 = one after another)" />
+                <NumericUpDown Value="{Binding NodesAtOnce, Mode=TwoWay}" Minimum="1" Maximum="{Binding MaxNodesAtOnce}"
+                               Increment="1" FormatString="0" MinWidth="110" />
+                <Button Content="Recompute all" Padding="8,2" Command="{Binding RecomputeAllCommand}"
+                        ToolTip.Tip="Compute every node again, without the cache - to compare the settings" />
+            </StackPanel>
             <TextBlock Classes="small" Text="{Binding MemoryText}" TextWrapping="Wrap" />
 
             <Grid ColumnDefinitions="*,Auto">

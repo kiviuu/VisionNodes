@@ -48,39 +48,135 @@ public static class GraphEvaluator
     /// Incremental evaluation: brings <paramref name="cache"/> up to date with <paramref name="snapshot"/>,
     /// recomputing only nodes whose parameters, connections or upstream results changed.
     /// </summary>
-    public static EvaluationStats Evaluate(GraphSnapshot snapshot, EvaluationCache cache, CancellationToken cancellationToken = default)
+    /// <param name="maxParallelism">
+    /// How many nodes may compute AT THE SAME TIME: 1 = one after another (the batch runner, which already runs
+    /// several images at once); more = independent branches in parallel (the editor).
+    /// </param>
+    public static EvaluationStats Evaluate(GraphSnapshot snapshot, EvaluationCache cache, CancellationToken cancellationToken = default,
+        int maxParallelism = 1)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(cache);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxParallelism, 1);
 
         // Release results of deleted nodes first: they will never be shown again.
         cache.RemoveAllExcept(snapshot.Nodes.Select(n => n.Id).ToHashSet());
 
-        int computed = 0;
-        int reused = 0;
+        List<Node> order = TopologicalSort.Layers(snapshot.Nodes, snapshot.Connections).SelectMany(layer => layer).ToList();
         long runStarted = Stopwatch.GetTimestamp(); // the profile's time axis: when each node started in this run
-        foreach (Node node in TopologicalSort.Layers(snapshot.Nodes, snapshot.Connections).SelectMany(layer => layer))
+        return maxParallelism == 1 || order.Count < 2
+            ? EvaluateInOrder(snapshot, cache, order, runStarted, cancellationToken)
+            : EvaluateInParallel(snapshot, cache, order, maxParallelism, runStarted, cancellationToken);
+    }
+
+    /// <summary>One node after another, in topological order: every input is ready when its node's turn comes.</summary>
+    private static EvaluationStats EvaluateInOrder(GraphSnapshot snapshot, EvaluationCache cache, List<Node> order,
+        long runStarted, CancellationToken cancellationToken)
+    {
+        int computed = 0, reused = 0;
+        foreach (Node node in order)
         {
             // Checked between nodes: a node is the smallest unit of work we can abandon.
             cancellationToken.ThrowIfCancellationRequested();
-
-            // Because of the topological order, every upstream node already has its
-            // up-to-date entry, so its stamp tells whether its result changed in this run.
-            InputBinding[] bindings = BindInputs(snapshot, node, cache);
-
-            CacheEntry? existing = cache.GetEntry(node.Id);
-            if (existing is not null && existing.IsValidFor(node.Version, bindings))
+            if (EvaluateNode(snapshot, node, cache, runStarted, cancellationToken))
+            {
+                computed++;
+            }
+            else
             {
                 reused++;
-                continue;
             }
+        }
+        return new EvaluationStats(computed, reused);
+    }
 
-            CacheEntry entry = Compute(snapshot, node, bindings, cache, runStarted, cancellationToken);
-            cache.Replace(node.Id, entry);
-            computed++;
+    /// <summary>
+    /// Independent branches at the same time ("dataflow"): every node starts as soon as ALL the nodes it reads
+    /// from have finished, and at most <paramref name="maxParallelism"/> nodes compute at once.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Why not layer by layer (Parallel.ForEach over TopologicalSort.Layers): a layer is a BARRIER - the next
+    /// layer waits for the slowest node of this one, even nodes that do not depend on it. Here a fast branch
+    /// runs on while a slow one is still busy.
+    /// </para>
+    /// <para>
+    /// How: one Task per node, created in topological order, so the Tasks of its inputs exist already. Each
+    /// awaits them (Task.WhenAll), then a free place in the SemaphoreSlim (the limit), then computes. Awaiting
+    /// does not block a thread: a waiting node costs nothing until its inputs are done.
+    /// </para>
+    /// <para>
+    /// The limit matters: OpenCV already splits big operations over its own threads INSIDE a node, so "as many
+    /// nodes as cores" would oversubscribe the CPU - and every running node holds its images in memory.
+    /// </para>
+    /// <para>
+    /// This method itself is synchronous (callers run it on a background thread) and waits for ALL Tasks before
+    /// it returns - also when cancelled or when something throws. So no node is still writing into the cache
+    /// after Evaluate returned; the session relies on that before it lets the next run in.
+    /// </para>
+    /// </remarks>
+    private static EvaluationStats EvaluateInParallel(GraphSnapshot snapshot, EvaluationCache cache, List<Node> order,
+        int maxParallelism, long runStarted, CancellationToken cancellationToken)
+    {
+        // Which nodes each node reads from (several wires from one node count once).
+        ILookup<Guid, Guid> inputsOf = snapshot.Connections
+            .Select(c => (c.TargetNodeId, c.SourceNodeId))
+            .Distinct()
+            .ToLookup(c => c.TargetNodeId, c => c.SourceNodeId);
+
+        using var places = new SemaphoreSlim(maxParallelism, maxParallelism);
+        var done = new Dictionary<Guid, Task>(order.Count);
+        int computed = 0, reused = 0;
+
+        foreach (Node node in order)
+        {
+            Task[] inputs = inputsOf[node.Id].Select(id => done[id]).ToArray();
+            // Task.Run: the first await below may complete at once (no inputs, a free place) - without Task.Run
+            // the node would then compute right here, in this loop, and hold up starting the other branches.
+            done[node.Id] = Task.Run(async () =>
+            {
+                await Task.WhenAll(inputs).ConfigureAwait(false); // an input cancelled -> this one is cancelled too
+                await places.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    bool wasComputed = EvaluateNode(snapshot, node, cache, runStarted, cancellationToken);
+                    // Interlocked: two nodes finishing at once must not lose a count ("count++" is read + write).
+                    Interlocked.Increment(ref wasComputed ? ref computed : ref reused);
+                }
+                finally
+                {
+                    places.Release();
+                }
+            }, cancellationToken);
         }
 
+        // Waits for EVERY task (WhenAll completes only when all of them have), then rethrows: the cancellation
+        // as OperationCanceledException, like the sequential loop. GetResult instead of .Wait(): it throws the
+        // exception itself, not wrapped in an AggregateException.
+        Task.WhenAll(done.Values).GetAwaiter().GetResult();
         return new EvaluationStats(computed, reused);
+    }
+
+    /// <summary>
+    /// One node: reuse its cached result if nothing it depends on changed, otherwise compute it. All its inputs
+    /// must be up to date already. Returns true when it was computed.
+    /// </summary>
+    private static bool EvaluateNode(GraphSnapshot snapshot, Node node, EvaluationCache cache, long runStarted,
+        CancellationToken cancellationToken)
+    {
+        // Every upstream node already has its up-to-date entry, so its stamp tells whether its result changed.
+        InputBinding[] bindings = BindInputs(snapshot, node, cache);
+
+        CacheEntry? existing = cache.GetEntry(node.Id);
+        if (existing is not null && existing.IsValidFor(node.Version, bindings))
+        {
+            return false;
+        }
+
+        CacheEntry entry = Compute(snapshot, node, bindings, cache, runStarted, cancellationToken);
+        cache.Replace(node.Id, entry);
+        return true;
     }
 
     private static InputBinding[] BindInputs(GraphSnapshot snapshot, Node node, EvaluationCache cache)

@@ -26,11 +26,17 @@ namespace VisionNodes.Core.Evaluation;
 /// </remarks>
 public sealed class EvaluationCache : IDisposable
 {
+    // Several nodes may be computed AT THE SAME TIME (GraphEvaluator, parallel branches): one finishes and stores
+    // its entry while another looks up the entries of its inputs. A Dictionary is not safe for that - even
+    // reading while another thread writes can see it half-resized. So every access takes this lock. It is held
+    // for a few instructions only (never while a node computes), so the threads hardly ever wait for it.
+    // (ConcurrentDictionary would work too; one plain lock keeps "replace + dispose the old entry" atomic.)
+    private readonly object _gate = new();
     private readonly Dictionary<Guid, CacheEntry> _entries = new();
     private long _lastStamp;
     private bool _disposed;
 
-    public NodeOutcome? GetOutcome(Guid nodeId) => _entries.GetValueOrDefault(nodeId)?.Outcome;
+    public NodeOutcome? GetOutcome(Guid nodeId) => GetEntry(nodeId)?.Outcome;
 
     /// <summary>Borrowed image output, or null if the node did not produce it.</summary>
     public Mat? GetImage(Guid nodeId, string portId) => GetValue(nodeId, portId) as Mat;
@@ -45,63 +51,97 @@ public sealed class EvaluationCache : IDisposable
     /// that is the node's cost. Null when the node did not run (skipped, bypassed) or is unknown.
     /// </summary>
     public TimeSpan? GetDuration(Guid nodeId) =>
-        _entries.GetValueOrDefault(nodeId) is { } entry && entry.Outcome.Status is not (NodeStatus.Skipped or NodeStatus.Bypassed)
+        GetEntry(nodeId) is { } entry && entry.Outcome.Status is not (NodeStatus.Skipped or NodeStatus.Bypassed)
             ? entry.Duration
             : null;
 
-    internal CacheEntry? GetEntry(Guid nodeId) => _entries.GetValueOrDefault(nodeId);
+    internal CacheEntry? GetEntry(Guid nodeId)
+    {
+        lock (_gate)
+        {
+            return _entries.GetValueOrDefault(nodeId);
+        }
+    }
 
-    /// <summary>Unique, ever-growing id for a freshly computed entry.</summary>
-    internal long NextStamp() => ++_lastStamp;
+    /// <summary>
+    /// Unique, ever-growing id for a freshly computed entry. Interlocked: "read, add 1, write back" as ONE step,
+    /// so two nodes finishing at the same moment never get the same stamp.
+    /// </summary>
+    internal long NextStamp() => Interlocked.Increment(ref _lastStamp);
 
     /// <summary>The newest stamp so far: entries with a higher one were computed after this moment.</summary>
-    internal long LastStamp => _lastStamp;
+    internal long LastStamp => Interlocked.Read(ref _lastStamp);
 
     /// <summary>Bytes of image data held by all cached results (what the cache costs in native memory).</summary>
-    public long TotalBytes => _entries.Values.Sum(entry => entry.OutputBytes);
+    public long TotalBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _entries.Values.Sum(entry => entry.OutputBytes);
+            }
+        }
+    }
 
     /// <summary>Stores a new entry; the previous entry's Mats are released.</summary>
+    /// <remarks>
+    /// Safe while other nodes run: the old entry of THIS node is read only by this node's consumers, and they
+    /// start only after this node has finished (GraphEvaluator waits for every input).
+    /// </remarks>
     internal void Replace(Guid nodeId, CacheEntry entry)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_entries.TryGetValue(nodeId, out CacheEntry? old))
+        lock (_gate)
         {
-            old.DisposeOutputs();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_entries.TryGetValue(nodeId, out CacheEntry? old))
+            {
+                old.DisposeOutputs();
+            }
+            _entries[nodeId] = entry;
         }
-        _entries[nodeId] = entry;
     }
 
     /// <summary>Drops entries of nodes that are no longer in the graph.</summary>
     internal void RemoveAllExcept(IReadOnlySet<Guid> nodeIds)
     {
-        // ToList: we cannot remove from a Dictionary while enumerating it.
-        foreach (Guid nodeId in _entries.Keys.Where(id => !nodeIds.Contains(id)).ToList())
+        lock (_gate)
         {
-            _entries[nodeId].DisposeOutputs();
-            _entries.Remove(nodeId);
+            // ToList: we cannot remove from a Dictionary while enumerating it.
+            foreach (Guid nodeId in _entries.Keys.Where(id => !nodeIds.Contains(id)).ToList())
+            {
+                _entries[nodeId].DisposeOutputs();
+                _entries.Remove(nodeId);
+            }
         }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_gate)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            foreach (CacheEntry entry in _entries.Values)
+            {
+                entry.DisposeOutputs();
+            }
+            _entries.Clear();
         }
-        _disposed = true;
-        foreach (CacheEntry entry in _entries.Values)
-        {
-            entry.DisposeOutputs();
-        }
-        _entries.Clear();
     }
 
     private object? GetValue(Guid nodeId, string portId)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return _entries.TryGetValue(nodeId, out CacheEntry? entry)
-            ? entry.Outputs.GetValueOrDefault(portId)
-            : null;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _entries.TryGetValue(nodeId, out CacheEntry? entry)
+                ? entry.Outputs.GetValueOrDefault(portId)
+                : null;
+        }
     }
 }
 

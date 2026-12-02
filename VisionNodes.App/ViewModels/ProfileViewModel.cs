@@ -26,10 +26,44 @@ public sealed partial class ProfileViewModel : ViewModelBase
     private const int HistoryLength = 60;
 
     private readonly Action<Guid> _reveal;
+    private readonly Action<int> _setParallelism;
+    private readonly Action _recomputeAll;
     private readonly List<double> _history = new();
     private List<ProfileRowViewModel> _all = new(); // the last run's rows, before sorting / filtering
 
-    public ProfileViewModel(Action<Guid> reveal) => _reveal = reveal;
+    /// <param name="reveal">Shows a node on the canvas (a click on a row).</param>
+    /// <param name="setParallelism">Sets how many nodes may compute at once (the evaluation session).</param>
+    /// <param name="recomputeAll">Throws the cached results away and evaluates everything again.</param>
+    /// <param name="parallelism">The current setting.</param>
+    public ProfileViewModel(Action<Guid> reveal, Action<int> setParallelism, Action recomputeAll, int parallelism)
+    {
+        _reveal = reveal;
+        _setParallelism = setParallelism;
+        _recomputeAll = recomputeAll;
+        NodesAtOnce = parallelism;
+    }
+
+    /// <summary>
+    /// How many nodes may compute at the same time; 1 = one after another. decimal? because that is what a
+    /// NumericUpDown edits (its Value can also be empty while the user types).
+    /// </summary>
+    [ObservableProperty]
+    public partial decimal? NodesAtOnce { get; set; }
+
+    /// <summary>The upper limit offered: one node per logical processor.</summary>
+    public int MaxNodesAtOnce => Environment.ProcessorCount;
+
+    partial void OnNodesAtOnceChanged(decimal? value)
+    {
+        if (value is { } n)
+        {
+            _setParallelism((int)Math.Clamp(n, 1, MaxNodesAtOnce));
+        }
+    }
+
+    /// <summary>Everything again, without the cache: the profile then shows what the whole pipeline costs.</summary>
+    [RelayCommand]
+    private void RecomputeAll() => _recomputeAll();
 
     /// <summary>The rows shown, sorted and filtered as the toggles say.</summary>
     [ObservableProperty]
@@ -91,14 +125,16 @@ public sealed partial class ProfileViewModel : ViewModelBase
         Summary = $"Last run: {Ms(report.Elapsed.TotalMilliseconds)} - {report.Stats.Computed} computed, " +
                   $"{report.Stats.Reused} reused from the cache";
 
-        // Threads: the evaluator runs the nodes one after another on ONE thread-pool thread per run (no two nodes
-        // at once yet); OpenCV may split the work INSIDE a node over several threads.
+        // Threads: with parallel branches several nodes run at once (each on a thread-pool thread); OpenCV may in
+        // addition split the work INSIDE a node over its own threads.
         List<int> threads = now.Select(t => t.ThreadId).Distinct().ToList();
+        int peak = PeakOverlap(now);
+        string limit = report.MaxParallelism == 1 ? "one node at a time" : $"up to {report.MaxParallelism} nodes at once";
         string where = threads.Count switch
         {
             0 => "Nothing was computed (everything came from the cache).",
-            1 => $"Nodes ran one after another on background thread #{threads[0]}.",
-            _ => $"Nodes ran on {threads.Count} background threads ({string.Join(", ", threads.Select(t => $"#{t}"))})."
+            1 => $"Nodes ran one after another on background thread #{threads[0]} ({limit}).",
+            _ => $"Nodes ran on {threads.Count} background threads, at most {peak} at the same time ({limit})."
         };
         ThreadsText = $"{where} Inside a node, OpenCV uses up to {report.OpenCvThreads} threads.";
 
@@ -119,6 +155,23 @@ public sealed partial class ProfileViewModel : ViewModelBase
             HistoryText = $"Last {_history.Count} changes: fastest {Ms(sorted[0])}, median {Ms(sorted[sorted.Count / 2])}, " +
                           $"slowest {Ms(sorted[^1])}";
         }
+    }
+
+    /// <summary>
+    /// The most nodes that were computing at the same moment: a sweep over the start / end points of their
+    /// intervals in time order (+1 at a start, -1 at an end; ends before starts at the same instant).
+    /// </summary>
+    private static int PeakOverlap(IEnumerable<NodeTiming> timings)
+    {
+        int running = 0, peak = 0;
+        foreach ((TimeSpan _, int change) in timings
+                     .SelectMany(t => new[] { (t.Start, +1), (t.Start + t.Duration, -1) })
+                     .OrderBy(e => e.Item1).ThenBy(e => e.Item2))
+        {
+            running += change;
+            peak = Math.Max(peak, running);
+        }
+        return peak;
     }
 
     private void ShowRows()

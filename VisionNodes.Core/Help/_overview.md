@@ -63,7 +63,8 @@ A more specific type fits where a more general one is expected: a mask can go in
 ## Profile
 The **Profile** tab (below the preview column) shows where the time of the last evaluation went - live, after every change:
 - the total time, how many nodes were computed and how many results came from the cache;
-- the background thread the nodes ran on, and how many threads OpenCV may use inside a node;
+- the background threads the nodes ran on, how many ran at the same time, and how many threads OpenCV may use inside a node;
+- **Nodes at once**: independent branches of the graph (e.g. a blur and a median of the same image) are computed at the same time, up to this many nodes. 1 = one after another. **Recompute all** computes everything again without the cache - to compare settings;
 - the memory of the cached results and of the whole program;
 - a chart of the last evaluation times - drag a slider and watch whether it stays smooth;
 - one row per node (groups' content included): time, share of the run, a timeline bar showing when it ran, thread and memory. **Slowest first** puts the hot spots on top; **Cached** also lists reused results (faded); **Pause** freezes the view. Click a row to show the node on the canvas.

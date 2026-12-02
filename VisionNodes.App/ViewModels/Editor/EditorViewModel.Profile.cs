@@ -17,7 +17,43 @@ public partial class EditorViewModel
     /// The profile (second tab of the preview column). Created on first use: a field initializer could not pass
     /// <see cref="RevealNode"/> - an initializer runs before the object exists and cannot use its methods.
     /// </summary>
-    public ProfileViewModel Profile => _profile ??= new ProfileViewModel(RevealNode);
+    public ProfileViewModel Profile => _profile ??=
+        new ProfileViewModel(RevealNode, SetParallelism, RecomputeAll, _session.MaxParallelism);
+
+    /// <summary>
+    /// Nodes computed at the same time by default: half the logical processors (OpenCV already uses threads inside
+    /// many nodes - more would mostly fight over the same cores), at most 8 (each running node holds its images).
+    /// </summary>
+    public static int DefaultParallelism => Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
+
+    private void SetParallelism(int nodes)
+    {
+        if (_session.MaxParallelism == nodes)
+        {
+            return;
+        }
+        _session.MaxParallelism = nodes;
+        StatusText = nodes == 1
+            ? "Nodes are now computed one after another."
+            : $"Up to {nodes} independent nodes are now computed at the same time. 'Recompute all' shows the difference.";
+    }
+
+    /// <summary>
+    /// Profile button: every node computes again. A new parameter version per node (Node.Invalidate) makes the
+    /// cache treat every result as outdated - no other state changes, so it is not an undo step.
+    /// </summary>
+    private void RecomputeAll()
+    {
+        foreach (Node node in AllNodes(_rootGraph))
+        {
+            node.Invalidate();
+        }
+        RequestRefresh();
+        StatusText = "Recomputing everything, without the cache.";
+    }
+
+    private static IEnumerable<Node> AllNodes(Graph graph) =>
+        graph.Nodes.SelectMany(node => node is GroupNode group ? AllNodes(group.Inner).Prepend(node) : [node]);
 
     /// <summary>After an evaluation: the profile gets the report's timings plus the names (the report has ids only).</summary>
     private void UpdateProfile(EvaluationReport report) => Profile.Update(report, ProfileLabels());

@@ -53,6 +53,19 @@ public sealed class EvaluationSession : IAsyncDisposable
     private bool _disposed;
 
     /// <param name="thumbnailSize">Longer side of node preview thumbnails, in pixels.</param>
+    private int _maxParallelism = 1;
+
+    /// <summary>
+    /// How many nodes of one evaluation may compute at the same time (independent branches); 1 = one after
+    /// another. May be changed while a run is going on: it applies from the next run.
+    /// </summary>
+    /// <remarks>Volatile: written on the UI thread, read by the background run - always the newest value.</remarks>
+    public int MaxParallelism
+    {
+        get => Volatile.Read(ref _maxParallelism);
+        set => Volatile.Write(ref _maxParallelism, Math.Max(1, value));
+    }
+
     public EvaluationSession(int thumbnailSize = 256)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(thumbnailSize, 16);
@@ -215,7 +228,8 @@ public sealed class EvaluationSession : IAsyncDisposable
     {
         long started = Stopwatch.GetTimestamp();
         long stampBefore = _cache.LastStamp; // entries stamped later were computed in THIS run
-        EvaluationStats stats = GraphEvaluator.Evaluate(snapshot, _cache, token);
+        int parallelism = MaxParallelism; // one value for the whole run (the report says which)
+        EvaluationStats stats = GraphEvaluator.Evaluate(snapshot, _cache, token, parallelism);
         TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
         token.ThrowIfCancellationRequested();
 
@@ -273,6 +287,7 @@ public sealed class EvaluationSession : IAsyncDisposable
                 GroupMembers = snapshot.GroupMembers,
                 Timings = Timings(snapshot, stampBefore),
                 CacheBytes = _cache.TotalBytes,
+                MaxParallelism = parallelism,
                 OpenCvThreads = Cv2.GetNumThreads()
             };
         }
