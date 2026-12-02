@@ -19,9 +19,13 @@ namespace VisionNodes.Core.Nodes.IO;
 /// WHO calls NextFrame is the editor's business (it paces the frames to the speed of the pipeline); the node only
 /// takes the newest frame from the shared <see cref="CameraFeeds"/> when it is evaluated.
 /// </para>
+/// <para>
+/// SWITCHED OFF for now (Hidden): not in the palette, quick add or the add menu, because the live preview is not
+/// fluent enough yet. It stays registered, so projects that contain a Camera node still open and run.
+/// </para>
 /// </remarks>
-[Node("io.camera", "Camera", Category = "Input/Output",
-    Description = "A live camera picture: the editor recomputes the pipeline for every new frame.")]
+[Node("io.camera", "Camera", Category = "Input/Output", Hidden = true,
+    Description = "Not available at the moment. A live camera picture: the editor recomputes the pipeline for every new frame.")]
 public sealed class CameraNode : Node
 {
     public const string OutputPort = "out";

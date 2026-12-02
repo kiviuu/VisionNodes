@@ -1,5 +1,7 @@
 # Camera
 
+**Not available at the moment.** The Camera node cannot be added: its live preview is not fluent enough yet. Projects that already contain one still open and work. To work with recordings, use the **Video** node.
+
 A live camera picture as the source of the pipeline. The editor recomputes the whole graph for every new frame, so you can tune thresholds, colour ranges or filters on a real scene and see the effect at once.
 
 ## Parameters
