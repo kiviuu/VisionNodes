@@ -594,6 +594,71 @@ internal static class PythonHelpers
                 return overlay, score_map, best, Table(["X", "Y", "Width", "Height", "Score"], rows)
             """", ["_same_channels", "_convert_scale", "_with_channels", "Table"]);
 
+        // ---- geometry ----
+
+        Add("_keep_mask", """"
+            def _keep_mask(source, result):
+                """A mask stays a mask: if the source had only 0 and 255, interpolated edges are thresholded back."""
+                is_mask = source.ndim == 2 and source.dtype == np.uint8 and not np.any((source > 0) & (source < 255))
+                return cv2.threshold(result, 127, 255, cv2.THRESH_BINARY)[1] if is_mask else result
+            """");
+
+        Add("_crop", """"
+            def _crop(image, x, y, width, height):
+                """The rectangle (x, y, width, height) clipped to the image; width / height 0 = to the edge."""
+                h, w = image.shape[:2]
+                left, top = max(0, x), max(0, y)
+                right = min(w, x + width) if width > 0 else w
+                bottom = min(h, y + height) if height > 0 else h
+                if right <= left or bottom <= top:
+                    raise ValueError(f"The rectangle ({x}, {y}, {width} x {height}) lies outside the image ({w} x {h}).")
+                return image[top:bottom, left:right].copy()
+            """");
+
+        Add("_resize", """"
+            def _resize(image, mode, scale, width, height, interpolation):
+                """Scaled by a factor ("scale"), to an exact size ("exact") or to fit inside width x height ("fit")."""
+                h, w = image.shape[:2]
+                if mode == "exact":
+                    size = (width, height)
+                else:
+                    factor = scale if mode == "scale" else min(width / w, height / h)
+                    size = (max(1, int(round(w * factor))), max(1, int(round(h * factor))))  # round(): halves to even, as C#
+                return _keep_mask(image, cv2.resize(image, size, interpolation=interpolation))
+            """", ["_keep_mask"]);
+
+        Add("_rotate", """"
+            def _rotate(image, angle, enlarge, interpolation, border, value):
+                """Turned by angle degrees (counter-clockwise) around the centre; enlarge = the canvas grows to fit."""
+                h, w = image.shape[:2]
+                centre = (w / 2, h / 2)
+                matrix = cv2.getRotationMatrix2D(centre, angle, 1.0)
+                if enlarge:
+                    cos, sin = abs(matrix[0, 0]), abs(matrix[0, 1])
+                    new_w, new_h = int(round(h * sin + w * cos)), int(round(h * cos + w * sin))
+                    # Left to right, as the app adds them (floating point: the order can change the last digit).
+                    matrix[0, 2] = matrix[0, 2] + new_w / 2.0 - centre[0]
+                    matrix[1, 2] = matrix[1, 2] + new_h / 2.0 - centre[1]
+                    w, h = new_w, new_h
+                result = cv2.warpAffine(image, matrix, (w, h), flags=interpolation, borderMode=border, borderValue=value)
+                return _keep_mask(image, result)
+            """", ["_keep_mask"]);
+
+        Add("_pad", """"
+            def _pad(image, mode, size, border, value):
+                """Padded to a square ("square") or to at least size = (width, height) ("to_size"), centred."""
+                h, w = image.shape[:2]
+
+                def centre(missing):
+                    return missing // 2, missing - missing // 2
+
+                if mode == "square":
+                    (top, bottom), (left, right) = centre(max(0, w - h)), centre(max(0, h - w))
+                else:
+                    (top, bottom), (left, right) = centre(max(0, size[1] - h)), centre(max(0, size[0] - w))
+                return cv2.copyMakeBorder(image, top, bottom, left, right, border, value=value)
+            """");
+
         // ---- files (the command line part) ----
 
         Add("_read_image", """"

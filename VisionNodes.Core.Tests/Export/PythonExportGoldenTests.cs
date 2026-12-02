@@ -10,6 +10,7 @@ using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Analysis;
 using VisionNodes.Core.Nodes.Color;
 using VisionNodes.Core.Nodes.Detection;
+using VisionNodes.Core.Nodes.Geometry;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Morphology;
 using VisionNodes.Core.Nodes.Noise;
@@ -36,19 +37,23 @@ public class PythonExportGoldenTests(PythonGoldenFixture fixture) : IClassFixtur
     }
 
     /// <summary>
-    /// The cases whose RIGHT result is an error - both sides must fail there. Exactly these and no others: a case
-    /// that starts failing on both sides would otherwise pass unnoticed.
+    /// The cases whose RIGHT result is an error - both sides must fail there. Only settings that ARE invalid: a case
+    /// that starts failing on both sides for another reason would otherwise pass unnoticed.
     /// </summary>
     [PythonFact]
     public void OnlyInvalidSettings_FailOnBothSides()
     {
-        // Region growing without a seed: "No seed yet" - in the app and in the script.
-        Assert.Equal(new HashSet<string>
-            {
-                "segmentation.region-growing/defaults", "segmentation.region-growing/Connectivity=Eight",
-                "segmentation.region-growing/Mode=Floating", "segmentation.region-growing/Tolerance=76"
-            },
-            fixture.BothFail.Keys.ToHashSet());
+        // Nothing picked yet (region growing without a seed, perspective without its 4 corners), a crop off the image.
+        Assert.All(fixture.BothFail, pair => Assert.True(
+            pair.Key.StartsWith("segmentation.region-growing/", StringComparison.Ordinal) && pair.Value.Contains("seed")
+            || pair.Key.StartsWith("geometry.perspective/", StringComparison.Ordinal) && pair.Value.Contains("4 corners")
+            || pair.Key == "geometry.crop/outside",
+            $"{pair.Key} fails on both sides: {pair.Value}"));
+        Assert.Contains("segmentation.region-growing/defaults", fixture.BothFail.Keys);
+        Assert.Contains("geometry.perspective/defaults", fixture.BothFail.Keys);
+        Assert.Contains("geometry.crop/outside", fixture.BothFail.Keys);
+        Assert.DoesNotContain(fixture.BothFail.Keys, id => id.EndsWith("/seeds", StringComparison.Ordinal)
+                                                           || id.StartsWith("geometry.perspective/corners", StringComparison.Ordinal));
     }
 
     [PythonTheory]
@@ -62,7 +67,8 @@ public class PythonExportGoldenTests(PythonGoldenFixture fixture) : IClassFixtur
 }
 
 /// <summary>One node in one parameter setting.</summary>
-public sealed record GoldenCase(string Id, Func<Node> Create);
+/// <param name="MaskInput">Feed the mask sample into Image inputs (geometry: "a mask stays a mask").</param>
+public sealed record GoldenCase(string Id, Func<Node> Create, bool MaskInput = false);
 
 /// <summary>Every node type x (defaults, every other enum value, every bool flipped, other numbers) + special settings.</summary>
 internal static class GoldenCases
@@ -104,16 +110,35 @@ internal static class GoldenCases
         cases.Add(Special<TemplateMatchNode>("low-threshold", n => { n.Threshold = 0.2; n.MaxMatches = 5; }));
         cases.Add(Special<FilterObjectsNode>("area", n => { n.Feature = ObjectFeature.Area; n.Minimum = 20; n.Maximum = 400; }));
         cases.Add(Special<LabelOverlayNode>("numbers", n => { n.Numbers = true; n.Outline = 2; }));
+
+        // Geometry: real rectangles and corners, sizes, and a mask in (it must come out as a mask: 0 / 255 only).
+        cases.Add(Special<CropNode>("box", n => { n.X = 10; n.Y = 8; n.Width = 30; n.Height = 20; }));
+        cases.Add(Special<CropNode>("clipped", n => { n.X = 50; n.Y = 30; n.Width = 30; n.Height = 30; }));
+        cases.Add(Special<CropNode>("outside", n => { n.X = 100; n.Y = 100; n.Width = 10; n.Height = 10; }));
+        cases.Add(Special<ResizeNode>("fit", n => { n.Mode = ResizeMode.FitInside; n.Width = 40; n.Height = 40; }));
+        cases.Add(Special<ResizeNode>("exact", n => { n.Mode = ResizeMode.ExactSize; n.Width = 33; n.Height = 21; }));
+        cases.Add(Special<ResizeNode>("mask-linear", n => { n.Scale = 1.7; n.Interpolation = ResizeInterpolation.Linear; }, mask: true));
+        cases.Add(Special<ResizeNode>("mask-lanczos", n => { n.Scale = 0.6; n.Interpolation = ResizeInterpolation.Lanczos; }, mask: true));
+        cases.Add(Special<RotateNode>("enlarge", n => { n.Angle = 30; n.Enlarge = true; }));
+        cases.Add(Special<RotateNode>("replicate", n => { n.Angle = -45; n.Background = BorderFill.Replicate; }));
+        cases.Add(Special<RotateNode>("mask-enlarge", n => { n.Angle = 20; n.Enlarge = true; }, mask: true));
+        cases.Add(Special<PadNode>("square", n => n.Mode = PadMode.Square));
+        cases.Add(Special<PadNode>("to-size", n => { n.Mode = PadMode.ToSize; n.Width = 80; n.Height = 70; }));
+        cases.Add(Special<PadNode>("mask-white", n => n.Fill = BorderFill.White, mask: true));
+        cases.Add(Special<FlipNode>("mask-transpose", n => n.Operation = FlipOperation.Transpose, mask: true));
+        cases.Add(Special<PerspectiveNode>("corners", n => n.Corners = "58,4; 6,5; 61,44; 2,41"));
+        cases.Add(Special<PerspectiveNode>("corners-size", n => { n.Corners = "6,5; 58,4; 61,44; 2,41"; n.Width = 40; n.Height = 30; }));
+        cases.Add(Special<PerspectiveNode>("mask", n => n.Corners = "6,5; 58,4; 61,44; 2,41", mask: true));
         return cases;
     }
 
-    private static GoldenCase Special<TNode>(string label, Action<TNode> change) where TNode : Node, new() =>
+    private static GoldenCase Special<TNode>(string label, Action<TNode> change, bool mask = false) where TNode : Node, new() =>
         new($"{Registry.GetDescriptorOf<TNode>().TypeId}/{label}", () =>
         {
             var node = new TNode();
             change(node);
             return node;
-        });
+        }, mask);
 
     private static IEnumerable<(string Label, object Value)> Variants(ParameterDescriptor parameter)
     {
@@ -230,7 +255,7 @@ public sealed class PythonGoldenFixture : IDisposable
         int inputIndex = 0;
         foreach (PortDefinition input in node.Inputs)
         {
-            object value = samples.For(input);
+            object value = golden.MaskInput && input.Type == PortType.Image ? samples.Mask : samples.For(input);
             var source = graph.AddNode(new ConstantNode(input.Type, value));
             Assert.True(graph.Connect(source.Id, "out", node.Id, input.Id).IsSuccess);
             WriteValue(Path.Combine(folder, $"in_{inputIndex++}"), value);
@@ -565,6 +590,8 @@ internal sealed class Samples : IDisposable
         samples._table = ObjectFeatures.Measure(samples._labels, huMoments: false);
         return samples;
     }
+
+    public Mat Mask => _mask;
 
     public object For(PortDefinition input) => input.Id == TemplateMatchNode.TemplatePort ? _template : input.Type switch
     {

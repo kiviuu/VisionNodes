@@ -8,6 +8,7 @@ using VisionNodes.Core.Nodes.Conversion;
 using VisionNodes.Core.Nodes.Detection;
 using VisionNodes.Core.Nodes.Edges;
 using VisionNodes.Core.Nodes.Filters;
+using VisionNodes.Core.Nodes.Geometry;
 using VisionNodes.Core.Nodes.Histogram;
 using VisionNodes.Core.Nodes.Intensity;
 using VisionNodes.Core.Nodes.Morphology;
@@ -60,6 +61,7 @@ internal static class PythonEmitters
         RegisterMorphologyAndNoise();
         RegisterSegmentation();
         RegisterAnalysisAndDetection();
+        RegisterGeometry();
     }
 
     // ---- conversion, filters ----
@@ -650,6 +652,121 @@ internal static class PythonEmitters
                    $"{e.Out(TemplateMatchNode.BestPort)}, {e.Out(TemplateMatchNode.TablePort)} = " +
                    $"_template_match({e.In(TemplateMatchNode.ImagePort)}, {e.In(TemplateMatchNode.TemplatePort)}, " +
                    $"{Bool(n.Method == MatchMethod.SquaredDifference)}, {Float(n.Threshold)}, {Int(n.MaxMatches)})");
+        });
+    }
+
+    // ---- geometry ----
+
+    private static void RegisterGeometry()
+    {
+        static string Resize(ResizeInterpolation mode) => mode switch
+        {
+            ResizeInterpolation.Nearest => "cv2.INTER_NEAREST",
+            ResizeInterpolation.Linear => "cv2.INTER_LINEAR",
+            ResizeInterpolation.Cubic => "cv2.INTER_CUBIC",
+            ResizeInterpolation.Area => "cv2.INTER_AREA",
+            _ => "cv2.INTER_LANCZOS4"
+        };
+        static string Warp(WarpInterpolation mode) => mode switch
+        {
+            WarpInterpolation.Nearest => "cv2.INTER_NEAREST",
+            WarpInterpolation.Linear => "cv2.INTER_LINEAR",
+            WarpInterpolation.Cubic => "cv2.INTER_CUBIC",
+            _ => "cv2.INTER_LANCZOS4"
+        };
+        static (string Border, string Value) Fill(BorderFill fill) => fill switch
+        {
+            BorderFill.Black => ("cv2.BORDER_CONSTANT", "(0, 0, 0, 0)"),
+            BorderFill.White => ("cv2.BORDER_CONSTANT", "(255, 255, 255, 255)"),
+            BorderFill.Replicate => ("cv2.BORDER_REPLICATE", "(0, 0, 0, 0)"),
+            BorderFill.Reflect => ("cv2.BORDER_REFLECT_101", "(0, 0, 0, 0)"),
+            _ => ("cv2.BORDER_WRAP", "(0, 0, 0, 0)")
+        };
+
+        Register<CropNode>((e, n) =>
+        {
+            e.Use("_crop");
+            Assign(e, CropNode.OutputPort, $"_crop({e.In(CropNode.InputPort)}, {Int(n.X)}, {Int(n.Y)}, {Int(n.Width)}, {Int(n.Height)})");
+        });
+
+        Register<ResizeNode>((e, n) =>
+        {
+            if (!(n.Scale > 0) || n.Width < 1 || n.Height < 1)
+            {
+                e.Fail("Scale, Width and Height must be greater than 0.");
+                return;
+            }
+            e.Use("_resize");
+            string mode = n.Mode switch { ResizeMode.Scale => "scale", ResizeMode.ExactSize => "exact", _ => "fit" };
+            Assign(e, ResizeNode.OutputPort, $"_resize({e.In(ResizeNode.InputPort)}, \"{mode}\", {Float(n.Scale)}, " +
+                                             $"{Int(n.Width)}, {Int(n.Height)}, {Resize(n.Interpolation)})");
+        });
+
+        Register<FlipNode>((e, n) =>
+        {
+            string input = e.In(FlipNode.InputPort);
+            Assign(e, FlipNode.OutputPort, n.Operation switch
+            {
+                FlipOperation.FlipHorizontal => $"cv2.flip({input}, 1)",
+                FlipOperation.FlipVertical => $"cv2.flip({input}, 0)",
+                FlipOperation.Rotate90Clockwise => $"cv2.rotate({input}, cv2.ROTATE_90_CLOCKWISE)",
+                FlipOperation.Rotate180 => $"cv2.rotate({input}, cv2.ROTATE_180)",
+                FlipOperation.Rotate90CounterClockwise => $"cv2.rotate({input}, cv2.ROTATE_90_COUNTERCLOCKWISE)",
+                _ => $"cv2.transpose({input})"
+            });
+        });
+
+        Register<RotateNode>((e, n) =>
+        {
+            e.Use("_rotate");
+            (string border, string value) = Fill(n.Background == BorderFill.Wrap ? BorderFill.Reflect : n.Background);
+            Assign(e, RotateNode.OutputPort, $"_rotate({e.In(RotateNode.InputPort)}, {Float(n.Angle)}, {Bool(n.Enlarge)}, " +
+                                             $"{Warp(n.Interpolation)}, {border}, {value})");
+        });
+
+        Register<PadNode>((e, n) =>
+        {
+            (string border, string value) = Fill(n.Fill);
+            string input = e.In(PadNode.InputPort);
+            if (n.Mode == PadMode.Margins)
+            {
+                (int top, int bottom, int left, int right) = n.Margins(0, 0); // margins do not depend on the size
+                Assign(e, PadNode.OutputPort, $"cv2.copyMakeBorder({input}, {top}, {bottom}, {left}, {right}, {border}, value={value})");
+                return;
+            }
+            e.Use("_pad");
+            Assign(e, PadNode.OutputPort, $"_pad({input}, \"{(n.Mode == PadMode.Square ? "square" : "to_size")}\", " +
+                                          $"({Int(n.Width)}, {Int(n.Height)}), {border}, {value})");
+        });
+
+        Register<PerspectiveNode>((e, n) =>
+        {
+            List<(int X, int Y)> picked;
+            try
+            {
+                picked = PointListText.Parse(n.Corners, "Corners");
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            if (picked.Count != 4)
+            {
+                e.Fail($"Pick the 4 corners on the preview (Pick) - {picked.Count} given. Click the first, Shift + click the others.");
+                return;
+            }
+            // Corners in order and the result's size depend on the corners only: computed here, as the app computes them.
+            (int X, int Y)[] c = PerspectiveNode.Ordered(picked);
+            (int width, int height) = n.TargetSize(c);
+            e.Use("_keep_mask");
+            string input = e.In(PerspectiveNode.InputPort), output = e.Out(PerspectiveNode.OutputPort);
+            string matrix = e.Temp($"{output}_matrix");
+            e.Line($"{matrix} = cv2.getPerspectiveTransform(");
+            e.Line($"    np.float32([{string.Join(", ", c.Select(p => $"[{p.X}, {p.Y}]"))}]),  # top-left, top-right, bottom-right, bottom-left");
+            e.Line($"    np.float32([[0, 0], [{width - 1}, 0], [{width - 1}, {height - 1}], [0, {height - 1}]]))");
+            e.Line($"{output} = _keep_mask({input}, cv2.warpPerspective({input}, {matrix}, ({width}, {height}), " +
+                   $"flags={Warp(n.Interpolation)}, borderMode=cv2.BORDER_CONSTANT, borderValue=0))");
         });
     }
 
