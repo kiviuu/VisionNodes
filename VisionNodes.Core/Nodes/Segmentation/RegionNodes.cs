@@ -119,8 +119,10 @@ public enum GrowingMode
 }
 
 [Node("segmentation.region-growing", "Region growing", Category = "Segmentation",
-    Description = "Grows a region from a seed pixel over all connected pixels with a similar value (flood fill).")]
-[PickOnImage(nameof(SeedX), nameof(SeedY))] // the seed can be clicked on the input image in the preview
+    Description = "Grows regions from seed pixels over all connected pixels with a similar value (flood fill).")]
+// The seeds are clicked on the input image in the preview: click = only here, Shift + click = one more,
+// Ctrl + click = remove the clicked region.
+[PickOnImage(nameof(Seeds))]
 public sealed class RegionGrowingNode : Node
 {
     public const string InputPort = "in";
@@ -132,13 +134,12 @@ public sealed class RegionGrowingNode : Node
         AddOutput(OutputPort, "Region", PortType.BinaryMask);
     }
 
-    [Param("Seed X", Min = 0, Description = "Column of the start pixel - or click it on the image in the preview (Pick).")]
-    public int SeedX { get => _seedX; set => SetParameter(ref _seedX, value); }
-    private int _seedX;
-
-    [Param("Seed Y", Min = 0, Description = "Row of the start pixel.")]
-    public int SeedY { get => _seedY; set => SetParameter(ref _seedY, value); }
-    private int _seedY;
+    // ONE list for all seeds (none at first), not "a main seed + more": "nothing selected" is then a normal
+    // state, so the last region can be removed like any other, and a new node does not pretend that pixel
+    // (0, 0) was chosen on purpose.
+    [Param("Seeds", Description = "Start pixels 'x,y' separated by ';' - click them on the image in the preview (Pick): click = only here, Shift + click = add, Ctrl + click on a region = remove it. The result is the union of all their regions.")]
+    public string Seeds { get => _seeds; set => SetParameter(ref _seeds, value); }
+    private string _seeds = "";
 
     [Param("Tolerance", Min = 0, Max = 255, Description = "Largest allowed difference, per channel, in gray levels.")]
     public int Tolerance { get => _tolerance; set => SetParameter(ref _tolerance, value); }
@@ -155,11 +156,20 @@ public sealed class RegionGrowingNode : Node
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
         Mat input = inputs.GetImage(InputPort);
-        int x = SeedX, y = SeedY, tolerance = Tolerance;
-        if (x < 0 || y < 0 || x >= input.Width || y >= input.Height)
+        int tolerance = Tolerance;
+        List<(int X, int Y)> seeds = PointListText.Parse(Seeds, "Seeds");
+        if (seeds.Count == 0)
         {
-            throw new InvalidOperationException(
-                $"The seed ({x}, {y}) lies outside the image ({input.Width} x {input.Height}).");
+            // Like Load image without a file: nothing to do yet, and the message says how to fix it.
+            throw new InvalidOperationException("No seed yet: click the object on the image in the preview (Pick).");
+        }
+        foreach ((int x, int y) in seeds)
+        {
+            if (x < 0 || y < 0 || x >= input.Width || y >= input.Height)
+            {
+                throw new InvalidOperationException(
+                    $"The seed ({x}, {y}) lies outside the image ({input.Width} x {input.Height}).");
+            }
         }
         Mat? converted = null; // FloodFill works on 1 or 3 channels
         Mat image = input.Channels() == 4 ? InputMatching.WithChannels(input, 3, out converted) : input;
@@ -171,12 +181,23 @@ public sealed class RegionGrowingNode : Node
         // and the options.
         int flags = (Connectivity == Connectivity.Four ? 4 : 8) | (255 << 8) | (int)FloodFillFlags.MaskOnly
                     | (Mode == GrowingMode.Fixed ? (int)FloodFillFlags.FixedRange : 0);
-        using var mask = new Mat(image.Rows + 2, image.Cols + 2, MatType.CV_8UC1, Scalar.All(0));
-        Cv2.FloodFill(image, mask, new Point(x, y), Scalar.All(0), out Rect _, Scalar.All(tolerance), Scalar.All(tolerance),
-            (FloodFillFlags)flags);
+        using var mask = new Mat(image.Rows + 2, image.Cols + 2, MatType.CV_8UC1);
+        using var inner = new Mat(mask, new Rect(1, 1, image.Cols, image.Rows)); // a VIEW without the 1-pixel frame
+        Mat region = outputs.CreateImage(OutputPort);
+        region.Create(image.Rows, image.Cols, MatType.CV_8UC1);
+        region.SetTo(Scalar.All(0));
 
-        using var inner = new Mat(mask, new Rect(1, 1, image.Cols, image.Rows)); // drop the 1-pixel frame
-        inner.CopyTo(outputs.CreateImage(OutputPort));
+        // One fill per seed, each into a CLEARED mask, then OR-ed into the result. Why not all seeds into one
+        // mask: FloodFill never crosses pixels that are already set in its mask, so a second region would stop
+        // at the border of the first - separate fills give exactly the union of the independent regions.
+        foreach ((int x, int y) in seeds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            mask.SetTo(Scalar.All(0));
+            Cv2.FloodFill(image, mask, new Point(x, y), Scalar.All(0), out Rect _, Scalar.All(tolerance), Scalar.All(tolerance),
+                (FloodFillFlags)flags);
+            Cv2.BitwiseOr(region, inner, region);
+        }
     }
 }
 

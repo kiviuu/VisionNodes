@@ -7,6 +7,7 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - **Connect**: drag from an output to an input. While dragging, the inputs that accept the wire get a halo; the others are greyed out.
 - **Disconnect**: Alt+click a connector.
 - **Delete**: select nodes and press Delete. The Output node cannot be deleted.
+- **Load an image into a node**: right-click a Load image node > Load image... (an Image folder node: Choose image folder...).
 - Every change recomputes only the nodes it affects; the status bar shows how many were computed and how many reused.
 - The time in the corner of a node is how long it took to compute; nodes taking 100 ms or more are highlighted.
 - A changed parameter shows a reset button next to it: one click brings back the default value.
@@ -31,9 +32,11 @@ A more specific type fits where a more general one is expected: a mask can go in
 
 ## Preview
 - The mouse wheel zooms around the cursor, dragging pans, a double-click fits the image.
+- On a touchpad: two fingers pan (like scrolling a page), a pinch zooms. Ctrl+wheel (Cmd on macOS) always zooms - also for a mouse with a smooth, free-spinning wheel, which the preview takes for a touchpad.
 - **1:1** shows one image pixel per screen pixel. The value of the pixel under the cursor is shown below the preview.
+- **Copy** puts the image on the clipboard (Ctrl+Shift+C), to paste it into a document or an image editor; **Save image...** writes it to a file.
 - Selecting another node with an image of the same size keeps the view: handy to compare steps at the same spot.
-- **Pick** (only for nodes with a position in the image, e.g. Region growing, GrabCut): the preview shows the node's input with its result in orange; click to set the point, or drag to draw the box. Pan with the middle or right button meanwhile.
+- **Pick** (only for nodes with a position in the image, e.g. Region growing, GrabCut): the preview shows the node's input with its result in orange; click to set the point (where the node allows several: Shift+click adds one, Ctrl+click on a region removes it), or drag to draw the box. Pan with the middle or right button meanwhile.
 
 ## Batch processing
 Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv (one row per image) are written to the output folder, plus objects.csv (one row per object) when the graph contains Object features.
@@ -43,6 +46,7 @@ Use **Image folder** instead of Load image, set **Batch: folder** on the Output 
 - Ctrl+Z, Ctrl+Y: undo, redo
 - Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D: copy, cut, paste, duplicate nodes
 - Ctrl+E: export the previewed image
+- Ctrl+Shift+C: copy the previewed image to the clipboard
 - Ctrl+B: batch run
 - F1: help for the selected node
 

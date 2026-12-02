@@ -13,6 +13,7 @@ using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Controls;
 using VisionNodes.App.Imaging;
 using VisionNodes.App.Services;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
@@ -44,6 +45,9 @@ public partial class EditorViewModel : ViewModelBase
 
     private readonly NodeRegistry _registry;
     private readonly IFileDialogService _dialogs;
+    // The SYSTEM clipboard (images for other programs). Not to be confused with _clipboard in the
+    // .Clipboard.cs part: the in-app buffer for copied nodes.
+    private readonly IClipboardService _systemClipboard;
     private readonly EvaluationSession _session = new(thumbnailSize: 160);
     private readonly EditorHistory _history;
     private Graph _graph = new();
@@ -55,13 +59,21 @@ public partial class EditorViewModel : ViewModelBase
     private Mat? _previewImage;
     private PortType? _previewType;
 
+    // Our own copy of the image last put on the system clipboard (see CopyPreviewImageAsync).
+    private Bitmap? _clipboardImage;
+
+    // The mask drawn over the preview while picking (owned, disposed when replaced): which pixel belongs to
+    // which region, for "Ctrl + click removes a region". Null when no mask is shown.
+    private Mat? _overlayMask;
+
     // Incremented by every refresh: lets a refresh notice that a newer one has started meanwhile.
     private int _refreshGeneration;
 
-    public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs)
+    public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard)
     {
         _registry = registry;
         _dialogs = dialogs;
+        _systemClipboard = clipboard;
         PendingConnection = new PendingConnectionViewModel(this);
         SelectedItems.CollectionChanged += OnSelectedItemsChanged;
         CanvasMenu = BuildCanvasMenu(registry);
@@ -161,13 +173,16 @@ public partial class EditorViewModel : ViewModelBase
     /// <summary>What the preview's left mouse button does right now (bound to ImageViewer.PickMode).</summary>
     public ImagePickMode PreviewPickMode => ActivePick?.Shape switch
     {
-        PickShape.Point => ImagePickMode.Point,
+        PickShape.Point or PickShape.Points => ImagePickMode.Point,
         PickShape.Rectangle => ImagePickMode.Rectangle,
         _ => ImagePickMode.None
     };
 
-    /// <summary>The selected node's current point / box, drawn on the preview while picking; null = nothing to draw.</summary>
-    public PixelRect? PickMarker
+    /// <summary>
+    /// The selected node's current points / box, drawn on the preview while picking; null = nothing to draw.
+    /// A new list on every read: the view gets a new object, so the binding always passes the change on.
+    /// </summary>
+    public IReadOnlyList<PixelRect>? PickMarkers
     {
         get
         {
@@ -175,20 +190,22 @@ public partial class EditorViewModel : ViewModelBase
             {
                 return null;
             }
-            PickRegion region = pick.Read(node.Node);
-            // A box of size 0 means "automatic" (GrabCut: the image minus a margin) - there is no box to draw.
-            return pick.Shape == PickShape.Point || (region.Width > 0 && region.Height > 0)
-                ? new PixelRect(region.X, region.Y, region.Width, region.Height)
-                : null;
+            return pick.Read(node.Node)
+                // A box of size 0 means "automatic" (GrabCut: the image minus a margin) - there is no box to draw.
+                .Where(region => pick.Shape != PickShape.Rectangle || (region.Width > 0 && region.Height > 0))
+                .Select(region => new PixelRect(region.X, region.Y, region.Width, region.Height))
+                .ToList();
         }
     }
 
     /// <summary>Tooltip of the preview: what the mouse does there now.</summary>
     public string PreviewHint => PreviewPickMode switch
     {
+        ImagePickMode.Point when ActivePick?.IsPointList == true =>
+            "Click: select only here · Shift+click: add a region · Ctrl+click on a region: remove it · Middle or right drag: pan",
         ImagePickMode.Point => "Click: set the point · Middle or right drag: pan · Wheel: zoom",
         ImagePickMode.Rectangle => "Drag: draw the box · Middle or right drag: pan · Wheel: zoom",
-        _ => "Wheel: zoom · Drag: pan · Double-click: fit"
+        _ => "Wheel or pinch: zoom · Drag or two fingers: pan · Double-click: fit"
     };
 
     /// <summary>The selected node's pick while the Pick toggle is on; null otherwise.</summary>
@@ -310,34 +327,87 @@ public partial class EditorViewModel : ViewModelBase
     {
         RequestRefresh();
         _history.CommitLater("Change parameter"); // merged with the rest of the slider drag
-        OnPropertyChanged(nameof(PickMarker));     // typing Seed X in the panel moves the cross in the preview
+        OnPropertyChanged(nameof(PickMarkers));    // typing a seed in the panel moves the cross in the preview
     }
 
     // ---- picking on the preview ----
 
     /// <summary>
     /// The preview reported a click / drag (ImageViewer.PickCommand): writes it into the selected node's
-    /// parameters as ONE undo step - both coordinates of a point, or all four numbers of a box.
+    /// parameters as ONE undo step. A point list (Region growing's seeds) also understands Shift (add a
+    /// region) and Ctrl (remove the clicked region); for a single point or a box every pick replaces.
     /// </summary>
     /// <remarks>
-    /// [RelayCommand] on a method with a parameter generates a RelayCommand&lt;PixelRect&gt;. For a struct
+    /// [RelayCommand] on a method with a parameter generates a RelayCommand&lt;ImagePick&gt;. For a struct
     /// parameter its CanExecute(null) is false, so a binding glitch that passes nothing cannot write zeros.
     /// </remarks>
     [RelayCommand]
-    private void PickOnPreview(PixelRect region)
+    private void PickOnPreview(ImagePick picked)
     {
         if (ActivePick is not { } pick || SelectedNode is not { } node)
         {
             return;
         }
-        Edit(pick.Shape == PickShape.Point ? "Pick point" : "Pick box", () =>
+        var region = new PickRegion(picked.Region.X, picked.Region.Y, picked.Region.Width, picked.Region.Height);
+        IReadOnlyList<PickRegion> current = pick.Read(node.Node);
+
+        switch (pick.IsPointList ? picked.Action : PickAction.Replace)
         {
-            pick.Write(node.Node, new PickRegion(region.X, region.Y, region.Width, region.Height));
-            node.ReloadParameters(); // written behind the panel's back: let it show the new numbers
-            OnPropertyChanged(nameof(PickMarker));
+            case PickAction.Add when IsSelected(region):
+                // A seed inside an area that is already selected changes nothing visible - it would only
+                // pile up crosses on the same spot.
+                StatusText = "Already selected - Shift+click outside the orange area to add a region.";
+                break;
+
+            case PickAction.Add:
+                WritePick("Add region", pick, node, [.. current, region]);
+                break;
+
+            case PickAction.Remove:
+                RemovePickedRegion(pick, node, current, region);
+                break;
+
+            default:
+                WritePick(pick.Shape == PickShape.Rectangle ? "Pick box" : "Pick point", pick, node, [region]);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Ctrl + click: removes the region under the click - every seed lying in the clicked orange area (the
+    /// seeds that grew it together). Found in the mask shown over the preview, so what disappears is exactly
+    /// what the user sees and clicked. Also the last region: then nothing is selected and the node asks for
+    /// a new click.
+    /// </summary>
+    private void RemovePickedRegion(PickDescriptor pick, NodeViewModel node, IReadOnlyList<PickRegion> current,
+        PickRegion clicked)
+    {
+        List<int> hits = _overlayMask is { } mask
+            ? MaskComponents.PointsInComponentAt(mask, clicked.X, clicked.Y, current.Select(p => (p.X, p.Y)).ToList())
+            : [];
+        if (hits.Count == 0)
+        {
+            StatusText = "Ctrl+click inside an orange region to remove it.";
+            return;
+        }
+        WritePick("Remove region", pick, node, current.Where((_, index) => !hits.Contains(index)).ToList());
+    }
+
+    /// <summary>Writes a new pick as ONE undo step and lets the panel, the markers and the preview follow.</summary>
+    private void WritePick(string description, PickDescriptor pick, NodeViewModel node, IReadOnlyList<PickRegion> regions) =>
+        Edit(description, () =>
+        {
+            pick.Write(node.Node, regions);
+            node.ReloadParameters(); // written behind the panel's back: let it show the new values
+            OnPropertyChanged(nameof(PickMarkers));
             RequestRefresh();
         });
-    }
+
+    /// <summary>Is this pixel already in the orange (selected) area shown over the preview?</summary>
+    private bool IsSelected(PickRegion pixel) =>
+        _overlayMask is { } mask
+        && pixel.X >= 0 && pixel.Y >= 0 && pixel.X < mask.Width && pixel.Y < mask.Height
+        && mask.At<byte>(pixel.Y, pixel.X) != 0;
 
     partial void OnIsPickingChanged(bool value)
     {
@@ -350,7 +420,7 @@ public partial class EditorViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(CanPick));
         OnPropertyChanged(nameof(PreviewPickMode));
-        OnPropertyChanged(nameof(PickMarker));
+        OnPropertyChanged(nameof(PickMarkers));
         OnPropertyChanged(nameof(PreviewHint));
     }
 
@@ -469,6 +539,46 @@ public partial class EditorViewModel : ViewModelBase
             RequestRefresh();
         }
     }
+
+    /// <summary>Puts the previewed image on the system clipboard (button above the preview, Ctrl+Shift+C).</summary>
+    /// <remarks>
+    /// <para>
+    /// The clipboard gets its OWN bitmap, not <see cref="Preview"/>: the preview's bitmap is disposed at the
+    /// next re-evaluation, but on Linux and macOS the clipboard reads the image only when another program
+    /// pastes - possibly much later. The copy is freed when the next one replaces it on the clipboard.
+    /// </para>
+    /// <para>
+    /// Converted on the UI thread on purpose (tens of ms for a big photo, once per click): on the thread pool,
+    /// a refresh finishing meanwhile could dispose <c>_previewImage</c> while it is being read.
+    /// It copies what the preview shows: label maps coloured, masks as black and white.
+    /// </para>
+    /// </remarks>
+    [RelayCommand(CanExecute = nameof(CanCopyPreviewImage))]
+    private async Task CopyPreviewImageAsync()
+    {
+        if (_previewImage is not { } image)
+        {
+            return;
+        }
+        Bitmap copy = MatBitmapConverter.ToBitmap(image);
+        try
+        {
+            await _systemClipboard.SetImageAsync(copy);
+        }
+        // Any exception: what can fail is platform-specific (on Windows e.g. "clipboard in use by another
+        // program"), and a failed copy is not worth more than a message.
+        catch (Exception ex)
+        {
+            copy.Dispose();
+            StatusText = $"Cannot copy the image: {ex.Message}";
+            return;
+        }
+        _clipboardImage?.Dispose(); // no longer on the clipboard - the new copy replaced it
+        _clipboardImage = copy;
+        StatusText = $"Copied the preview image ({copy.PixelSize.Width} × {copy.PixelSize.Height}) to the clipboard.";
+    }
+
+    private bool CanCopyPreviewImage() => _previewImage is not null;
 
     /// <summary>
     /// One submenu per category, one entry per node type. Every entry runs the same command with its
@@ -829,6 +939,7 @@ public partial class EditorViewModel : ViewModelBase
         _previewType = type;
         Preview = bitmap; // OnPreviewChanged disposes the previous bitmap
         previous?.Dispose();
+        CopyPreviewImageCommand.NotifyCanExecuteChanged(); // there may be an image to copy now (or no more)
 
         PreviewInfo = image is null || type is null
             ? ""
@@ -957,16 +1068,15 @@ public partial class EditorViewModel : ViewModelBase
             // The image is TAKEN out of the report: the report is disposed when this method ends, the preview
             // keeps the image (for pixel values) until the next one replaces it.
             Mat? image = imageSource is { } taken ? report.TakeFullResolution(taken) : null;
-            // The mask is only converted, not kept: it is BORROWED from the report, which lives until the end
-            // of this method - long enough for the conversion below.
-            Mat? overlay = overlaySource is { } borrowed ? report.GetFullResolution(borrowed) : null;
+            // The mask is taken too: besides being drawn, it tells which region a Ctrl + click hits.
+            Mat? overlay = overlaySource is { } maskSource ? report.TakeFullResolution(maskSource) : null;
             Bitmap? bitmap = null, overlayBitmap = null;
             try
             {
                 // Converting a large photo (colour conversion + copy of ~50 MB for 12 Mpx) takes tens of
                 // milliseconds: done on the thread pool, the UI thread stays free (slider drags stay smooth).
                 // Reading the Mats there is safe: nobody else writes them, and they are disposed only on the
-                // UI thread - the image when a NEWER one replaces it, the mask with the report.
+                // UI thread, when NEWER ones replace them.
                 if (image is not null || overlay is not null)
                 {
                     (bitmap, overlayBitmap) = await Task.Run(() => CreatePreviewBitmaps(image, overlay));
@@ -975,6 +1085,7 @@ public partial class EditorViewModel : ViewModelBase
             catch
             {
                 image?.Dispose();
+                overlay?.Dispose();
                 throw;
             }
 
@@ -985,10 +1096,14 @@ public partial class EditorViewModel : ViewModelBase
                 bitmap?.Dispose();
                 overlayBitmap?.Dispose();
                 image?.Dispose();
+                overlay?.Dispose();
                 return;
             }
             SetPreview(image, bitmap, previewType);
             PreviewOverlay = overlayBitmap; // OnPreviewOverlayChanged disposes the previous one
+            Mat? previousMask = _overlayMask;
+            _overlayMask = overlay;
+            previousMask?.Dispose();
         }
         catch (Exception ex)
         {

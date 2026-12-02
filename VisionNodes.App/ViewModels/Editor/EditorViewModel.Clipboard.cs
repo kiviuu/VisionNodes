@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Avalonia;
 using CommunityToolkit.Mvvm.Input;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Registry;
 using VisionNodes.Core.Serialization;
 
 namespace VisionNodes.App.ViewModels.Editor;
@@ -90,6 +93,48 @@ public partial class EditorViewModel
             SelectedItems.Clear();
             SelectedItems.Add(item);
         }
+
+        // An input node gets one extra item at the top of its menu (see BrowseContextInputAsync).
+        _contextInput = item is NodeViewModel { Node: LoadImageNode or ImageFolderNode } input ? input : null;
+        OnPropertyChanged(nameof(HasContextInput));
+        OnPropertyChanged(nameof(ContextInputHeader));
+    }
+
+    /// <summary>The input node (Load image / Image folder) the node menu was opened on; null for other nodes.</summary>
+    private NodeViewModel? _contextInput;
+
+    /// <summary>The node menu shows "Load image..." / "Choose image folder..." - only on input nodes.</summary>
+    public bool HasContextInput => _contextInput is not null;
+
+    public string ContextInputHeader => _contextInput?.Node is ImageFolderNode ? "Choose image folder..." : "Load image...";
+
+    /// <summary>
+    /// Node menu "Load image..." / "Choose image folder...": picks the file or folder for the node the menu was
+    /// opened on - also when it is not the only Load image node - as ONE named undo step.
+    /// </summary>
+    [RelayCommand]
+    private async Task BrowseContextInputAsync()
+    {
+        if (_contextInput is not { } node)
+        {
+            return;
+        }
+        // The node's path parameter, found through its descriptor: the same one the panel's "..." button edits.
+        ParameterDescriptor path = node.Descriptor.Parameters.First(p => p.Kind is ParamKind.FilePath or ParamKind.FolderPath);
+        bool isFolder = path.Kind == ParamKind.FolderPath;
+        string? selected = isFolder ? await _dialogs.PickFolderAsync() : await _dialogs.OpenImageAsync();
+
+        // Cancelled - or the node is gone while the dialog was open (an undo replaces all node ViewModels).
+        if (selected is null || !Nodes.Contains(node))
+        {
+            return;
+        }
+        Edit(isFolder ? "Choose image folder" : "Open image", () =>
+        {
+            path.SetValue(node.Node, selected);
+            node.ReloadParameters(); // written behind the panel's back
+            RequestRefresh();
+        });
     }
 
     /// <summary>The nodes, the wires between them and the frames, as JSON.</summary>

@@ -23,6 +23,13 @@
           opens - a resource is not part of the visual tree, so it inherits no DataContext by itself.
         -->
         <ContextMenu x:Key="NodeContextMenu" x:DataType="editor:EditorViewModel">
+            <!--
+              Only on input nodes: one menu for all nodes, with items that hide themselves. The ViewModel says
+              (HasContextInput) whether the clicked node is a Load image / Image folder, and what to call the item.
+            -->
+            <MenuItem Header="{Binding ContextInputHeader}" Command="{Binding BrowseContextInputCommand}"
+                      IsVisible="{Binding HasContextInput}" />
+            <Separator IsVisible="{Binding HasContextInput}" />
             <MenuItem Header="Copy" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
             <MenuItem Header="Cut" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
             <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />

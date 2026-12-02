@@ -128,6 +128,10 @@ internal sealed class PickWithoutInputNode : PickTestNode
 [PickOnImage(nameof(X), nameof(X), Input = "mask")]
 internal sealed class PickWrongInputNode : PickTestNode;
 
+[Node("test.pick-points-not-text", "Pick: point list not text")]
+[PickOnImage(nameof(X))] // a point list must be a string parameter
+internal sealed class PickPointsNotTextNode : PickTestNode;
+
 public class NodeRegistryTests
 {
     [Fact]
@@ -135,31 +139,51 @@ public class NodeRegistryTests
     {
         NodeRegistry registry = NodeRegistry.CreateDefault();
 
-        PickDescriptor seed = registry.GetDescriptorOf<RegionGrowingNode>().Pick!;
-        Assert.Equal(PickShape.Point, seed.Shape);
-        Assert.Equal((nameof(RegionGrowingNode.SeedX), nameof(RegionGrowingNode.SeedY)), (seed.X.Name, seed.Y.Name));
-        Assert.Null(seed.Width);
-        Assert.Equal(RegionGrowingNode.InputPort, seed.InputPortId); // default: the first input
+        PickDescriptor seeds = registry.GetDescriptorOf<RegionGrowingNode>().Pick!;
+        Assert.Equal(PickShape.Points, seeds.Shape);
+        Assert.True(seeds.IsPointList);
+        Assert.Equal([nameof(RegionGrowingNode.Seeds)], seeds.Parameters.Select(p => p.Name));
+        Assert.Equal(RegionGrowingNode.InputPort, seeds.InputPortId); // default: the first input
 
         PickDescriptor box = registry.GetDescriptorOf<GrabCutNode>().Pick!;
         Assert.Equal(PickShape.Rectangle, box.Shape);
-        Assert.Equal(nameof(GrabCutNode.BoxHeight), box.Height!.Name);
+        Assert.Equal([nameof(GrabCutNode.BoxX), nameof(GrabCutNode.BoxY), nameof(GrabCutNode.BoxWidth), nameof(GrabCutNode.BoxHeight)],
+            box.Parameters.Select(p => p.Name));
 
         Assert.Null(registry.GetDescriptorOf<GaussianBlurNode>().Pick); // most nodes have none
     }
 
     [Fact]
-    public void Pick_WritesAndReadsTheParameters()
+    public void Pick_Rectangle_WritesAndReadsTheParameters()
     {
         PickDescriptor box = NodeRegistry.CreateDefault().GetDescriptorOf<GrabCutNode>().Pick!;
         var node = new GrabCutNode();
         long before = node.Version;
 
-        box.Write(node, new PickRegion(10, 20, 30, 40));
+        box.Write(node, [new PickRegion(10, 20, 30, 40)]);
 
         Assert.Equal((10, 20, 30, 40), (node.BoxX, node.BoxY, node.BoxWidth, node.BoxHeight));
-        Assert.Equal(new PickRegion(10, 20, 30, 40), box.Read(node));
+        Assert.Equal([new PickRegion(10, 20, 30, 40)], box.Read(node));
         Assert.NotEqual(before, node.Version); // through the setters: the node will be recomputed
+        Assert.Throws<ArgumentException>(() => box.Write(node, [])); // a rectangle is always exactly one
+    }
+
+    [Fact]
+    public void Pick_PointList_HoldsAnyNumberOfPoints_NoneIncluded()
+    {
+        PickDescriptor seeds = NodeRegistry.CreateDefault().GetDescriptorOf<RegionGrowingNode>().Pick!;
+        var node = new RegionGrowingNode();
+        Assert.Empty(seeds.Read(node)); // a new node: nothing picked yet
+
+        seeds.Write(node, [new(1, 2, 0, 0), new(3, 4, 0, 0)]);
+        Assert.Equal("1,2; 3,4", node.Seeds);
+        Assert.Equal([new(1, 2, 0, 0), new(3, 4, 0, 0)], seeds.Read(node));
+
+        seeds.Write(node, []); // the last region removed
+        Assert.Equal("", node.Seeds);
+
+        node.Seeds = "1,2; oops";
+        Assert.Empty(seeds.Read(node)); // a typo: no markers; the node itself reports the error
     }
 
     [Fact]
@@ -238,6 +262,7 @@ public class NodeRegistryTests
     [InlineData(typeof(PickDoubleParameterNode))]
     [InlineData(typeof(PickWithoutInputNode))]
     [InlineData(typeof(PickWrongInputNode))]
+    [InlineData(typeof(PickPointsNotTextNode))]
     public void InvalidNodeClasses_AreRejectedAtRegistration(Type nodeType)
     {
         Assert.Throws<InvalidOperationException>(() => NodeRegistry.FromTypes([nodeType]));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
@@ -21,6 +22,27 @@ public enum ImagePickMode
     /// <summary>A drag picks a rectangle.</summary>
     Rectangle
 }
+
+/// <summary>What a pick does with what is already picked - chosen by the keys held at the click.</summary>
+/// <remarks>The same keys as in GIMP's selection tools: Shift adds, Ctrl subtracts.</remarks>
+public enum PickAction
+{
+    /// <summary>Plain click / drag: only the new pick remains.</summary>
+    Replace,
+
+    /// <summary>Shift: one more next to the existing ones.</summary>
+    Add,
+
+    /// <summary>
+    /// Ctrl (Cmd on macOS, where Ctrl + click is the system's "right click"): remove what was clicked.
+    /// </summary>
+    Remove
+}
+
+/// <summary>What the user picked in an <see cref="ImageViewer"/>: the parameter of its PickCommand.</summary>
+/// <param name="Region">In image pixels; a point has size 0.</param>
+/// <param name="Action">Replace, add or remove (see <see cref="PickAction"/>).</param>
+public readonly record struct ImagePick(PixelRect Region, PickAction Action);
 
 /// <summary>
 /// Shows a bitmap that can be zoomed (mouse wheel, around the cursor) and panned (drag with the left,
@@ -46,6 +68,8 @@ public sealed class ImageViewer : Control
     private const double WheelZoomFactor = 1.25; // one wheel notch
     private const double MaxDeviceZoom = 64;     // one image pixel = at most 64 x 64 screen pixels
     private const double MinVisible = 32;        // panning never pushes the image completely out of view
+    private const double ScrollStep = 50;        // DIPs per scroll unit when two fingers pan (as Avalonia's ScrollViewer)
+    private const ulong TouchpadGestureGapMs = 300; // events closer than this belong to the same swipe
 
     // The marker is drawn twice: a wide dark line under a narrow bright one, so it stays visible on any
     // image - dark, bright or colourful. Immutable pens and brushes can be shared by all viewers safely.
@@ -74,13 +98,14 @@ public sealed class ImageViewer : Control
         AvaloniaProperty.Register<ImageViewer, ImagePickMode>(nameof(PickMode));
 
     /// <summary>
-    /// The current point / rectangle to show, in image pixels (a point has size 0). Drawn only in a pick mode.
+    /// The current points / rectangle to show, in image pixels (a point has size 0). Drawn only in a pick mode.
     /// </summary>
-    public static readonly StyledProperty<PixelRect?> MarkerProperty =
-        AvaloniaProperty.Register<ImageViewer, PixelRect?>(nameof(Marker));
+    public static readonly StyledProperty<IReadOnlyList<PixelRect>?> MarkersProperty =
+        AvaloniaProperty.Register<ImageViewer, IReadOnlyList<PixelRect>?>(nameof(Markers));
 
     /// <summary>
-    /// Run with the picked <see cref="PixelRect"/> when the user releases the button (a point has size 0).
+    /// Run with an <see cref="ImagePick"/> when the user releases the button: the picked region, and what to do
+    /// with it (replace / add / remove, from the keys held).
     /// </summary>
     /// <remarks>
     /// An ICommand property, the same pattern as Button.Command: the control does not know what a pick
@@ -116,15 +141,22 @@ public sealed class ImageViewer : Control
     private double _zoomPercent = 100;
     private PixelPoint? _pickStart;    // where the left button went down while picking; null = no pick in progress
     private PixelPoint _pickCurrent;   // where the mouse is during that pick (clamped to the image)
+    private PickAction _pickAction;    // decided by the keys held when the pick started
+    private ulong? _lastTouchpadScroll; // time of the last scroll event that came from a touchpad (see IsTouchpadScroll)
 
     static ImageViewer()
     {
-        AffectsRender<ImageViewer>(SourceProperty, OverlayProperty, BackgroundProperty, PickModeProperty, MarkerProperty);
+        AffectsRender<ImageViewer>(SourceProperty, OverlayProperty, BackgroundProperty, PickModeProperty, MarkersProperty);
     }
 
     public ImageViewer()
     {
         ClipToBounds = true; // a zoomed-in image must not draw over the neighbouring panels
+
+        // Pinch on a macOS trackpad. There is no "OnPointerTouchPadGestureMagnify" method to override, so the
+        // routed event is subscribed like any other. (On Windows a touchpad pinch arrives as Ctrl + wheel
+        // instead - handled in OnPointerWheelChanged.)
+        AddHandler(PointerTouchPadGestureMagnifyEvent, OnTouchPadMagnify);
     }
 
     public Bitmap? Source
@@ -151,10 +183,10 @@ public sealed class ImageViewer : Control
         set => SetValue(PickModeProperty, value);
     }
 
-    public PixelRect? Marker
+    public IReadOnlyList<PixelRect>? Markers
     {
-        get => GetValue(MarkerProperty);
-        set => SetValue(MarkerProperty, value);
+        get => GetValue(MarkersProperty);
+        set => SetValue(MarkersProperty, value);
     }
 
     public ICommand? PickCommand
@@ -240,15 +272,33 @@ public sealed class ImageViewer : Control
         DrawPickMarker(context, corner);
     }
 
-    /// <summary>Draws the point / rectangle being picked, or else the current <see cref="Marker"/>.</summary>
+    /// <summary>
+    /// Draws the current <see cref="Markers"/> and the pick in progress: an ADDING pick next to the existing
+    /// markers, a replacing one alone (it is about to replace them), a removing one not at all (it only
+    /// points at something that exists).
+    /// </summary>
     private void DrawPickMarker(DrawingContext context, Point corner)
     {
-        PixelRect? shown = _pickStart is { } start ? DraggedRegion(start) : Marker;
-        if (PickMode == ImagePickMode.None || shown is not { } region)
+        if (PickMode == ImagePickMode.None)
         {
             return;
         }
+        bool showExisting = _pickStart is null || _pickAction != PickAction.Replace;
+        if (showExisting && Markers is { } markers)
+        {
+            foreach (PixelRect marker in markers)
+            {
+                DrawMarker(context, corner, marker);
+            }
+        }
+        if (_pickStart is { } start && _pickAction != PickAction.Remove)
+        {
+            DrawMarker(context, corner, DraggedRegion(start));
+        }
+    }
 
+    private void DrawMarker(DrawingContext context, Point corner, PixelRect region)
+    {
         if (PickMode == ImagePickMode.Point)
         {
             // A cross around the CENTRE of the pixel, with arms of a fixed screen length (not scaled with
@@ -334,9 +384,66 @@ public sealed class ImageViewer : Control
         {
             return;
         }
-        // Delta.Y: +1 per notch away from the user. Touchpads send fractions; Pow handles both smoothly.
-        ZoomAround(e.GetPosition(this), _zoom * Math.Pow(WheelZoomFactor, e.Delta.Y));
+        // Ctrl (Cmd on macOS) + wheel always zooms: for a mouse, and for a Windows touchpad pinch, which the
+        // system sends as exactly that.
+        bool zoomKey = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+        if (!zoomKey && IsTouchpadScroll(e))
+        {
+            // Two fingers on a touchpad: move the image the way a browser moves a page. Delta > 0 means
+            // "scrolled up / left", so the content follows the fingers (natural scrolling is applied by the OS).
+            _offsetX += e.Delta.X * ScrollStep;
+            _offsetY += e.Delta.Y * ScrollStep;
+            _fitToView = false;
+            ClampOffset();
+            ViewChanged();
+        }
+        else
+        {
+            // Delta.Y: +1 per notch away from the user; Pow also handles the fractions of a pinch smoothly.
+            ZoomAround(e.GetPosition(this), _zoom * Math.Pow(WheelZoomFactor, e.Delta.Y));
+        }
         e.Handled = true; // do not let a parent ScrollViewer scroll as well
+    }
+
+    /// <summary>
+    /// Mouse wheel or touchpad? Both arrive as the same wheel event, and Avalonia does not say which device
+    /// sent it - so this is a heuristic, the one browsers and design tools use as well.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A mouse wheel turns in whole notches: Delta.Y is exactly +1 or -1 and there is no sideways part.
+    /// A touchpad sends many small, fractional steps, often with a horizontal part (fingers never move
+    /// perfectly straight). So: a fraction or any X component = touchpad.
+    /// </para>
+    /// <para>
+    /// A fast swipe can produce a whole-number step too. One such step in the middle of a swipe must not
+    /// suddenly zoom, so anything arriving within <see cref="TouchpadGestureGapMs"/> of a touchpad event still
+    /// counts as touchpad. The other way round, a mouse with a smooth (high-resolution) wheel also sends
+    /// fractions and would pan - for it Ctrl + wheel zooms.
+    /// </para>
+    /// </remarks>
+    private bool IsTouchpadScroll(PointerWheelEventArgs e)
+    {
+        bool looksLikeTouchpad = e.Delta.X != 0 || e.Delta.Y != Math.Round(e.Delta.Y);
+        if (looksLikeTouchpad)
+        {
+            _lastTouchpadScroll = e.Timestamp;
+            return true;
+        }
+        return _lastTouchpadScroll is { } last && e.Timestamp - last < TouchpadGestureGapMs;
+    }
+
+    /// <summary>macOS trackpad pinch: Delta is the change of scale (0.1 = 10 % bigger), around the fingers.</summary>
+    private void OnTouchPadMagnify(object? sender, PointerDeltaEventArgs e)
+    {
+        if (!HasImageAndSize())
+        {
+            return;
+        }
+        // Avalonia puts the magnification into X (Y stays 0); taking whichever is set is a cheap safeguard.
+        double magnification = e.Delta.X != 0 ? e.Delta.X : e.Delta.Y;
+        ZoomAround(e.GetPosition(this), _zoom * (1 + magnification));
+        e.Handled = true;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -361,6 +468,11 @@ public sealed class ImageViewer : Control
             {
                 _pickStart = pixel;
                 _pickCurrent = pixel;
+                // Remembered NOW, at the press: letting go of Shift a moment before the mouse button
+                // must not turn an "add" into a "replace". Meta = the Cmd key on macOS.
+                _pickAction = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? PickAction.Remove
+                    : (e.KeyModifiers & KeyModifiers.Shift) != 0 ? PickAction.Add
+                    : PickAction.Replace;
                 e.Pointer.Capture(this); // the drag may leave the control and still belongs to us
                 InvalidateVisual();
             }
@@ -416,9 +528,10 @@ public sealed class ImageViewer : Control
             // A rectangle needs a real drag; a plain click (1 x 1 pixel) in rectangle mode picks nothing.
             bool picked = PickMode == ImagePickMode.Point || (region.Width > 1 && region.Height > 1);
             // CanExecute first, as a Button does: the command decides whether it accepts the value now.
-            if (picked && PickCommand is { } command && command.CanExecute(region))
+            var pick = new ImagePick(region, _pickAction);
+            if (picked && PickCommand is { } command && command.CanExecute(pick))
             {
-                command.Execute(region);
+                command.Execute(pick);
             }
         }
         else if (_dragStart is not null)

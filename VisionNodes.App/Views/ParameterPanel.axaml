@@ -144,12 +144,18 @@
                 -->
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="p:ParameterViewModel">
-                        <Grid ColumnDefinitions="*,Auto">
+                        <!--
+                          The reset column has a FIXED width, not Auto. With Auto it was 0 wide while the button
+                          was hidden and button-wide when it appeared - so the moment a value changed, its editor
+                          jumped to the left and no longer lined up with the others. A fixed column keeps the
+                          space reserved whether the button is visible or not.
+                        -->
+                        <Grid ColumnDefinitions="*,32">
                             <ContentControl Content="{Binding}" />
                             <!-- Visible only when the value differs from the default; a bit faded, so it stays in the background. -->
                             <Button Grid.Column="1" Content="↺" Command="{Binding ResetCommand}"
                                     IsVisible="{Binding !IsDefault}" ToolTip.Tip="Reset to the default value"
-                                    VerticalAlignment="Top" Padding="6,0" Margin="6,0,0,0" Opacity="0.7"
+                                    HorizontalAlignment="Right" VerticalAlignment="Top" Padding="6,0" Opacity="0.7"
                                     Background="Transparent" />
                         </Grid>
                     </DataTemplate>

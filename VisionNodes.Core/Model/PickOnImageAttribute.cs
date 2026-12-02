@@ -3,18 +3,24 @@ namespace VisionNodes.Core.Model;
 /// <summary>What the user marks on the image to set a <see cref="PickOnImageAttribute"/>.</summary>
 public enum PickShape
 {
-    /// <summary>One pixel: a click.</summary>
+    /// <summary>One pixel, in two int parameters: a click moves it.</summary>
     Point,
 
-    /// <summary>A box: a drag from one corner to the other.</summary>
+    /// <summary>
+    /// Any number of pixels - also none - in one string parameter ("x,y; x,y"): a click starts over,
+    /// Shift + click adds one, Ctrl + click removes.
+    /// </summary>
+    Points,
+
+    /// <summary>A box, in four int parameters: a drag from one corner to the other.</summary>
     Rectangle
 }
 
 /// <summary>
-/// Says that some int parameters of a node are a POSITION in its input image - a point (the seed of region
-/// growing) or a rectangle (GrabCut's box) - so the editor can let the user click or drag on the image
-/// instead of typing numbers.
-/// Usage: <c>[PickOnImage(nameof(SeedX), nameof(SeedY))]</c> or
+/// Says that some parameters of a node are a POSITION in its input image - one point, a list of points
+/// (the seeds of region growing) or a rectangle (GrabCut's box) - so the editor can let the user click or
+/// drag on the image instead of typing numbers.
+/// Usage: <c>[PickOnImage(nameof(SeedX), nameof(SeedY))]</c>, <c>[PickOnImage(nameof(Seeds))]</c> or
 /// <c>[PickOnImage(nameof(BoxX), nameof(BoxY), nameof(BoxWidth), nameof(BoxHeight))]</c>.
 /// </summary>
 /// <remarks>
@@ -26,17 +32,24 @@ public enum PickShape
 /// <para>
 /// nameof(...) instead of string literals: renaming the property renames the argument too (or the code
 /// stops compiling) - a typo cannot silently break the link. The registry still checks the names, because
-/// nameof only guarantees that SOME member of that name exists, not that it is an int [Param].
+/// nameof only guarantees that SOME member of that name exists, not that it is a [Param] of the right type.
 /// </para>
 /// <para>
-/// Two constructors = two shapes. The shape follows from how many coordinates are given, so an invalid
-/// combination ("a point with a width") cannot even be written.
+/// One constructor per shape: the shape follows from the arguments, so an invalid combination ("a point
+/// with a width") cannot even be written.
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class PickOnImageAttribute : Attribute
 {
-    /// <summary>A point: <paramref name="x"/> = column, <paramref name="y"/> = row of the picked pixel.</summary>
+    /// <summary>A list of points, all in the string parameter <paramref name="points"/> ("x,y; x,y").</summary>
+    public PickOnImageAttribute(string points)
+    {
+        Shape = PickShape.Points;
+        Points = points;
+    }
+
+    /// <summary>One point: <paramref name="x"/> = column, <paramref name="y"/> = row of the picked pixel.</summary>
     public PickOnImageAttribute(string x, string y)
     {
         Shape = PickShape.Point;
@@ -56,11 +69,14 @@ public sealed class PickOnImageAttribute : Attribute
 
     public PickShape Shape { get; }
 
-    /// <summary>Name of the int parameter holding the column (left edge).</summary>
-    public string X { get; }
+    /// <summary>Points only: name of the string parameter holding them (see PointListText).</summary>
+    public string? Points { get; }
 
-    /// <summary>Name of the int parameter holding the row (top edge).</summary>
-    public string Y { get; }
+    /// <summary>Point and rectangle: name of the int parameter holding the column (left edge).</summary>
+    public string? X { get; }
+
+    /// <summary>Point and rectangle: name of the int parameter holding the row (top edge).</summary>
+    public string? Y { get; }
 
     /// <summary>Rectangle only: name of the width parameter.</summary>
     public string? Width { get; }

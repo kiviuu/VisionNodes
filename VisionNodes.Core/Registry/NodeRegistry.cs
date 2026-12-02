@@ -130,8 +130,9 @@ public sealed class NodeRegistry
     }
 
     /// <summary>
-    /// Reads [PickOnImage] and checks it: every named coordinate must be an int [Param] of the node, and the
-    /// input must exist. A mistake is reported when the registry is built, like any other attribute error.
+    /// Reads [PickOnImage] and checks it: every named coordinate must be an int [Param] of the node (a point
+    /// list a string [Param]), and the input must exist. A mistake is reported when the registry is built,
+    /// like any other attribute error.
     /// </summary>
     /// <param name="sample">Gives an instance of the node (created only when needed) to look at its inputs.</param>
     private static PickDescriptor? DescribePick(Type type, List<ParameterDescriptor> parameters, Func<Node> sample)
@@ -156,10 +157,15 @@ public sealed class NodeRegistry
             throw new InvalidOperationException($"{where}: the node has no input '{input}'.");
         }
 
-        return pick.Shape == PickShape.Point
-            ? new PickDescriptor(PickShape.Point, input, Coordinate(pick.X), Coordinate(pick.Y), null, null)
-            : new PickDescriptor(PickShape.Rectangle, input, Coordinate(pick.X), Coordinate(pick.Y),
-                Coordinate(pick.Width), Coordinate(pick.Height));
+        return pick.Shape switch
+        {
+            PickShape.Points => PickDescriptor.ForPoints(input,
+                parameters.FirstOrDefault(p => p.Name == pick.Points && p.ValueType == typeof(string))
+                ?? throw new InvalidOperationException($"{where}: '{pick.Points}' must be a string [Param] of the node.")),
+            PickShape.Point => PickDescriptor.ForPoint(input, Coordinate(pick.X), Coordinate(pick.Y)),
+            _ => PickDescriptor.ForRectangle(input, Coordinate(pick.X), Coordinate(pick.Y),
+                Coordinate(pick.Width), Coordinate(pick.Height))
+        };
     }
 
     private static void Validate(Type nodeType, PropertyInfo property, ParamAttribute param)

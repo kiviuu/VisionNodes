@@ -42,6 +42,7 @@
         <KeyBinding Gesture="Ctrl+X" Command="{Binding Editor.CutSelectionCommand}" />
         <KeyBinding Gesture="Ctrl+V" Command="{Binding Editor.PasteCommand}" />
         <KeyBinding Gesture="Ctrl+D" Command="{Binding Editor.DuplicateSelectionCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+C" Command="{Binding Editor.CopyPreviewImageCommand}" />
         <KeyBinding Gesture="Ctrl+B" Command="{Binding RunBatchCommand}" />
         <KeyBinding Gesture="F1" Command="{Binding ShowHelpCommand}" />
     </Window.KeyBindings>
@@ -88,6 +89,7 @@
                 <MenuItem Header="_Copy" Command="{Binding Editor.CopySelectionCommand}" InputGesture="Ctrl+C" />
                 <MenuItem Header="_Paste" Command="{Binding Editor.PasteCommand}" InputGesture="Ctrl+V" />
                 <MenuItem Header="D_uplicate" Command="{Binding Editor.DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
+                <MenuItem Header="Copy preview _image" Command="{Binding Editor.CopyPreviewImageCommand}" InputGesture="Ctrl+Shift+C" />
                 <Separator />
                 <MenuItem Header="_Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" InputGesture="Delete" />
             </MenuItem>
@@ -220,6 +222,10 @@
                     -->
                     <Button DockPanel.Dock="Right" Content="Save image..." Padding="8,2" Margin="6,0,0,0"
                             Command="{Binding Editor.ExportImageCommand}" />
+                    <!-- Disabled automatically while there is no image: the command's CanExecute is false then. -->
+                    <Button DockPanel.Dock="Right" Content="Copy" Padding="8,2" Margin="6,0,0,0"
+                            Command="{Binding Editor.CopyPreviewImageCommand}"
+                            ToolTip.Tip="Copy the image to the clipboard, to paste it into other programs (Ctrl+Shift+C)" />
                     <Button DockPanel.Dock="Right" Content="1:1" Padding="8,2" Margin="6,0,0,0"
                             Click="OnPreviewActualPixels" ToolTip.Tip="One image pixel = one screen pixel" />
                     <Button DockPanel.Dock="Right" Content="Fit" Padding="8,2"
@@ -262,16 +268,16 @@
                               ViewModel looks up its value in the full-resolution image.
                             -->
                             <!--
-                              Picking (Pick toggle): PickMode says what the left button does, Marker is the node's
-                              current point / box, and PickCommand receives a new one - the same "Command" idea as
-                              a Button's, only with a PixelRect as the parameter.
+                              Picking (Pick toggle): PickMode says what the left button does, Markers are the node's
+                              current points / box, and PickCommand receives a new pick - the same "Command" idea as
+                              a Button's, only with an ImagePick (region + replace / add / remove) as the parameter.
                             -->
                             <controls:ImageViewer x:Name="PreviewViewer" Source="{Binding Editor.Preview}"
                                                   Overlay="{Binding Editor.PreviewOverlay}"
                                                   Background="Transparent"
                                                   HoveredPixel="{Binding Editor.HoveredPixel, Mode=OneWayToSource}"
                                                   PickMode="{Binding Editor.PreviewPickMode}"
-                                                  Marker="{Binding Editor.PickMarker}"
+                                                  Markers="{Binding Editor.PickMarkers}"
                                                   PickCommand="{Binding Editor.PickOnPreviewCommand}"
                                                   ToolTip.Tip="{Binding Editor.PreviewHint}"
                                                   IsVisible="{Binding !Editor.IsTableShown}" />

@@ -1,3 +1,4 @@
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Model;
 
 namespace VisionNodes.Core.Registry;
@@ -6,53 +7,102 @@ namespace VisionNodes.Core.Registry;
 public readonly record struct PickRegion(int X, int Y, int Width, int Height);
 
 /// <summary>
-/// The checked, ready-to-use form of <see cref="PickOnImageAttribute"/>: which parameters to read and write
-/// and which input image they refer to. Built once by the registry, like <see cref="ParameterDescriptor"/>.
+/// The checked, ready-to-use form of <see cref="PickOnImageAttribute"/>: reads and writes the picked
+/// point(s) / rectangle of a node, whichever parameters hold them. Built once by the registry, like
+/// <see cref="ParameterDescriptor"/>.
 /// </summary>
+/// <remarks>
+/// Every shape is read and written as a LIST of regions - one point, one rectangle, or any number of points.
+/// The editor then needs only one code path: replace = write one, add = write the list plus one,
+/// remove = write the list minus some.
+/// </remarks>
 public sealed class PickDescriptor
 {
-    internal PickDescriptor(PickShape shape, string inputPortId, ParameterDescriptor x, ParameterDescriptor y,
-        ParameterDescriptor? width, ParameterDescriptor? height)
+    private readonly ParameterDescriptor? _points;
+    private readonly ParameterDescriptor? _x, _y, _width, _height;
+
+    private PickDescriptor(PickShape shape, string inputPortId, ParameterDescriptor? points,
+        ParameterDescriptor? x, ParameterDescriptor? y, ParameterDescriptor? width, ParameterDescriptor? height)
     {
         Shape = shape;
         InputPortId = inputPortId;
-        X = x;
-        Y = y;
-        Width = width;
-        Height = height;
+        _points = points;
+        _x = x;
+        _y = y;
+        _width = width;
+        _height = height;
     }
+
+    internal static PickDescriptor ForPoints(string input, ParameterDescriptor points) =>
+        new(PickShape.Points, input, points, null, null, null, null);
+
+    internal static PickDescriptor ForPoint(string input, ParameterDescriptor x, ParameterDescriptor y) =>
+        new(PickShape.Point, input, null, x, y, null, null);
+
+    internal static PickDescriptor ForRectangle(string input, ParameterDescriptor x, ParameterDescriptor y,
+        ParameterDescriptor width, ParameterDescriptor height) =>
+        new(PickShape.Rectangle, input, null, x, y, width, height);
 
     public PickShape Shape { get; }
 
     /// <summary>The input whose image the coordinates refer to.</summary>
     public string InputPortId { get; }
 
-    public ParameterDescriptor X { get; }
+    /// <summary>Any number of points can be picked (Shift + click adds, Ctrl + click removes).</summary>
+    public bool IsPointList => Shape == PickShape.Points;
 
-    public ParameterDescriptor Y { get; }
-
-    /// <summary>Null for a point.</summary>
-    public ParameterDescriptor? Width { get; }
-
-    /// <summary>Null for a point.</summary>
-    public ParameterDescriptor? Height { get; }
-
-    /// <summary>The node's current point / rectangle.</summary>
-    public PickRegion Read(Node node) => new(
-        (int)X.GetValue(node)!,
-        (int)Y.GetValue(node)!,
-        Width is null ? 0 : (int)Width.GetValue(node)!,
-        Height is null ? 0 : (int)Height.GetValue(node)!);
+    /// <summary>The parameters that hold the pick, in order (e.g. for tests and tooltips).</summary>
+    public IEnumerable<ParameterDescriptor> Parameters =>
+        new[] { _points, _x, _y, _width, _height }.OfType<ParameterDescriptor>();
 
     /// <summary>
-    /// Writes a picked region into the node's parameters (through their setters, so the node's Version
-    /// changes and the evaluation recomputes it). A point ignores the size.
+    /// The node's current pick: one region for a point or a rectangle, 0..n points for a list. Points the user
+    /// mistyped in the text are left out - the node itself reports them when it runs.
     /// </summary>
-    public void Write(Node node, PickRegion region)
+    public IReadOnlyList<PickRegion> Read(Node node)
     {
-        X.SetValue(node, region.X);
-        Y.SetValue(node, region.Y);
-        Width?.SetValue(node, region.Width);
-        Height?.SetValue(node, region.Height);
+        if (_points is not null)
+        {
+            try
+            {
+                return PointListText.Parse((string?)_points.GetValue(node), _points.DisplayName)
+                    .Select(p => new PickRegion(p.X, p.Y, 0, 0))
+                    .ToList();
+            }
+            catch (FormatException)
+            {
+                return []; // only for drawing the markers; the node shows the error
+            }
+        }
+        return
+        [
+            new PickRegion((int)_x!.GetValue(node)!, (int)_y!.GetValue(node)!,
+                _width is null ? 0 : (int)_width.GetValue(node)!,
+                _height is null ? 0 : (int)_height.GetValue(node)!)
+        ];
+    }
+
+    /// <summary>
+    /// Writes the pick into the node's parameters (through their setters, so the node's Version changes and
+    /// the evaluation recomputes it). A point or a rectangle takes exactly one region; a list any number,
+    /// none included. Points ignore the size.
+    /// </summary>
+    public void Write(Node node, IReadOnlyList<PickRegion> regions)
+    {
+        ArgumentNullException.ThrowIfNull(regions);
+        if (_points is not null)
+        {
+            _points.SetValue(node, PointListText.Format(regions.Select(r => (r.X, r.Y))));
+            return;
+        }
+        if (regions.Count != 1)
+        {
+            throw new ArgumentException($"A {Shape} pick holds exactly one region, got {regions.Count}.", nameof(regions));
+        }
+        PickRegion region = regions[0];
+        _x!.SetValue(node, region.X);
+        _y!.SetValue(node, region.Y);
+        _width?.SetValue(node, region.Width);
+        _height?.SetValue(node, region.Height);
     }
 }

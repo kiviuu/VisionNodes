@@ -30,7 +30,7 @@ public partial class App : Application
             NodeRegistry registry = NodeRegistry.CreateDefault();
             window.DataContext = new MainViewModel(registry, new FileDialogService(window),
                 new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry),
-                new RecentProjectsStore());
+                new RecentProjectsStore(), new ClipboardService(window));
             desktop.MainWindow = window;
         }
 

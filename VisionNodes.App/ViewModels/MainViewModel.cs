@@ -32,7 +32,7 @@ public partial class MainViewModel : ViewModelBase
     private const int MaxRecentProjects = 10;
 
     public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages,
-        IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore)
+        IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore, IClipboardService clipboard)
     {
         _fileDialogs = fileDialogs;
         _messages = messages;
@@ -43,7 +43,7 @@ public partial class MainViewModel : ViewModelBase
         RebuildRecentMenu();
 
         Palette = BuildPalette(registry);
-        Editor = new EditorViewModel(registry, fileDialogs);
+        Editor = new EditorViewModel(registry, fileDialogs, clipboard);
 
         // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
         Editor.PropertyChanged += OnEditorPropertyChanged;

@@ -106,7 +106,7 @@ public class ColorRegionDetectionTests
     public void RegionGrowing_StaysInTheSimilarRegion()
     {
         using Mat image = ThreeBands();
-        var node = new RegionGrowingNode { SeedX = 12, SeedY = 3, Tolerance = 10 };
+        var node = new RegionGrowingNode { Seeds = "12,3", Tolerance = 10 };
 
         using EvaluationCache cache = Run(node, image, PortType.GrayImage);
         Mat region = cache.GetImage(node.Id, RegionGrowingNode.OutputPort)!;
@@ -116,14 +116,31 @@ public class ColorRegionDetectionTests
     }
 
     [Fact]
-    public void RegionGrowing_SeedOutside_FailsWithMessage()
+    public void RegionGrowing_SeveralSeeds_GiveTheUnionOfTheirRegions()
     {
         using Mat image = ThreeBands();
-        var node = new RegionGrowingNode { SeedX = 100 };
+        // Middle band (120) + right band (220); the third seed lies inside the middle band again.
+        var node = new RegionGrowingNode { Seeds = "12,3; 25,5; 15, 8", Tolerance = 10 };
+
+        using EvaluationCache cache = Run(node, image, PortType.GrayImage);
+        Mat region = cache.GetImage(node.Id, RegionGrowingNode.OutputPort)!;
+
+        Assert.Equal(200, Cv2.CountNonZero(region));
+        Assert.Equal(0, region.At<byte>(5, 5)); // the left band has no seed
+    }
+
+    [Theory]
+    [InlineData("", "No seed yet")]                 // a new node: asks for a click
+    [InlineData("12,3; 25;5", "is not a point")]    // a typo: ';' instead of ','
+    [InlineData("12,3; 99,1", "outside the image")] // the image is 30 x 10
+    public void RegionGrowing_MissingOrBadSeeds_FailWithMessage(string seeds, string message)
+    {
+        using Mat image = ThreeBands();
+        var node = new RegionGrowingNode { Seeds = seeds };
 
         using EvaluationCache cache = RunUnchecked(node, ("in", image, PortType.GrayImage));
 
-        Assert.Contains("outside the image", cache.GetOutcome(node.Id)?.Message);
+        Assert.Contains(message, cache.GetOutcome(node.Id)?.Message);
     }
 
     [Fact]
