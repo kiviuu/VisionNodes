@@ -13,7 +13,12 @@ internal static class NoiseRandom
     /// Seeds OpenCV's random generator (theRNG), which Randn / Randu draw from. It is PER THREAD, so parallel
     /// batch workers do not disturb each other's noise.
     /// </summary>
-    public static void Seed(int seed) => Cv2.SetTheRNG(unchecked((ulong)seed));
+    /// <remarks>
+    /// SetTheRNG sets the generator's STATE, and a state of 0 never leaves 0 (multiply-with-carry): seed 0 gave a
+    /// degenerate "noise". OpenCV's own cv::RNG(seed) - and cv2.setRNGSeed in Python - turn 0 into 0xFFFFFFFF; the
+    /// same here, so every seed gives real noise and an exported Python script gives exactly the same pixels.
+    /// </remarks>
+    public static void Seed(int seed) => Cv2.SetTheRNG(seed == 0 ? 0xFFFFFFFF : unchecked((ulong)seed));
 }
 
 /// <summary>The statistical kind of noise added by <see cref="AddNoiseNode"/>.</summary>
