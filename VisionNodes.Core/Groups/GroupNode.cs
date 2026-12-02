@@ -188,6 +188,32 @@ public sealed class GroupNode : Node
         return false;
     }
 
+    /// <summary>
+    /// Renames one of the group's inputs or outputs - on the group and on its connection point inside. Only the
+    /// name changes (the id stays, so wires and project files are not affected).
+    /// </summary>
+    /// <returns>The name given (made unique among the other ports of that side), or null for an unknown port.</returns>
+    public string? RenameGroupPort(string portId, string name)
+    {
+        bool isInput = FindInput(portId) is not null;
+        if (!isInput && FindOutput(portId) is null)
+        {
+            return null;
+        }
+        IReadOnlyList<PortDefinition> others = (isInput ? Inputs : Outputs).Where(p => p.Id != portId).ToList();
+        string unique = UniqueName(name, others);
+        if (isInput)
+        {
+            InputNode.RenamePort(portId, unique);
+        }
+        else
+        {
+            OutputNode.RenamePort(portId, unique);
+        }
+        RenamePort(portId, isInput, unique);
+        return unique;
+    }
+
     /// <summary>The group's ports with nothing wired to them INSIDE the group: they carry nothing.</summary>
     public IReadOnlyList<string> PortsUnusedInside() =>
         Inputs.Where(p => !Inner.Connections.Any(w => w.SourceNodeId == InputNode.Id && w.SourcePortId == p.Id))

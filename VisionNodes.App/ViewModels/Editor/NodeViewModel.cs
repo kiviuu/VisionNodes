@@ -97,6 +97,9 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// <summary>The header text: the node type's name, or a group's own name.</summary>
     public string Title => Node is GroupNode group ? group.Name : Descriptor.DisplayName;
 
+    /// <summary>The group's name was changed behind the binding's back (rename dialog): let the header follow.</summary>
+    public void NotifyTitleChanged() => OnPropertyChanged(nameof(Title));
+
     /// <summary>A group: double-click opens it.</summary>
     public bool IsGroup => Node is GroupNode;
 

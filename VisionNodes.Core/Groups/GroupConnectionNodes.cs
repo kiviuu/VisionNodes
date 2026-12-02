@@ -35,6 +35,8 @@ public sealed class GroupInputNode : Node
 
     internal void RemovePort(string portId) => RemovePort(portId, input: false);
 
+    internal void RenamePort(string portId, string name) => RenamePort(portId, input: false, name);
+
     /// <summary>Never called: groups are expanded before evaluation (wires go straight through this point).</summary>
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("A group input is only a connection point; it never runs itself.");
@@ -65,6 +67,8 @@ public sealed class GroupOutputNode : Node
     internal void AddPort(GroupPort port) => AddInput(port.Id, port.Name, port.Type.IsImageChain() ? PortType.Image : port.Type);
 
     internal void RemovePort(string portId) => RemovePort(portId, input: true);
+
+    internal void RenamePort(string portId, string name) => RenamePort(portId, input: true, name);
 
     /// <summary>Never called: groups are expanded before evaluation (wires go straight through this point).</summary>
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken) =>

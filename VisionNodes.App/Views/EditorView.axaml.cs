@@ -117,6 +117,15 @@ public partial class EditorView : UserControl
     /// <summary>Space or Tab (no modifier) on the canvas: open the node search at the mouse.</summary>
     private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
     {
+        // F2 on a selected group: rename it (the usual "rename" key on Windows and in most editors).
+        if (e is { Key: Key.F2, KeyModifiers: KeyModifiers.None } && e.Source is not TextBox
+            && DataContext is EditorViewModel { SelectedNode: { IsGroup: true } selectedGroup })
+        {
+            e.Handled = true;
+            _ = RenameGroupAsync(selectedGroup);
+            return;
+        }
+
         if (e.Key is not (Key.Space or Key.Tab) || e.KeyModifiers != KeyModifiers.None
             || DataContext is not EditorViewModel editor)
         {
@@ -299,6 +308,7 @@ public partial class EditorView : UserControl
             case NodeViewModel node:
                 // On a node: Copy / Cut / Duplicate / Delete for the selection (which now includes the node).
                 editor.PrepareContextMenu(node);
+                editor.ContextPort = ConnectorAt(e.GetPosition(Editor)); // on a group's port: "Rename port..." 
                 if (Resources["NodeContextMenu"] is ContextMenu nodeMenu)
                 {
                     nodeMenu.DataContext = editor; // a resource inherits no DataContext (see the XAML)
@@ -410,19 +420,89 @@ public partial class EditorView : UserControl
         }
     }
 
-    /// <summary>The second press of a left double-click on a group: open it (see the constructor for why here).</summary>
+    /// <summary>
+    /// The second press of a left double-click: on a group's port, rename it; elsewhere on a group, open the
+    /// group (see the constructor for why it is detected here).
+    /// </summary>
     private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.ClickCount != 2 || !e.GetCurrentPoint(Editor).Properties.IsLeftButtonPressed
-            || e.Source is Button or TextBox || DataContext is not EditorViewModel editor
-            || ItemAt(e.GetPosition(Editor)) is not NodeViewModel { IsGroup: true } group)
+            || e.Source is Button or TextBox || DataContext is not EditorViewModel editor)
         {
             return;
         }
-        e.Handled = true;
-        // Posted: opening a group replaces everything on the canvas, which must not happen while Nodify is still
-        // in the middle of handling this very press.
-        Dispatcher.UIThread.Post(() => editor.OpenGroupCommand.Execute(group));
+        Point point = e.GetPosition(Editor);
+        if (ConnectorAt(point) is { } port && EditorViewModel.CanRenamePort(port))
+        {
+            e.Handled = true;
+            Dispatcher.UIThread.Post(() => _ = RenamePortAsync(port));
+        }
+        else if (ItemAt(point) is NodeViewModel { IsGroup: true } group)
+        {
+            e.Handled = true;
+            // Posted: opening a group replaces everything on the canvas, which must not happen while Nodify is
+            // still in the middle of handling this very press.
+            Dispatcher.UIThread.Post(() => editor.OpenGroupCommand.Execute(group));
+        }
+    }
+
+    /// <summary>
+    /// The connector under a point, or null. Every element of a connector has the ConnectorViewModel as its
+    /// DataContext (inherited from the NodeInput / NodeOutput), the rest of the node the NodeViewModel - so the
+    /// first ConnectorViewModel on the way up from the hit element, before the node's container, is the one.
+    /// </summary>
+    private ConnectorViewModel? ConnectorAt(Point point) =>
+        (Editor.InputHitTest(point) as Visual)?.GetSelfAndVisualAncestors()
+            .TakeWhile(visual => visual is not ItemContainer)
+            .OfType<Control>()
+            .Select(control => control.DataContext)
+            .OfType<ConnectorViewModel>()
+            .FirstOrDefault();
+
+    private void OnRenameGroupClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is EditorViewModel { SelectedNode: { IsGroup: true } group })
+        {
+            _ = RenameGroupAsync(group);
+        }
+    }
+
+    private void OnRenamePortClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is EditorViewModel { ContextPort: { } port })
+        {
+            _ = RenamePortAsync(port);
+        }
+    }
+
+    private Task RenameGroupAsync(NodeViewModel group) =>
+        AskNameAsync("Rename group", "Name of the group (its header, and the path above the canvas when it is open):",
+            group.Title, (editor, name) => editor.RenameGroup(group, name));
+
+    private Task RenamePortAsync(ConnectorViewModel port) =>
+        AskNameAsync("Rename port",
+            "Name of this port of the group (shown on the group outside, and on its input / output point inside):",
+            port.Title, (editor, name) => editor.RenameGroupPort(port, name));
+
+    /// <summary>The rename dialog; the change itself goes through the ViewModel (undo, dirty flag).</summary>
+    private async Task AskNameAsync(string title, string label, string current, Action<EditorViewModel, string> apply)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || DataContext is not EditorViewModel editor)
+        {
+            return;
+        }
+        try
+        {
+            if (await new RenameDialog(title, label, current).ShowDialog<string?>(owner) is { } name)
+            {
+                apply(editor, name);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            // ShowDialog refuses when the owner is closing or hidden; nothing was changed then.
+            editor.StatusText = $"Cannot rename: {ex.Message}";
+        }
     }
 
     private void OnEditFrameClick(object? sender, RoutedEventArgs e)

@@ -177,6 +177,22 @@ public abstract class Node
     /// <summary>Replaces every output with <paramref name="change"/>(output) - in a NEW list (copy-on-write).</summary>
     private protected void UpdateOutputs(Func<PortDefinition, PortDefinition> change) => _outputs = _outputs.Select(change).ToList();
 
+    /// <summary>Gives a port another display name (groups only, see GroupNode) - in a new list, like every change.</summary>
+    private protected void RenamePort(string portId, bool input, string displayName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+        PortDefinition Renamed(PortDefinition p) =>
+            string.Equals(p.Id, portId, StringComparison.Ordinal) ? p with { DisplayName = displayName } : p;
+        if (input)
+        {
+            _inputs = _inputs.Select(Renamed).ToList();
+        }
+        else
+        {
+            _outputs = _outputs.Select(Renamed).ToList();
+        }
+    }
+
     /// <summary>Removes a port (only groups and their connection points do that, see GroupNode).</summary>
     private protected void RemovePort(string portId, bool input)
     {

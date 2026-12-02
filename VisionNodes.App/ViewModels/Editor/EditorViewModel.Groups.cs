@@ -443,6 +443,75 @@ public partial class EditorViewModel
         StatusText = $"Removed {unused.Count} unused port{(unused.Count == 1 ? "" : "s")} of the group '{group.Name}'.";
     }
 
+    // ---- names ----
+
+    /// <summary>
+    /// The port the node menu was opened on, when it can be renamed (a group's port, outside on the group or
+    /// inside on its connection point); null otherwise. Set by the view, which knows what was clicked.
+    /// </summary>
+    public ConnectorViewModel? ContextPort
+    {
+        get => _contextPort;
+        set
+        {
+            _contextPort = value is not null && CanRenamePort(value) ? value : null;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasContextPort));
+            OnPropertyChanged(nameof(ContextPortHeader));
+        }
+    }
+    private ConnectorViewModel? _contextPort;
+
+    public bool HasContextPort => _contextPort is not null;
+
+    public string ContextPortHeader => _contextPort is null ? "" : $"Rename port '{_contextPort.Title}'...";
+
+    /// <summary>A port of a group - not the "+", which is no port yet.</summary>
+    public static bool CanRenamePort(ConnectorViewModel connector) =>
+        !connector.IsAddPort && (connector.Node.IsGroup || connector.Node.IsConnectionPoint);
+
+    /// <summary>Rename dialog (F2, node menu): the group's name - the same as its Name parameter. One undo step.</summary>
+    public void RenameGroup(NodeViewModel node, string name)
+    {
+        if (node.Node is not GroupNode group || name == group.Name)
+        {
+            return;
+        }
+        Edit("Rename group", () =>
+        {
+            group.Name = name;
+            node.ReloadParameters();   // the Name field in the panel
+            node.NotifyTitleChanged(); // the header
+        });
+        StatusText = $"The group is now called '{group.Name}'.";
+    }
+
+    /// <summary>
+    /// Rename dialog (double-click on a port name, node menu): a port of a group - seen from outside (on the
+    /// group) or from inside (on its input / output point). The id stays, so no wire changes. One undo step.
+    /// </summary>
+    public void RenameGroupPort(ConnectorViewModel connector, string name)
+    {
+        // Outside the port belongs to the group node itself; inside, a connection point's port is the open group's.
+        GroupNode? group = connector.Node.Node as GroupNode ?? (connector.Node.IsConnectionPoint ? CurrentGroup : null);
+        if (group is null || !CanRenamePort(connector) || name == connector.Title)
+        {
+            return;
+        }
+        string? given = null;
+        Edit("Rename port", () =>
+        {
+            StoreLevelLayout();
+            given = group.RenameGroupPort(connector.Port.Id, name);
+            // Port names are fixed in the connector ViewModels: the level is rebuilt with the new ones.
+            ShowLevel(_path, selectIds: SelectedItems.Select(IdOf).ToHashSet(), storeCurrent: false);
+        });
+        if (given is not null)
+        {
+            StatusText = $"Port renamed to '{given}'.";
+        }
+    }
+
     // ---- parameters shown on a group ----
 
     /// <summary>

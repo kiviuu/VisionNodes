@@ -237,6 +237,23 @@ public class GroupTests
     }
 
     [Fact]
+    public void RenamedPort_ChangesOnTheGroupAndInside_KeepsItsIdAndWires()
+    {
+        var p = new Pipeline();
+        GroupNode group = Grouping.Group(p.Graph, [p.Blur.Id]);
+        string id = group.Outputs[0].Id;
+        GroupPort second = group.AddGroupOutput("Spare", PortType.Number);
+
+        Assert.Equal("Smoothed", group.RenameGroupPort(id, "  Smoothed "));
+        Assert.Equal("smoothed 2", group.RenameGroupPort(second.Id, "smoothed")); // unique per side (ignoring case)
+
+        Assert.Equal("Smoothed", group.FindOutput(id)!.DisplayName);
+        Assert.Equal("Smoothed", group.OutputNode.FindInput(id)!.DisplayName);
+        Assert.NotNull(p.Graph.Connections.SingleOrDefault(c => c.SourceNodeId == group.Id && c.SourcePortId == id));
+        Assert.Null(group.RenameGroupPort("nonsense", "x"));
+    }
+
+    [Fact]
     public void PortsUnusedInside_AreTheOnesWithoutAnInnerWire()
     {
         var p = new Pipeline();
@@ -309,7 +326,7 @@ public class GroupTests
         Assert.Equal(p.Gray.Id, snapshot.GetInputConnection(p.Blur.Id, GaussianBlurNode.InputPort)!.SourceNodeId);
         Assert.Equal(new OutputRef(p.Otsu.Id, ThresholdNodeBase.MaskPort),
             snapshot.ResolveAlias(new OutputRef(group.Id, group.Outputs[0].Id)));
-        Assert.Equal([p.Blur.Id, p.Otsu.Id], snapshot.GroupMembers[group.Id].Order());
+        Assert.Equal(new HashSet<Guid> { p.Blur.Id, p.Otsu.Id }, snapshot.GroupMembers[group.Id].ToHashSet()); // ids are random: compare as sets
     }
 
     [Fact]

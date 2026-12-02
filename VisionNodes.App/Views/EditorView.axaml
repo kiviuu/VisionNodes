@@ -41,6 +41,11 @@
             <MenuItem Header="Open group  (double-click)" Command="{Binding OpenGroupCommand}"
                       IsVisible="{Binding SelectedNode.IsGroup, FallbackValue=False}"
                       ToolTip.Tip="Show the nodes inside the group and edit them" />
+            <!-- Click (not Command): a dialog is opened by the view - see EditorView.axaml.cs. -->
+            <MenuItem Header="Rename group..." InputGesture="F2" Click="OnRenameGroupClick"
+                      IsVisible="{Binding SelectedNode.IsGroup, FallbackValue=False}" />
+            <MenuItem Header="{Binding ContextPortHeader}" Click="OnRenamePortClick" IsVisible="{Binding HasContextPort}"
+                      ToolTip.Tip="Also: double-click the port's name" />
             <MenuItem Header="Group" Command="{Binding GroupSelectionCommand}" InputGesture="Ctrl+G"
                       ToolTip.Tip="Collapse the selected nodes into one node" />
             <MenuItem Header="Ungroup" Command="{Binding UngroupSelectionCommand}" InputGesture="Ctrl+Shift+G"

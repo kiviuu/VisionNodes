@@ -30,7 +30,7 @@ Frames are saved with the project and only organise the canvas: they do not chan
 A group collapses several nodes into one node - a frame you can close. It computes exactly what its nodes computed.
 - **Group**: select nodes and press Ctrl+G (or right-click > Group). The wires that crossed the selection's border become the group's inputs and outputs.
 - **Open**: double-click the group. The path above the canvas shows where you are; click a part of it, or press Backspace, to go back out. Everything works inside as usual; a change that would break a wire outside the group is refused.
-- **Ports**: inside, drop a wire on the **+** of Group output (or Group input) to give the group a new output (input).
+- **Ports**: inside, drop a wire on the **+** of Group output (or Group input) to give the group a new output (input). Double-click a port's name to rename it; F2 renames the selected group.
 - **Parameters on the group**: inside, right-click a parameter in the panel > Show on the group. It then appears in the group's panel too.
 - **Ungroup**: Ctrl+Shift+G puts the content back, wired as before.
 Groups can be bypassed, copied, saved in templates and nested. See the help of the Group node for details.
