@@ -44,6 +44,10 @@ public enum AnnotationShape
 /// The split into train / val is planned BEFORE the run (BatchPlan), from the seed: the same settings give the
 /// same split every time, whatever order the parallel workers finish in.
 /// </para>
+/// <para>
+/// Augmentation ("Aug:" parameters) happens while WRITING, not as a node of the graph: the graph computes one
+/// result per item, while augmentation turns one training image into several. See <see cref="Augmentation"/>.
+/// </para>
 /// </remarks>
 [Node("io.dataset", "Dataset", Category = "Input/Output",
     Description = "A batch run writes a training data set: the images plus YOLO or COCO annotations of the objects, split into train and val.")]
@@ -127,6 +131,112 @@ public sealed class DatasetNode : Node
         set => SetParameter(ref _seed, value);
     }
     private int _seed = 1;
+
+    // ---- augmentation: extra copies of the training images, with their objects moved along ----
+
+    [Param("Aug: copies", Min = 0, Max = 20,
+        Description = "Augmented copies of every TRAINING image (0 = none). Validation images are never augmented: they must stay real pictures.")]
+    public int AugmentCopies
+    {
+        get => _augmentCopies;
+        set => SetParameter(ref _augmentCopies, value);
+    }
+    private int _augmentCopies = 0;
+
+    [Param("Aug: flip", Description = "Mirror left-right in about half of the copies.")]
+    public bool AugmentFlip
+    {
+        get => _augmentFlip;
+        set => SetParameter(ref _augmentFlip, value);
+    }
+    private bool _augmentFlip = true;
+
+    [Param("Aug: rotate (deg)", Min = 0, Max = 45, Description = "Largest rotation, either way. Corners outside the picture become black.")]
+    public int AugmentRotate
+    {
+        get => _augmentRotate;
+        set => SetParameter(ref _augmentRotate, value);
+    }
+    private int _augmentRotate = 10;
+
+    [Param("Aug: zoom (%)", Min = 0, Max = 50, Description = "Largest zoom in or out.")]
+    public int AugmentScale
+    {
+        get => _augmentScale;
+        set => SetParameter(ref _augmentScale, value);
+    }
+    private int _augmentScale = 10;
+
+    [Param("Aug: shift (%)", Min = 0, Max = 30, Description = "Largest shift, as a share of the width and height.")]
+    public int AugmentShift
+    {
+        get => _augmentShift;
+        set => SetParameter(ref _augmentShift, value);
+    }
+    private int _augmentShift = 5;
+
+    [Param("Aug: brightness", Min = 0, Max = 100, Description = "Largest change of brightness, in gray levels (0..255 scale).")]
+    public int AugmentBrightness
+    {
+        get => _augmentBrightness;
+        set => SetParameter(ref _augmentBrightness, value);
+    }
+    private int _augmentBrightness = 20;
+
+    [Param("Aug: contrast (%)", Min = 0, Max = 50, Description = "Largest change of contrast.")]
+    public int AugmentContrast
+    {
+        get => _augmentContrast;
+        set => SetParameter(ref _augmentContrast, value);
+    }
+    private int _augmentContrast = 15;
+
+    [Param("Aug: saturation (%)", Min = 0, Max = 100, Description = "Largest change of colour saturation (colour images).")]
+    public int AugmentSaturation
+    {
+        get => _augmentSaturation;
+        set => SetParameter(ref _augmentSaturation, value);
+    }
+    private int _augmentSaturation = 20;
+
+    [Param("Aug: hue (deg)", Min = 0, Max = 30,
+        Description = "Largest hue rotation (colour images). Keep it 0 when the colour IS the class (fire, ripe fruit).")]
+    public int AugmentHue
+    {
+        get => _augmentHue;
+        set => SetParameter(ref _augmentHue, value);
+    }
+    private int _augmentHue = 0;
+
+    [Param("Aug: blur", Min = 0, Max = 5, Description = "Largest Gaussian blur (sigma in pixels): out of focus, motion.")]
+    public double AugmentBlur
+    {
+        get => _augmentBlur;
+        set => SetParameter(ref _augmentBlur, value);
+    }
+    private double _augmentBlur = 1.0;
+
+    [Param("Aug: noise", Min = 0, Max = 30, Description = "Largest Gaussian noise (standard deviation in gray levels): a dark scene, a cheap sensor.")]
+    public int AugmentNoise
+    {
+        get => _augmentNoise;
+        set => SetParameter(ref _augmentNoise, value);
+    }
+    private int _augmentNoise = 5;
+
+    [Param("Aug: min visible (%)", Min = 0, Max = 100,
+        Description = "An object moved mostly out of the picture loses its annotation when less than this share of it is left.")]
+    public int AugmentMinVisible
+    {
+        get => _augmentMinVisible;
+        set => SetParameter(ref _augmentMinVisible, value);
+    }
+    private int _augmentMinVisible = 30;
+
+    /// <summary>The "Aug:" parameters as one value for the batch run.</summary>
+    public AugmentSettings AugmentSettings() =>
+        new(AugmentFlip, AugmentRotate, AugmentScale, AugmentShift, AugmentBrightness, AugmentContrast,
+            AugmentSaturation, AugmentHue, AugmentBlur, AugmentNoise, AugmentMinVisible);
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {

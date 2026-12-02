@@ -36,8 +36,9 @@ public sealed partial class BatchViewModel : ViewModelBase
                          (plan.CsvPath is null ? "" : $", measurements in {BatchPlan.CsvFileName}") +
                          // The split is planned before the run, so the window can show it before anything starts.
                          (plan.Dataset is { } dataset
-                             ? $"; data set ({dataset.Format.ToString().ToUpperInvariant()}): {plan.Items.Count - dataset.ValidationCount} train / " +
-                               $"{dataset.ValidationCount} val to {dataset.Folder}"
+                             ? $"; data set ({dataset.Format.ToString().ToUpperInvariant()}): {plan.Items.Count - dataset.ValidationCount} train" +
+                               (dataset.AugmentedCount > 0 ? $" (+{dataset.AugmentedCount} augmented)" : "") +
+                               $" / {dataset.ValidationCount} val to {dataset.Folder}"
                              : "");
             Total = plan.Items.Count;
         }

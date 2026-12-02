@@ -301,7 +301,7 @@ public static class BatchRunner
             }
             ImageFile.Save(image, item.OutputPath, options.JpegQuality);
 
-            DatasetEntry? entry = null;
+            IReadOnlyList<DatasetEntry>? entries = null;
             if (plan.Dataset is { } dataset)
             {
                 // The node itself checked its inputs (size); if it failed, its message is the item's error.
@@ -310,10 +310,10 @@ public static class BatchRunner
                     return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Dataset node received no objects.",
                         measurements, tables);
                 }
-                entry = DatasetWriter.WriteItem(dataset, item, cache.GetImage(dataset.Image.NodeId, dataset.Image.PortId)!,
+                entries = DatasetWriter.WriteItem(dataset, item, cache.GetImage(dataset.Image.NodeId, dataset.Image.PortId)!,
                     cache.GetImage(dataset.Objects.NodeId, dataset.Objects.PortId)!, options.JpegQuality);
             }
-            return new BatchItemResult(item, null, measurements, tables) { Dataset = entry };
+            return new BatchItemResult(item, null, measurements, tables) { Dataset = entries };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

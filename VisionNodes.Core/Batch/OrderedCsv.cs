@@ -10,8 +10,8 @@ namespace VisionNodes.Core.Batch;
 /// <param name="Tables">One table per <see cref="BatchPlan.Tables"/> entry; null = not produced.</param>
 internal sealed record BatchItemResult(BatchItem Item, string? Error, double?[] Measurements, MeasurementTable?[] Tables)
 {
-    /// <summary>What the item added to the training data set (null: no Dataset node, or the item failed).</summary>
-    public DatasetEntry? Dataset { get; init; }
+    /// <summary>What the item added to the training data set - itself and its augmented copies (null: no Dataset node, or the item failed).</summary>
+    public IReadOnlyList<DatasetEntry>? Dataset { get; init; }
 }
 
 /// <summary>

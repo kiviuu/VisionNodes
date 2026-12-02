@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.IO;
@@ -9,9 +10,10 @@ using VisionNodes.Core.Nodes.IO;
 
 namespace VisionNodes.Core.Batch;
 
-/// <summary>What one item added to the data set (kept for COCO, whose files are written at the end).</summary>
-/// <param name="Objects">The annotations; empty for YOLO (already in the item's .txt file).</param>
-internal sealed record DatasetEntry(int Index, string Split, string FileName, int Width, int Height,
+/// <summary>What one image added to the data set (kept for COCO, whose files are written at the end).</summary>
+/// <param name="Copy">0 = the item itself, 1, 2... = its augmented copies.</param>
+/// <param name="Objects">The annotations; empty for YOLO (already in the image's .txt file).</param>
+internal sealed record DatasetEntry(int Index, int Copy, string Split, string FileName, int Width, int Height,
     IReadOnlyList<AnnotatedObject> Objects);
 
 /// <summary>
@@ -33,6 +35,8 @@ internal sealed record DatasetEntry(int Index, string Split, string FileName, in
 /// Several runs into the same folder ADD to the data set - e.g. one run per video. An item replaces only the files
 /// of its own name: if a previous run put it into the other split (other seed or share), those files are deleted,
 /// otherwise the same image would be in train and in val. COCO files are merged: entries of the other runs stay.
+/// The item's augmented copies of an earlier run go too (also when there are fewer now): a copy of an image that is
+/// now in val would otherwise stay in train - the model would train on the validation image after all.
 /// </para>
 /// </remarks>
 internal sealed class DatasetWriter
@@ -98,30 +102,71 @@ internal sealed class DatasetWriter
     }
 
     /// <summary>
-    /// One item, on a worker thread: saves the image into its split, writes its YOLO .txt and removes files of the
-    /// same name that an earlier run left in the other split.
+    /// One item, on a worker thread: saves the image into its split, writes its YOLO .txt, and for a training item its
+    /// augmented copies. Removes first what an earlier run left of this item (other split, other format, old copies).
     /// </summary>
     /// <param name="image">Borrowed from the evaluation cache: only read.</param>
     /// <param name="labels">Borrowed from the evaluation cache: only read.</param>
-    public static DatasetEntry WriteItem(DatasetExport dataset, BatchItem item, Mat image, Mat labels, int jpegQuality)
+    /// <returns>The item itself first, then its copies.</returns>
+    public static IReadOnlyList<DatasetEntry> WriteItem(DatasetExport dataset, BatchItem item, Mat image, Mat labels,
+        int jpegQuality)
     {
         string split = dataset.SplitOf(item);
         string stem = DatasetExport.StemOf(item);
-        string imagePath = dataset.ImagePath(item);
-        IReadOnlyList<AnnotatedObject> objects = Annotations.Extract(labels, dataset.Shapes == AnnotationShape.Polygons);
+        RemoveEarlierFiles(dataset, stem, dataset.ImagePath(item));
 
-        RemoveOtherCopies(dataset, stem, imagePath);
+        var entries = new List<DatasetEntry> { WriteImage(dataset, item.Index, 0, split, stem, image, labels, jpegQuality) };
+        if (split == DatasetExport.Train && dataset.Augment is { } settings)
+        {
+            for (int copy = 1; copy <= dataset.Copies; copy++)
+            {
+                (Mat augmented, Mat moved) = Augmentation.Apply(image, labels, settings, CopySeed(dataset.Seed, item.Index, copy));
+                using (augmented)
+                using (moved)
+                {
+                    entries.Add(WriteImage(dataset, item.Index, copy, split, DatasetExport.CopyStem(stem, copy), augmented,
+                        moved, jpegQuality));
+                }
+            }
+        }
+        return entries;
+    }
+
+    /// <summary>Saves one image of the data set with its annotations (YOLO: its .txt; COCO: kept in the entry).</summary>
+    private static DatasetEntry WriteImage(DatasetExport dataset, int index, int copy, string split, string stem, Mat image,
+        Mat labels, int jpegQuality)
+    {
+        string imagePath = Path.Combine(dataset.Folder, "images", split, stem + BatchPlan.ExtensionOf(dataset.ImageFormat));
+        IReadOnlyList<AnnotatedObject> objects = Annotations.Extract(labels, dataset.Shapes == AnnotationShape.Polygons);
         ImageFile.Save(image, imagePath, jpegQuality);
         if (dataset.Format == DatasetFormat.Yolo)
         {
             File.WriteAllText(LabelPath(dataset, split, stem), YoloLines(objects, image.Width, image.Height, dataset.Shapes));
             objects = []; // nothing to keep: the .txt is the annotation
         }
-        return new DatasetEntry(item.Index, split, Path.GetFileName(imagePath), image.Width, image.Height, objects);
+        return new DatasetEntry(index, copy, split, Path.GetFileName(imagePath), image.Width, image.Height, objects);
     }
 
-    /// <summary>The same item from an earlier run: in the other split, or saved in another image format.</summary>
-    private static void RemoveOtherCopies(DatasetExport dataset, string stem, string imagePath)
+    /// <summary>
+    /// The seed of one augmented copy, from the node's seed, the item and the copy number. Mixed (SplitMix64's
+    /// finalizer), not just added: seeds 1 + 2 and 2 + 1 must not give the same copy. Not HashCode.Combine - its
+    /// result changes with every start of the program.
+    /// </summary>
+    internal static int CopySeed(int seed, int index, int copy)
+    {
+        ulong x = (ulong)(uint)seed * 0x9E3779B97F4A7C15UL ^ (ulong)(uint)index * 0xC2B2AE3D27D4EB4FUL
+                  ^ (ulong)(uint)copy * 0x165667B19E3779F9UL;
+        x ^= x >> 33;
+        x *= 0xFF51AFD7ED558CCDUL;
+        x ^= x >> 33;
+        return (int)(x & int.MaxValue);
+    }
+
+    /// <summary>
+    /// What an earlier run left of this item: the image in the other split or in another format, its .txt files,
+    /// and its augmented copies ("stem_aug3.jpg" and their .txt) in both splits.
+    /// </summary>
+    private static void RemoveEarlierFiles(DatasetExport dataset, string stem, string imagePath)
     {
         foreach (string split in Splits)
         {
@@ -134,13 +179,32 @@ internal sealed class DatasetWriter
                 }
             }
             // Both splits: the item's own .txt is written again right after (an image without objects too).
-            string label = LabelPath(dataset, split, stem);
-            if (Directory.Exists(Path.GetDirectoryName(label)))
+            string labels = Path.Combine(dataset.Folder, "labels", split);
+            if (Directory.Exists(labels))
             {
-                File.Delete(label);
+                File.Delete(LabelPath(dataset, split, stem));
+            }
+            foreach (string folder in new[] { Path.Combine(dataset.Folder, "images", split), labels }.Where(Directory.Exists))
+            {
+                // The file system filters by "stem_aug*", the pattern makes sure it is "stem_aug<number>.<ext>" exactly
+                // (an item called "stem_augment" is somebody else).
+                foreach (string file in Directory.EnumerateFiles(folder, stem + "_aug*"))
+                {
+                    if (CopyOf(Path.GetFileNameWithoutExtension(file)) is { } original
+                        && string.Equals(original, stem, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(file);
+                    }
+                }
             }
         }
     }
+
+    private static readonly Regex CopyName = new(@"^(?<stem>.+)_aug\d+$", RegexOptions.CultureInvariant);
+
+    /// <summary>"clip_0010_aug2" -> "clip_0010"; null for a name that is not a copy.</summary>
+    private static string? CopyOf(string fileStem) =>
+        CopyName.Match(fileStem) is { Success: true } match ? match.Groups["stem"].Value : null;
 
     /// <summary>
     /// YOLO: one line per object, "class x_center y_center width height" (boxes) or "class x1 y1 x2 y2 ..." (polygon),
@@ -178,7 +242,7 @@ internal sealed class DatasetWriter
         text.Append(' ').Append(Math.Clamp(value, 0, 1).ToString("0.######", CultureInfo.InvariantCulture));
 
     /// <summary>The consumer's part: remembers what an item added (one thread only, no lock needed).</summary>
-    public void Add(DatasetEntry entry) => _entries.Add(entry);
+    public void Add(IEnumerable<DatasetEntry> entries) => _entries.AddRange(entries);
 
     /// <summary>After the run (also a cancelled one): data.yaml for YOLO, the merged JSON files for COCO.</summary>
     public void Finish()
@@ -188,13 +252,13 @@ internal sealed class DatasetWriter
             File.WriteAllText(Path.Combine(_dataset.Folder, "data.yaml"), DataYaml(_dataset.ClassName));
             return;
         }
-        // Every item of this run is removed from BOTH files before its new entry is added: it may have moved to
-        // the other split since an earlier run.
-        var replaced = new HashSet<string>(_entries.Select(e => Path.GetFileNameWithoutExtension(e.FileName)),
+        // Every item of this run is removed from BOTH files - with all its old copies - before its new entries are
+        // added: it may have moved to the other split, or have fewer copies now.
+        var replaced = new HashSet<string>(_entries.Where(e => e.Copy == 0).Select(e => Path.GetFileNameWithoutExtension(e.FileName)),
             StringComparer.OrdinalIgnoreCase);
         foreach (string split in Splits)
         {
-            List<DatasetEntry> entries = _entries.Where(e => e.Split == split).OrderBy(e => e.Index).ToList();
+            List<DatasetEntry> entries = _entries.Where(e => e.Split == split).OrderBy(e => e.Index).ThenBy(e => e.Copy).ToList();
             JsonObject? existing = _existingCoco[split];
             if (entries.Count == 0 && existing is null)
             {
@@ -236,7 +300,8 @@ internal sealed class DatasetWriter
                 string? file = image?["file_name"]?.GetValue<string>();
                 long id = image?["id"]?.GetValue<long>() ?? 0;
                 nextImageId = Math.Max(nextImageId, id + 1);
-                if (file is not null && !replaced.Contains(Path.GetFileNameWithoutExtension(file)))
+                string? stem = file is null ? null : Path.GetFileNameWithoutExtension(file);
+                if (stem is not null && !replaced.Contains(stem) && !(CopyOf(stem) is { } original && replaced.Contains(original)))
                 {
                     images.Add(image!.DeepClone());
                     keptImageIds.Add(id);

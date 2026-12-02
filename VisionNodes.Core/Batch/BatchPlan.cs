@@ -1,4 +1,5 @@
 using System.Reflection;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
@@ -36,6 +37,21 @@ public sealed record DatasetExport(Guid NodeId, OutputRef Image, OutputRef Objec
     public string SplitOf(BatchItem item) => IsValidation[item.Index] ? Val : Train;
 
     public int ValidationCount => IsValidation.Count(v => v);
+
+    /// <summary>Augmented copies of every TRAINING item (0 = none); never of validation items.</summary>
+    public int Copies { get; init; }
+
+    /// <summary>How the copies differ; null when <see cref="Copies"/> is 0.</summary>
+    public AugmentSettings? Augment { get; init; }
+
+    /// <summary>The node's seed: the split and every augmented copy are drawn from it.</summary>
+    public int Seed { get; init; }
+
+    /// <summary>How many augmented images the run adds (copies of the training items).</summary>
+    public int AugmentedCount => Copies * (IsValidation.Count - ValidationCount);
+
+    /// <summary>File name (no extension) of copy <paramref name="copy"/> (1, 2...) of an item: "clip_0010_aug2".</summary>
+    public static string CopyStem(string stem, int copy) => $"{stem}_aug{copy}";
 
     /// <summary>The file name of an item in the data set (no extension): the same name the Output node gives it.</summary>
     public static string StemOf(BatchItem item) => Path.GetFileNameWithoutExtension(item.OutputPath);
@@ -237,7 +253,29 @@ public sealed class BatchPlan
         var export = new DatasetExport(node.Id, new OutputRef(image.SourceNodeId, image.SourcePortId),
             new OutputRef(objects.SourceNodeId, objects.SourcePortId), Path.GetFullPath(node.Folder), node.Format,
             node.Shapes, node.ClassName.Trim(), node.ImageFormat,
-            PlanSplit(items.Count, node.ValidationPercent, node.KeepTogether, node.Seed));
+            PlanSplit(items.Count, node.ValidationPercent, node.KeepTogether, node.Seed))
+        {
+            Copies = node.AugmentCopies,
+            Augment = node.AugmentCopies > 0 ? node.AugmentSettings() : null,
+            Seed = node.Seed
+        };
+
+        // "a_aug1" is the name of a copy of "a": a source file of that very name would be overwritten by it.
+        if (export.Copies > 0)
+        {
+            var stems = new HashSet<string>(items.Select(DatasetExport.StemOf), StringComparer.OrdinalIgnoreCase);
+            foreach (string stem in stems)
+            {
+                for (int copy = 1; copy <= export.Copies; copy++)
+                {
+                    if (stems.Contains(DatasetExport.CopyStem(stem, copy)))
+                    {
+                        return $"Dataset node: '{DatasetExport.CopyStem(stem, copy)}' is both an image and the name of an " +
+                               $"augmented copy of '{stem}'. Rename it, or change 'Batch: file name' on the Output node.";
+                    }
+                }
+            }
+        }
 
         // The data set's images must not overwrite a source image (a data set folder inside the source folder).
         var sources = new HashSet<string>(items.Select(i => Path.GetFullPath(i.SourcePath)), StringComparer.OrdinalIgnoreCase);

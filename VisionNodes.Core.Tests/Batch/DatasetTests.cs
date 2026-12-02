@@ -197,6 +197,59 @@ public sealed class DatasetTests : IDisposable
     }
 
     [Fact]
+    public async Task Augmentation_AddsCopiesOfTrainingImagesOnly()
+    {
+        await Run(Pipeline(d => { d.AugmentCopies = 2; d.ImageFormat = OutputFormat.Png; }));
+
+        string[] train = Files("images", "train"), val = Files("images", "val");
+        Assert.Equal(8 * 3, train.Length); // 8 training images, each with 2 copies
+        Assert.Equal(2, val.Length);
+        Assert.DoesNotContain(val, name => name.Contains("_aug"));
+        Assert.Equal(train.Select(Path.GetFileNameWithoutExtension), Files("labels", "train").Select(Path.GetFileNameWithoutExtension));
+        // Every copy belongs to a training image of the run.
+        Assert.All(train.Where(n => n.Contains("_aug")), copy =>
+            Assert.Contains(copy[..copy.IndexOf("_aug", StringComparison.Ordinal)] + ".png", train));
+    }
+
+    [Fact]
+    public async Task ARunWithOtherSettings_LeavesNoOldCopies()
+    {
+        await Run(Pipeline(d => { d.AugmentCopies = 3; d.Seed = 1; }));
+        // Fewer copies and another split: an image now in val must not keep its copies in train.
+        await Run(Pipeline(d => { d.AugmentCopies = 1; d.Seed = 2; d.ValidationPercent = 50; }));
+
+        string[] train = Files("images", "train"), val = Files("images", "val");
+        Assert.Equal(5 * 2, train.Length);
+        Assert.Equal(5, val.Length);
+        var trainStems = train.Where(n => !n.Contains("_aug")).Select(Path.GetFileNameWithoutExtension).ToHashSet();
+        Assert.All(train.Where(n => n.Contains("_aug")), copy =>
+        {
+            Assert.EndsWith("_aug1.jpg", copy);
+            Assert.Contains(copy[..copy.IndexOf("_aug", StringComparison.Ordinal)], trainStems);
+        });
+        Assert.Equal(train.Length, Files("labels", "train").Length);
+    }
+
+    [Fact]
+    public async Task Augmentation_InCoco_IsMergedLikeTheOriginals()
+    {
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Coco; d.AugmentCopies = 2; }));
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Coco; d.AugmentCopies = 1; }));
+
+        JsonArray images = Coco("train")["images"]!.AsArray();
+        Assert.Equal(8 * 2, images.Count); // the second run's copies replaced the first run's
+        Assert.Equal(Files("images", "train"), images.Select(i => i!["file_name"]!.GetValue<string>()).Order());
+        Assert.DoesNotContain(Coco("val")["images"]!.AsArray(), i => i!["file_name"]!.GetValue<string>().Contains("_aug"));
+    }
+
+    [Fact]
+    public void Plan_RefusesAnImageNamedLikeACopy()
+    {
+        File.Copy(Path.Combine(_images, "img00.png"), Path.Combine(_images, "img00_aug1.png"));
+        Assert.Contains("augmented copy of 'img00'", PlanError(Pipeline(d => d.AugmentCopies = 1)));
+    }
+
+    [Fact]
     public void Plan_ReportsMissingSettings()
     {
         Assert.Contains("Folder", PlanError(Pipeline(d => d.Folder = null)));

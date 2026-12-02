@@ -16,6 +16,16 @@ Turns the pipeline into a training data set for object detection or segmentation
 - **Keep together**: consecutive images that always land in the same split. For video frames, set it to the frames of a few seconds: neighbouring frames are nearly identical, and one frame in train with its neighbour in val makes the validation results too optimistic.
 - **Seed**: the same seed gives the same split; change it for a different random split.
 
+## Augmentation
+More training examples from the same pictures: every TRAINING image gets **Aug: copies** extra versions - turned, zoomed, shifted, mirrored, brighter or darker, more or less colourful, blurred, noisy. Each copy draws its own amount of every change, up to the maximum set here.
+- **Validation images are never augmented**: validation must measure the model on real pictures.
+- The objects move with the picture: the image and its labels are transformed together and the boxes / outlines are measured again on the copy - after a rotation the box still fits the object tightly.
+- **Aug: min visible (%)**: an object pushed mostly out of the picture loses its annotation (a sliver of flame at the border is not a useful "fire" example).
+- **Aug: hue** turns the colours. Keep it 0 when the colour defines the class - fire turned blue is no fire any more.
+- The picture outside the original (after a turn or a shift) is black, never mirrored: a mirrored border would show copies of objects without annotations.
+- Copies are called like the image plus _aug1, _aug2... (clip_0010_aug2.jpg). The same seed gives the same copies.
+- A later run with fewer copies, or with the image moved to val, removes the old copies: a copy of a validation image never stays in train.
+
 ## Files
 ```
 folder/images/train/clip_0010.jpg      folder/images/val/...
