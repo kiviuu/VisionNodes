@@ -67,7 +67,10 @@
             </connections:Connection>
         </DataTemplate>
 
-        <!-- The wire that follows the mouse while dragging (see PendingConnectionViewModel). -->
+        <!--
+          The wire that follows the mouse while dragging (see PendingConnectionViewModel).
+          (Its numbered hotkey badges are switched off in EditorView.axaml.cs - a global Nodify setting.)
+        -->
         <DataTemplate x:Key="PendingConnectionTemplate" DataType="editor:PendingConnectionViewModel">
             <connections:PendingConnection IsVisible="{Binding IsVisible, Mode=TwoWay}"
                                            Source="{Binding Source, Mode=TwoWay}"

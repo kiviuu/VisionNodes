@@ -11,7 +11,7 @@ Every pixel (and every colour channel) gets its own random number; the result is
 **Seed** picks the random pattern: the same seed always gives exactly the same noise (so the preview does not flicker and results can be repeated); change it to see another pattern.
 
 ## Tips
-- Gaussian noise -> Gaussian blur or Bilateral filter; compare the results with a Histogram plot or Arithmetic > Difference against the clean image.
+- Gaussian noise -> Denoise (non-local means), Gaussian blur or Bilateral filter; compare the results with a Histogram plot or Arithmetic > Difference against the clean image.
 - For impulse noise (single white and black pixels) use Salt & pepper - Median blur's showcase.
 - A mask through this node becomes a gray image (its values are no longer only 0 and 255).
 

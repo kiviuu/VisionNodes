@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Nodify.Avalonia;
+using Nodify.Avalonia.Connections;
 using VisionNodes.App.Controls;
 using VisionNodes.App.ViewModels.Editor;
 
@@ -27,6 +28,16 @@ public partial class EditorView : UserControl
     private readonly TouchpadScrollDetector _touchpad = new();
 
     private Point? _rightPressPosition;
+
+    /// <summary>Runs once, before the first EditorView is created: settings for Nodify as a whole.</summary>
+    static EditorView()
+    {
+        // While a wire is dragged, Nodify puts numbered badges (1-9) on the connectors that could take it;
+        // pressing that digit connects. Switched off: it cluttered the canvas, and our own halo / grey-out
+        // already shows where the wire fits. It is a STATIC (global) property of PendingConnection, not one
+        // per wire - which is why it cannot be set in the wire's XAML.
+        PendingConnection.HotKeysDisplayMode = HotKeysDisplayMode.None;
+    }
 
     // The frame whose context menu is open (the menu's Click handlers act on it).
     private FrameViewModel? _menuFrame;

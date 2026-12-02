@@ -155,4 +155,79 @@ public class SaliencyAndNoiseTests
         // ...and so do the values.
         Assert.Equal(50 * 50, CountEqual(noisy, 0) + CountEqual(noisy, 255));
     }
+
+    // ---- denoising ----
+
+    /// <summary>
+    /// image -> Add noise (Gaussian, fixed seed) -> Denoise. Returns copies of the noisy and the denoised image.
+    /// </summary>
+    private static (Mat Noisy, Mat Denoised) NoiseThenDenoise(Mat clean, PortType type, double sigma, double strength)
+    {
+        var graph = new Graph();
+        var source = graph.AddNode(new MatSourceNode(type, clean));
+        var noise = graph.AddNode(new AddNoiseNode { Sigma = sigma, Seed = 3 });
+        var denoise = graph.AddNode(new NonLocalMeansNode { Strength = strength, ColourStrength = strength });
+        graph.Connect(source.Id, "out", noise.Id, AddNoiseNode.InputPort);
+        graph.Connect(noise.Id, AddNoiseNode.OutputPort, denoise.Id, NonLocalMeansNode.InputPort);
+
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+        Assert.Equal(NodeStatus.Succeeded, cache.GetOutcome(denoise.Id)?.Status);
+        return (cache.GetImage(noise.Id, AddNoiseNode.OutputPort)!.Clone(),
+                cache.GetImage(denoise.Id, NonLocalMeansNode.OutputPort)!.Clone());
+    }
+
+    [Fact]
+    public void NonLocalMeans_RemovesGaussianNoise_KeepsTheBrightness()
+    {
+        using Mat clean = Flat(128, size: 120);
+        (Mat noisy, Mat denoised) = NoiseThenDenoise(clean, PortType.GrayImage, sigma: 20, strength: 20);
+        using (noisy)
+        using (denoised)
+        {
+            Cv2.MeanStdDev(noisy, out _, out Scalar before);
+            Cv2.MeanStdDev(denoised, out Scalar mean, out Scalar after);
+            Assert.InRange(before.Val0, 18, 22);
+            Assert.True(after.Val0 < before.Val0 / 3, $"noise left: {after.Val0:0.0} (was {before.Val0:0.0})");
+            Assert.InRange(mean.Val0, 126, 130);
+        }
+    }
+
+    [Fact]
+    public void NonLocalMeans_KeepsAnEdgeSharp()
+    {
+        // Left half 60, right half 190, a vertical edge at x = 60. A blur would mix the two sides near the edge;
+        // non-local means averages a pixel only with SIMILAR patches (other edge pixels), so the edge survives.
+        using var clean = new Mat(80, 120, MatType.CV_8UC1, Scalar.All(60));
+        Cv2.Rectangle(clean, new Rect(60, 0, 60, 80), Scalar.All(190), -1);
+        (Mat noisy, Mat denoised) = NoiseThenDenoise(clean, PortType.GrayImage, sigma: 15, strength: 15);
+        using (noisy)
+        using (denoised)
+        {
+            double ColumnMean(int x)
+            {
+                using var column = new Mat(denoised, new Rect(x, 0, 1, denoised.Rows));
+                return Cv2.Mean(column).Val0;
+            }
+            Assert.InRange(ColumnMean(58), 45, 75);   // two pixels left of the edge: still the dark side
+            Assert.InRange(ColumnMean(61), 175, 205); // one pixel right of it: already the bright side
+        }
+    }
+
+    [Fact]
+    public void NonLocalMeans_Colour_StaysColour_AndGetsCleaner()
+    {
+        using var clean = new Mat(100, 100, MatType.CV_8UC3, new Scalar(40, 120, 200));
+        (Mat noisy, Mat denoised) = NoiseThenDenoise(clean, PortType.Image, sigma: 20, strength: 15);
+        using (noisy)
+        using (denoised)
+        {
+            Assert.Equal(MatType.CV_8UC3, denoised.Type());
+            Cv2.MeanStdDev(noisy, out _, out Scalar before);
+            Cv2.MeanStdDev(denoised, out _, out Scalar after);
+            for (int channel = 0; channel < 3; channel++)
+            {
+                Assert.True(after[channel] < before[channel] / 2, $"channel {channel}: {after[channel]:0.0} vs {before[channel]:0.0}");
+            }
+        }
+    }
 }
