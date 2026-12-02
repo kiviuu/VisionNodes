@@ -486,6 +486,69 @@ public partial class EditorViewModel : ViewModelBase
     public void AddNodeAt(NodeDescriptor descriptor, Point location) =>
         Edit($"Add {descriptor.DisplayName}", () => AddNode(descriptor.Create(), location));
 
+    /// <summary>
+    /// Files / folders dropped on the canvas from the system (Explorer, Finder): every image becomes a Load image
+    /// node, every folder an Image folder node, laid out from the drop point - all in ONE undo step.
+    /// Dropped ONTO a Load image (or Image folder) node, a single image (folder) replaces what that node reads.
+    /// </summary>
+    /// <param name="paths">Local paths of the dropped items (the view already left out those without one).</param>
+    /// <param name="location">Drop point in canvas coordinates.</param>
+    /// <param name="target">The node under the drop point, if any.</param>
+    public void DropFiles(IReadOnlyList<string> paths, Point location, NodeViewModel? target)
+    {
+        List<string> folders = paths.Where(System.IO.Directory.Exists).ToList();
+        List<string> images = paths.Where(p => System.IO.File.Exists(p) && ImageFile.HasImageExtension(p)).ToList();
+        int skipped = paths.Count - folders.Count - images.Count;
+
+        // Onto an input node: swap what it reads instead of adding a new node next to it.
+        if (target is { Node: LoadImageNode load } && images.Count == 1 && folders.Count == 0)
+        {
+            Edit("Open image", () => { load.FilePath = images[0]; target.ReloadParameters(); RequestRefresh(); });
+            StatusText = $"'{target.Title}' now reads {System.IO.Path.GetFileName(images[0])}.";
+            return;
+        }
+        if (target is { Node: ImageFolderNode folderNode } && folders.Count == 1 && images.Count == 0)
+        {
+            Edit("Choose image folder", () => { folderNode.Folder = folders[0]; target.ReloadParameters(); RequestRefresh(); });
+            StatusText = $"'{target.Title}' now reads the folder {System.IO.Path.GetFileName(folders[0])}.";
+            return;
+        }
+
+        int count = folders.Count + images.Count;
+        if (count == 0)
+        {
+            StatusText = paths.Any(p => p.EndsWith($".{FileDialogService.ProjectExtension}", StringComparison.OrdinalIgnoreCase))
+                ? "Projects are opened with File > Open project (Ctrl+O)."
+                : "Only images and folders can be dropped on the canvas.";
+            return;
+        }
+
+        Edit(count == 1 ? "Drop file" : $"Drop {count} files", () =>
+        {
+            // A simple grid from the drop point: 4 nodes per row, roughly one node size apart.
+            const int PerRow = 4;
+            const double ColumnStep = 240, RowStep = 260;
+            var added = new List<NodeViewModel>();
+            int index = 0;
+            foreach (Node node in folders.Select(f => (Node)new ImageFolderNode { Folder = f })
+                         .Concat(images.Select(i => new LoadImageNode { FilePath = i })))
+            {
+                var at = new Point(location.X + index % PerRow * ColumnStep, location.Y + index / PerRow * RowStep);
+                added.Add(AddNode(node, at));
+                index++;
+            }
+            // AddNode selects only the node it has just added: select all of them, to move them together.
+            SelectedItems.Clear();
+            foreach (NodeViewModel node in added)
+            {
+                SelectedItems.Add(node);
+            }
+        });
+        StatusText = skipped == 0
+            ? $"Added {count} node{(count == 1 ? "" : "s")}."
+            : $"Added {count} node{(count == 1 ? "" : "s")}; skipped {skipped} item{(skipped == 1 ? "" : "s")} that {(skipped == 1 ? "is" : "are")} not an image or a folder.";
+    }
+
     // ---- exporting images ----
 
     /// <summary>

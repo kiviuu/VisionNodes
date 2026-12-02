@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Nodify.Avalonia;
+using VisionNodes.App.Controls;
 using VisionNodes.App.ViewModels.Editor;
 
 namespace VisionNodes.App.Views;
@@ -18,6 +21,11 @@ namespace VisionNodes.App.Views;
 /// </remarks>
 public partial class EditorView : UserControl
 {
+    // Screen DIPs per scroll unit when two fingers pan the canvas - the same as in the preview.
+    private const double ScrollStep = 50;
+
+    private readonly TouchpadScrollDetector _touchpad = new();
+
     private Point? _rightPressPosition;
 
     // The frame whose context menu is open (the menu's Click handlers act on it).
@@ -42,26 +50,82 @@ public partial class EditorView : UserControl
         // Double-click on a frame: edit its title, comment and colour.
         AddHandler(DoubleTappedEvent, OnAnyDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
 
-        // Drops of palette entries (the drag starts in MainWindow). DragOver decides what the mouse
-        // cursor shows while hovering; Drop does the work.
+        // Touchpad on the canvas: two fingers pan, a pinch zooms - a mouse wheel keeps zooming as before.
+        // RoutingStrategies.Tunnel: a tunnel handler on the editor runs BEFORE the editor's own wheel handling
+        // (Nodify's OnPointerWheelChanged runs in the bubble phase), so it can take the touchpad events first.
+        // Mouse-wheel events are left unhandled and reach Nodify unchanged.
+        Editor.AddHandler(PointerWheelChangedEvent, OnCanvasWheel, RoutingStrategies.Tunnel);
+        Editor.AddHandler(PointerTouchPadGestureMagnifyEvent, OnCanvasMagnify); // pinch on a macOS trackpad
+
+        // Drops of palette entries (the drag starts in MainWindow) and of files / folders from the system
+        // (Explorer, Finder). DragOver decides what the mouse cursor shows while hovering; Drop does the work.
         AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
+    /// <summary>
+    /// Wheel events on the canvas, before Nodify sees them. Nodify zooms on every wheel event; that is right
+    /// for a mouse, but on a touchpad two fingers should move the canvas like a page, and only a pinch zoom.
+    /// </summary>
+    private void OnCanvasWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (TouchpadScrollDetector.IsZoomGesture(e))
+        {
+            // Ctrl + wheel, which is also what a Windows touchpad pinch sends. Nodify's own wheel zoom only
+            // reacts WITHOUT a modifier key, so the zoom is done here - with Nodify's step (x 2^(1/3) per
+            // wheel notch) and around the pointer, like its own.
+            Editor.ZoomAtPosition(Math.Pow(2, e.Delta.Y / 3), Editor.GetLocationInsideEditor(e));
+            e.Handled = true;
+        }
+        else if (_touchpad.IsTouchpadScroll(e))
+        {
+            // Two fingers: pan. UpdatePanning takes GRAPH units, so the screen step is divided by the zoom -
+            // then the canvas follows the fingers equally fast at any zoom level.
+            Editor.UpdatePanning(new Vector(e.Delta.X, e.Delta.Y) * (ScrollStep / Editor.ViewportZoom));
+            e.Handled = true;
+        }
+        // Otherwise a mouse wheel: not handled here, Nodify zooms as before.
+    }
+
+    /// <summary>Pinch on a macOS trackpad: Delta is the change of scale (0.1 = 10 % bigger).</summary>
+    private void OnCanvasMagnify(object? sender, PointerDeltaEventArgs e)
+    {
+        double magnification = e.Delta.X != 0 ? e.Delta.X : e.Delta.Y;
+        Editor.ZoomAtPosition(1 + magnification, Editor.GetLocationInsideEditor(e));
+        e.Handled = true;
+    }
+
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        // "Copy" cursor for node types, "not allowed" for anything else (e.g. files from Explorer).
-        e.DragEffects = e.DataTransfer.TryGetValue(DragFormats.NodeType) is not null
+        // "Copy" cursor for node types and for files, "not allowed" for anything else (e.g. dragged text).
+        // Contains only asks WHICH formats are offered - the files themselves are read on the drop.
+        // (Which of the files are images is decided then too: here the list may not be readable yet.)
+        e.DragEffects = e.DataTransfer.Contains(DragFormats.NodeType) || e.DataTransfer.Contains(DataFormat.File)
             ? DragDropEffects.Copy
             : DragDropEffects.None;
     }
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
-        if (DataContext is EditorViewModel editor && e.DataTransfer.TryGetValue(DragFormats.NodeType) is { } nodeType)
+        if (DataContext is not EditorViewModel editor)
         {
-            // GetLocationInsideEditor converts the mouse position into canvas coordinates (pan + zoom).
-            editor.AddNodeAt(nodeType, Editor.GetLocationInsideEditor(e));
+            return;
+        }
+        // GetLocationInsideEditor converts the mouse position into canvas coordinates (pan + zoom).
+        Point location = Editor.GetLocationInsideEditor(e);
+
+        if (e.DataTransfer.TryGetValue(DragFormats.NodeType) is { } nodeType)
+        {
+            editor.AddNodeAt(nodeType, location);
+            e.Handled = true;
+        }
+        else if (e.DataTransfer.TryGetFiles() is { Length: > 0 } items)
+        {
+            // IStorageItem is Avalonia's cross-platform file: it may come from a sandbox or a phone and have no
+            // path at all. Load image needs a real path, so only items with one are taken.
+            List<string> paths = items.Select(item => item.TryGetLocalPath()).OfType<string>().ToList();
+            // Dropped onto a node? Then that node may take the file (see DropFiles).
+            editor.DropFiles(paths, location, ItemAt(e.GetPosition(Editor)) as NodeViewModel);
             e.Handled = true;
         }
     }

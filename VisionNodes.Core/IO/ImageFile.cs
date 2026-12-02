@@ -11,9 +11,16 @@ namespace VisionNodes.Core.IO;
 /// </remarks>
 public static class ImageFile
 {
-    /// <summary>Extensions that can be written. The extension selects the format.</summary>
+    /// <summary>Extensions that can be written (and are read from folders). The extension selects the format.</summary>
     public static IReadOnlyList<string> SupportedExtensions { get; } =
         [".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"];
+
+    /// <summary>
+    /// True when the path has one of the <see cref="SupportedExtensions"/> ("photo.JPG" counts: case is ignored).
+    /// Only the name is checked, not the content.
+    /// </summary>
+    public static bool HasImageExtension(string path) =>
+        SupportedExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
     /// <summary>
     /// Reads an image as 8-bit gray or BGR. AnyColor without AnyDepth: gray images stay single-channel

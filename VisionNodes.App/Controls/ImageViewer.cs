@@ -69,7 +69,6 @@ public sealed class ImageViewer : Control
     private const double MaxDeviceZoom = 64;     // one image pixel = at most 64 x 64 screen pixels
     private const double MinVisible = 32;        // panning never pushes the image completely out of view
     private const double ScrollStep = 50;        // DIPs per scroll unit when two fingers pan (as Avalonia's ScrollViewer)
-    private const ulong TouchpadGestureGapMs = 300; // events closer than this belong to the same swipe
 
     // The marker is drawn twice: a wide dark line under a narrow bright one, so it stays visible on any
     // image - dark, bright or colourful. Immutable pens and brushes can be shared by all viewers safely.
@@ -142,7 +141,7 @@ public sealed class ImageViewer : Control
     private PixelPoint? _pickStart;    // where the left button went down while picking; null = no pick in progress
     private PixelPoint _pickCurrent;   // where the mouse is during that pick (clamped to the image)
     private PickAction _pickAction;    // decided by the keys held when the pick started
-    private ulong? _lastTouchpadScroll; // time of the last scroll event that came from a touchpad (see IsTouchpadScroll)
+    private readonly TouchpadScrollDetector _touchpad = new(); // two fingers (pan) or a mouse wheel (zoom)?
 
     static ImageViewer()
     {
@@ -386,8 +385,7 @@ public sealed class ImageViewer : Control
         }
         // Ctrl (Cmd on macOS) + wheel always zooms: for a mouse, and for a Windows touchpad pinch, which the
         // system sends as exactly that.
-        bool zoomKey = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-        if (!zoomKey && IsTouchpadScroll(e))
+        if (!TouchpadScrollDetector.IsZoomGesture(e) && _touchpad.IsTouchpadScroll(e))
         {
             // Two fingers on a touchpad: move the image the way a browser moves a page. Delta > 0 means
             // "scrolled up / left", so the content follows the fingers (natural scrolling is applied by the OS).
@@ -405,33 +403,6 @@ public sealed class ImageViewer : Control
         e.Handled = true; // do not let a parent ScrollViewer scroll as well
     }
 
-    /// <summary>
-    /// Mouse wheel or touchpad? Both arrive as the same wheel event, and Avalonia does not say which device
-    /// sent it - so this is a heuristic, the one browsers and design tools use as well.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A mouse wheel turns in whole notches: Delta.Y is exactly +1 or -1 and there is no sideways part.
-    /// A touchpad sends many small, fractional steps, often with a horizontal part (fingers never move
-    /// perfectly straight). So: a fraction or any X component = touchpad.
-    /// </para>
-    /// <para>
-    /// A fast swipe can produce a whole-number step too. One such step in the middle of a swipe must not
-    /// suddenly zoom, so anything arriving within <see cref="TouchpadGestureGapMs"/> of a touchpad event still
-    /// counts as touchpad. The other way round, a mouse with a smooth (high-resolution) wheel also sends
-    /// fractions and would pan - for it Ctrl + wheel zooms.
-    /// </para>
-    /// </remarks>
-    private bool IsTouchpadScroll(PointerWheelEventArgs e)
-    {
-        bool looksLikeTouchpad = e.Delta.X != 0 || e.Delta.Y != Math.Round(e.Delta.Y);
-        if (looksLikeTouchpad)
-        {
-            _lastTouchpadScroll = e.Timestamp;
-            return true;
-        }
-        return _lastTouchpadScroll is { } last && e.Timestamp - last < TouchpadGestureGapMs;
-    }
 
     /// <summary>macOS trackpad pinch: Delta is the change of scale (0.1 = 10 % bigger), around the fingers.</summary>
     private void OnTouchPadMagnify(object? sender, PointerDeltaEventArgs e)

@@ -7,7 +7,9 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - **Connect**: drag from an output to an input. While dragging, the inputs that accept the wire get a halo; the others are greyed out.
 - **Disconnect**: Alt+click a connector.
 - **Delete**: select nodes and press Delete. The Output node cannot be deleted.
+- **Move around the canvas**: the mouse wheel zooms, a right drag pans. On a touchpad two fingers pan and a pinch zooms (Ctrl+wheel zooms too).
 - **Load an image into a node**: right-click a Load image node > Load image... (an Image folder node: Choose image folder...).
+- **Drop files**: drag images or folders from Explorer / Finder onto the canvas - each image becomes a Load image node, each folder an Image folder node. Dropped onto an existing Load image node, an image replaces its file.
 - Every change recomputes only the nodes it affects; the status bar shows how many were computed and how many reused.
 - The time in the corner of a node is how long it took to compute; nodes taking 100 ms or more are highlighted.
 - A changed parameter shows a reset button next to it: one click brings back the default value.
@@ -32,7 +34,7 @@ A more specific type fits where a more general one is expected: a mask can go in
 
 ## Preview
 - The mouse wheel zooms around the cursor, dragging pans, a double-click fits the image.
-- On a touchpad: two fingers pan (like scrolling a page), a pinch zooms. Ctrl+wheel (Cmd on macOS) always zooms - also for a mouse with a smooth, free-spinning wheel, which the preview takes for a touchpad.
+- On a touchpad: two fingers pan (like scrolling a page), a pinch zooms. Ctrl+wheel (Cmd on macOS) always zooms - also for a mouse with a smooth, free-spinning wheel, which the preview and the canvas take for a touchpad.
 - **1:1** shows one image pixel per screen pixel. The value of the pixel under the cursor is shown below the preview.
 - **Copy** puts the image on the clipboard (Ctrl+Shift+C), to paste it into a document or an image editor; **Save image...** writes it to a file.
 - Selecting another node with an image of the same size keeps the view: handy to compare steps at the same spot.

@@ -85,8 +85,7 @@ public sealed class ImageFolderNode : Node
 
         string[] patterns = Filter.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         IEnumerable<string> files = patterns.Length == 0
-            ? Directory.EnumerateFiles(folder)
-                .Where(f => ImageFile.SupportedExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+            ? Directory.EnumerateFiles(folder).Where(ImageFile.HasImageExtension)
             // Distinct: a file matching two patterns ("*.png;a*") is still one image.
             : patterns.SelectMany(pattern => Directory.EnumerateFiles(folder, pattern)).Distinct();
 

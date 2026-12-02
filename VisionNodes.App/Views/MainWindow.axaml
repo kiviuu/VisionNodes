@@ -105,7 +105,7 @@
         <!-- Hints -->
         <Border DockPanel.Dock="Top" Padding="8,4" BorderBrush="#30808080" BorderThickness="0,0,0,1">
             <TextBlock Opacity="0.6" FontSize="12"
-                       Text="Right-click canvas: add node or frame · Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected · Wheel zooms, right drag pans · Double-click a frame to edit it · F1: help" />
+                       Text="Right-click canvas: add node or frame · Drag from a connector to connect · Alt+click a connector to disconnect · Delete removes selected · Wheel or pinch zooms, right drag or two fingers pan · Double-click a frame to edit it · F1: help" />
         </Border>
 
         <!-- Status bar: message on the left, last evaluation on the right. -->
