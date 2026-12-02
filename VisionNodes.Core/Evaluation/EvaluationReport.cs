@@ -57,7 +57,25 @@ public sealed class EvaluationReport : IDisposable
     public TimeSpan Elapsed { get; }
 
     /// <summary>How long the node took when it was last computed; null if it did not run (see EvaluationCache.GetDuration).</summary>
-    public TimeSpan? GetDuration(Guid nodeId) => _durations.TryGetValue(nodeId, out TimeSpan duration) ? duration : null;
+    /// <summary>Outputs of groups -> the real outputs behind them (GraphSnapshot.OutputAliases).</summary>
+    internal IReadOnlyDictionary<OutputRef, OutputRef> Aliases { get; init; } = new Dictionary<OutputRef, OutputRef>();
+
+    /// <summary>Expanded groups -> all real nodes inside them (GraphSnapshot.GroupMembers).</summary>
+    internal IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> GroupMembers { get; init; } = new Dictionary<Guid, IReadOnlyList<Guid>>();
+
+    // Every getter below accepts a group's output too and answers for the real output behind it.
+    private OutputRef Real(OutputRef output) => Aliases.GetValueOrDefault(output, output);
+
+    /// <summary>For a group: the time of all nodes inside it together.</summary>
+    public TimeSpan? GetDuration(Guid nodeId)
+    {
+        if (GroupMembers.TryGetValue(nodeId, out IReadOnlyList<Guid>? members))
+        {
+            List<TimeSpan> times = members.Where(_durations.ContainsKey).Select(id => _durations[id]).ToList();
+            return times.Count == 0 ? null : times.Aggregate(TimeSpan.Zero, (sum, t) => sum + t);
+        }
+        return _durations.TryGetValue(nodeId, out TimeSpan duration) ? duration : null;
+    }
 
     /// <summary>
     /// Full-resolution copy of a requested output, still OWNED by the report (valid until it is disposed).
@@ -66,7 +84,7 @@ public sealed class EvaluationReport : IDisposable
     public Mat? GetFullResolution(OutputRef output)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _fullResolution.GetValueOrDefault(output);
+        return _fullResolution.GetValueOrDefault(Real(output));
     }
 
     /// <summary>
@@ -81,26 +99,48 @@ public sealed class EvaluationReport : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         // Remove(key, out value): take it out of the dictionary and get it in one step.
-        return _fullResolution.Remove(output, out Mat? image) ? image : null;
+        return _fullResolution.Remove(Real(output), out Mat? image) ? image : null;
     }
 
-    public NodeOutcome? GetOutcome(Guid nodeId) => _outcomes.GetValueOrDefault(nodeId);
+    public NodeOutcome? GetOutcome(Guid nodeId) =>
+        GroupMembers.TryGetValue(nodeId, out IReadOnlyList<Guid>? members) ? GroupOutcome(members) : _outcomes.GetValueOrDefault(nodeId);
+
+    /// <summary>
+    /// A group as a whole: failed if anything inside failed, skipped if something inside could not run, else
+    /// succeeded (bypassed nodes inside do not count against it). The message is the first problem's.
+    /// </summary>
+    private NodeOutcome? GroupOutcome(IReadOnlyList<Guid> members)
+    {
+        List<NodeOutcome> outcomes = members.Select(id => _outcomes.GetValueOrDefault(id)).OfType<NodeOutcome>().ToList();
+        if (outcomes.Count == 0)
+        {
+            return null;
+        }
+        foreach (NodeStatus status in new[] { NodeStatus.Failed, NodeStatus.Skipped })
+        {
+            if (outcomes.FirstOrDefault(o => o.Status == status) is { } problem)
+            {
+                return new NodeOutcome(status, $"Inside the group: {problem.Message}");
+            }
+        }
+        return new NodeOutcome(NodeStatus.Succeeded, null);
+    }
 
     public Mat? GetThumbnail(Guid nodeId, string portId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _thumbnails.GetValueOrDefault(new OutputRef(nodeId, portId));
+        return _thumbnails.GetValueOrDefault(Real(new OutputRef(nodeId, portId)));
     }
 
     public double? GetNumber(Guid nodeId, string portId) =>
-        _numbers.TryGetValue(new OutputRef(nodeId, portId), out double value) ? value : null;
+        _numbers.TryGetValue(Real(new OutputRef(nodeId, portId)), out double value) ? value : null;
 
     /// <summary>
     /// A table output. Not a copy - and it does not need to be: a MeasurementTable cannot change, so
     /// sharing it with the cache and the background thread is safe (unlike a Mat).
     /// </summary>
     public MeasurementTable? GetTable(Guid nodeId, string portId) =>
-        _tables.GetValueOrDefault(new OutputRef(nodeId, portId));
+        _tables.GetValueOrDefault(Real(new OutputRef(nodeId, portId)));
 
     public void Dispose()
     {

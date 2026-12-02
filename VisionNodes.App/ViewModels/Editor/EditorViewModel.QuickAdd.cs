@@ -38,6 +38,10 @@ public partial class EditorViewModel
     /// </summary>
     public void WireDroppedOnCanvas(ConnectorViewModel source)
     {
+        if (source.IsAddPort)
+        {
+            return; // a "+" carries no type yet: there is nothing to search for
+        }
         Point delta = PointerLocation - source.Anchor;
         if (Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) < MinimumWireDrag)
         {

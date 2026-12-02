@@ -9,6 +9,7 @@ using VisionNodes.App.Imaging;
 using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
@@ -42,7 +43,6 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Descriptor = descriptor;
         ExportCommand = exportCommand;
         CompareCommand = compareCommand;
-        Title = descriptor.DisplayName;
         Description = descriptor.Description;
         Location = location;
         IsBypassed = node.IsBypassed; // a node restored by undo or loaded from a file may already be bypassed
@@ -50,6 +50,17 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         // Ports never change after the node is created, so plain lists are enough (no ObservableCollection).
         Inputs = node.Inputs.Select(p => new ConnectorViewModel(this, p, isInput: true)).ToList();
         Outputs = node.Outputs.Select(p => new ConnectorViewModel(this, p, isInput: false)).ToList();
+
+        // A group's connection points end with a "+": dropping a wire there adds a port to the group.
+        var addPort = new PortDefinition(ConnectorViewModel.AddPortId, "+", PortType.Image);
+        if (node is GroupOutputNode)
+        {
+            Inputs = [.. Inputs, new ConnectorViewModel(this, addPort, isInput: true)];
+        }
+        else if (node is GroupInputNode)
+        {
+            Outputs = [.. Outputs, new ConnectorViewModel(this, addPort, isInput: false)];
+        }
 
         // Preview the first IMAGE output (a node like "Measure objects" has only Number outputs).
         PortDefinition? imagePort = node.Outputs.FirstOrDefault(p => p.Type is not (PortType.Number or PortType.Table));
@@ -59,9 +70,13 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         PortDefinition? tablePort = node.Outputs.FirstOrDefault(p => p.Type == PortType.Table);
         TableOutput = tablePort is null ? null : new OutputRef(node.Id, tablePort.Id);
 
-        // One editor ViewModel per [Param] property, in declaration order.
+        // One editor ViewModel per [Param] property, in declaration order. A group's name is a parameter too:
+        // when it changes, the header must follow (Title reads it).
+        Action changed = node is GroupNode
+            ? () => { parameterChanged(); OnPropertyChanged(nameof(Title)); }
+            : parameterChanged;
         Parameters = descriptor.Parameters
-            .Select(p => ParameterViewModel.Create(node, p, dialogs, parameterChanged))
+            .Select(p => ParameterViewModel.Create(node, p, dialogs, changed))
             .ToList();
     }
 
@@ -79,7 +94,17 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// <summary>A Compare node: the node shows its "Open comparison" button.</summary>
     public bool IsCompare => Node is VisionNodes.Core.Nodes.Analysis.CompareNode;
 
-    public string Title { get; }
+    /// <summary>The header text: the node type's name, or a group's own name.</summary>
+    public string Title => Node is GroupNode group ? group.Name : Descriptor.DisplayName;
+
+    /// <summary>A group: double-click opens it.</summary>
+    public bool IsGroup => Node is GroupNode;
+
+    /// <summary>"Group input" / "Group output" inside a group: cannot be deleted, copied or bypassed.</summary>
+    public bool IsConnectionPoint => Node is GroupInputNode or GroupOutputNode;
+
+    /// <summary>Created and owned by the editor: the Output node and a group's connection points.</summary>
+    public bool IsProtected => IsOutput || IsConnectionPoint;
 
     public string? Description { get; }
 
@@ -87,9 +112,26 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
 
     public IReadOnlyList<ConnectorViewModel> Outputs { get; }
 
-    public IReadOnlyList<ParameterViewModel> Parameters { get; }
+    /// <summary>The panel's parameters. A group's change when the user shows / hides inner parameters on it.</summary>
+    public IReadOnlyList<ParameterViewModel> Parameters
+    {
+        get;
+        private set
+        {
+            field = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasParameters));
+        }
+    }
 
     public bool HasParameters => Parameters.Count > 0;
+
+    /// <summary>
+    /// For a group: its own parameters (the name) followed by the inner parameters shown on it. Built by the
+    /// editor, which knows the registry and the inner nodes.
+    /// </summary>
+    public void AppendParameters(IEnumerable<ParameterViewModel> parameters) =>
+        Parameters = Parameters.Where(p => p.ExposedOn is null).Concat(parameters).ToList();
 
     /// <summary>The node's own first image output (null for nodes without one, like Output).</summary>
     public OutputRef? PreviewOutput { get; }

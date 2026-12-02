@@ -92,6 +92,13 @@ public static class GraphDocumentFile
                 $"Supported version: {GraphDocument.CurrentFormatVersion}.");
         }
 
+        // Ids unique in the WHOLE file, groups included: an evaluation expands the groups into one flat graph.
+        ValidateLevel(document, new HashSet<Guid>(), new HashSet<Guid>());
+    }
+
+    /// <summary>One graph level - the project itself or the content of a group (recursively).</summary>
+    private static void ValidateLevel(GraphDocument document, HashSet<Guid> allNodeIds, HashSet<Guid> frameIds)
+    {
         // The JSON may contain "nodes": null, which overrides the initializer.
         if (document.Nodes is null)
         {
@@ -113,7 +120,7 @@ public static class GraphDocumentFile
             {
                 throw new InvalidDataException("The project contains a node with an empty identifier.");
             }
-            if (!nodeIds.Add(node.Id))
+            if (!nodeIds.Add(node.Id) || !allNodeIds.Add(node.Id))
             {
                 throw new InvalidDataException($"The project contains duplicated node identifier '{node.Id}'.");
             }
@@ -128,6 +135,10 @@ public static class GraphDocumentFile
             if (node.State.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             {
                 throw new InvalidDataException($"Node '{node.Id}' does not contain a state object.");
+            }
+            if (node.Group is { } group)
+            {
+                ValidateGroup(node.Id, group, allNodeIds, frameIds);
             }
         }
 
@@ -157,7 +168,6 @@ public static class GraphDocumentFile
         {
             throw new InvalidDataException("The project contains \"frames\": null instead of a list.");
         }
-        var frameIds = new HashSet<Guid>();
         foreach (FrameDocument frame in document.Frames)
         {
             if (frame is null || frame.Id == Guid.Empty || !frameIds.Add(frame.Id))
@@ -169,6 +179,30 @@ public static class GraphDocumentFile
             {
                 throw new InvalidDataException($"Frame '{frame.Id}' has an invalid position or size.");
             }
+        }
+    }
+
+    private static void ValidateGroup(Guid groupId, GroupDocument group, HashSet<Guid> allNodeIds, HashSet<Guid> frameIds)
+    {
+        if (group.Graph is null || group.Inputs is null || group.Outputs is null || group.Exposed is null)
+        {
+            throw new InvalidDataException($"Group '{groupId}' is incomplete (content, inputs, outputs or exposed parameters missing).");
+        }
+        foreach (List<GroupPortDocument> ports in new[] { group.Inputs, group.Outputs })
+        {
+            var portIds = new HashSet<string>(StringComparer.Ordinal);
+            if (ports.Any(p => p is null || string.IsNullOrWhiteSpace(p.Id) || p.Name is null || !portIds.Add(p.Id)
+                               || !Enum.IsDefined(p.Type)))
+            {
+                throw new InvalidDataException($"Group '{groupId}' has a port without a unique identifier, a name or a valid type.");
+            }
+        }
+        ValidateLevel(group.Graph, allNodeIds, frameIds);
+
+        bool Contains(Guid id) => group.Graph.Nodes.Any(n => n.Id == id);
+        if (group.InputNodeId == group.OutputNodeId || !Contains(group.InputNodeId) || !Contains(group.OutputNodeId))
+        {
+            throw new InvalidDataException($"Group '{groupId}' does not contain its input and output connection points.");
         }
     }
 }

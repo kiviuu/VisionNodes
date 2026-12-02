@@ -1,7 +1,10 @@
 using System;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.Input;
+using System.Collections.Generic;
 using VisionNodes.App.Services;
+using VisionNodes.App.ViewModels.Editor;
+using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Registry;
 
@@ -26,13 +29,36 @@ public abstract partial class ParameterViewModel : ViewModelBase
         Node = node;
         Descriptor = descriptor;
         _changed = changed;
+        DisplayName = descriptor.DisplayName;
     }
 
     protected Node Node { get; }
 
     protected ParameterDescriptor Descriptor { get; }
 
-    public string DisplayName => Descriptor.DisplayName;
+    /// <summary>The label. On a group "Node: Parameter" - several inner nodes may have a "Sigma".</summary>
+    public string DisplayName { get; set; }
+
+    /// <summary>The node whose value this edits (for a parameter shown on a group: the inner node).</summary>
+    public Node TargetNode => Node;
+
+    /// <summary>The parameter's property name (ParameterDescriptor.Name).</summary>
+    public string ParameterName => Descriptor.Name;
+
+    /// <summary>Set when this is an inner node's parameter shown on that group (the group's panel).</summary>
+    public GroupNode? ExposedOn { get; set; }
+
+    /// <summary>
+    /// Builds the right-click menu of the parameter (show on / remove from a group); set by the editor. Built
+    /// when the menu opens, so it always matches the current state.
+    /// </summary>
+    public Func<ParameterViewModel, IReadOnlyList<MenuItemViewModel>>? MenuFactory { get; set; }
+
+    /// <summary>The right-click menu: empty = no menu.</summary>
+    public IReadOnlyList<MenuItemViewModel> MenuItems => MenuFactory?.Invoke(this) ?? [];
+
+    /// <summary>Called by the view right before the menu opens: rebuild the items (the state may have changed).</summary>
+    public void RefreshMenu() => OnPropertyChanged(nameof(MenuItems));
 
     public string? Description => Descriptor.Description;
 

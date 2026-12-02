@@ -66,6 +66,13 @@ public partial class EditorView : UserControl
         // Double-click on a frame: edit its title, comment and colour.
         AddHandler(DoubleTappedEvent, OnAnyDoubleTapped, RoutingStrategies.Bubble, handledEventsToo: true);
 
+        // Double-click on a group: open it. NOT through DoubleTapped: Avalonia raises that only when both clicks
+        // hit the SAME element, and the first click on a node makes Nodify select it and capture the mouse -
+        // so the second click often reports another source and the double tap never comes. The press itself
+        // knows its ClickCount (time + distance, counted by the mouse device), whatever element it hits.
+        // Tunnel: we see it before Nodify, which would otherwise start dragging the node.
+        Editor.AddHandler(PointerPressedEvent, OnCanvasPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+
         // Touchpad on the canvas: two fingers pan, a pinch zooms - a mouse wheel keeps zooming as before.
         // RoutingStrategies.Tunnel: a tunnel handler on the editor runs BEFORE the editor's own wheel handling
         // (Nodify's OnPointerWheelChanged runs in the bubble phase), so it can take the touchpad events first.
@@ -390,11 +397,32 @@ public partial class EditorView : UserControl
 
     private void OnAnyDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (IsFromCanvas(e) && ItemAt(e.GetPosition(Editor)) is FrameViewModel frame)
+        if (!IsFromCanvas(e))
         {
-            e.Handled = true;
-            _ = EditFrameAsync(frame); // an event handler cannot await; EditFrameAsync handles its own errors
+            return;
         }
+        switch (ItemAt(e.GetPosition(Editor)))
+        {
+            case FrameViewModel frame:
+                e.Handled = true;
+                _ = EditFrameAsync(frame); // an event handler cannot await; EditFrameAsync handles its own errors
+                break;
+        }
+    }
+
+    /// <summary>The second press of a left double-click on a group: open it (see the constructor for why here).</summary>
+    private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.ClickCount != 2 || !e.GetCurrentPoint(Editor).Properties.IsLeftButtonPressed
+            || e.Source is Button or TextBox || DataContext is not EditorViewModel editor
+            || ItemAt(e.GetPosition(Editor)) is not NodeViewModel { IsGroup: true } group)
+        {
+            return;
+        }
+        e.Handled = true;
+        // Posted: opening a group replaces everything on the canvas, which must not happen while Nodify is still
+        // in the middle of handling this very press.
+        Dispatcher.UIThread.Post(() => editor.OpenGroupCommand.Execute(group));
     }
 
     private void OnEditFrameClick(object? sender, RoutedEventArgs e)

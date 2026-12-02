@@ -323,7 +323,7 @@ public partial class EditorViewModel
             // The real size on the canvas: the first guess of an inserted copy's frame.
             IReadOnlyDictionary<NodeViewModel, Rect>? rects = MeasureNodes?.Invoke(nodes);
             Rect? bounds = rects is { Count: > 0 } ? rects.Values.Aggregate((a, b) => a.Union(b)) : null;
-            PipelineTemplate template = TemplateFactory.Create(name, description, CaptureDocument(projectDirectory: null),
+            PipelineTemplate template = TemplateFactory.Create(name, description, CaptureLevelDocument(),
                 nodes.Select(n => n.Node.Id).ToHashSet(), _registry, bounds?.Width ?? 0, bounds?.Height ?? 0);
             bool replaced = _userTemplates.Exists(template.Name);
             _userTemplates.Save(template);

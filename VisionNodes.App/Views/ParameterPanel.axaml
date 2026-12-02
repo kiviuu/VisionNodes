@@ -150,7 +150,25 @@
                           jumped to the left and no longer lined up with the others. A fixed column keeps the
                           space reserved whether the button is visible or not.
                         -->
-                        <Grid ColumnDefinitions="*,32">
+                        <!--
+                          Background="Transparent": a Grid with no background is "not there" for the mouse between its
+                          children, so a right click on the gap would miss the menu. Transparent is hit-testable.
+                          The menu items come from the ViewModel (show on / remove from a group); the code-behind
+                          rebuilds them when the menu opens and cancels an empty menu.
+                        -->
+                        <Grid ColumnDefinitions="*,32" Background="Transparent">
+                            <Grid.ContextMenu>
+                                <ContextMenu ItemsSource="{Binding MenuItems}" Opening="OnParameterMenuOpening">
+                                    <ContextMenu.Styles>
+                                        <Style Selector="MenuItem" x:DataType="editor:MenuItemViewModel">
+                                            <Setter Property="Header" Value="{Binding Header}" />
+                                            <Setter Property="Command" Value="{Binding Command}" />
+                                            <Setter Property="CommandParameter" Value="{Binding CommandParameter}" />
+                                            <Setter Property="ToolTip.Tip" Value="{Binding ToolTip}" />
+                                        </Style>
+                                    </ContextMenu.Styles>
+                                </ContextMenu>
+                            </Grid.ContextMenu>
                             <ContentControl Content="{Binding}" />
                             <!-- Visible only when the value differs from the default; a bit faded, so it stays in the background. -->
                             <Button Grid.Column="1" Content="↺" Command="{Binding ResetCommand}"

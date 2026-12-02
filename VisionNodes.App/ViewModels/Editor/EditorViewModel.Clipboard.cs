@@ -27,8 +27,11 @@ public partial class EditorViewModel
     /// <summary>Last mouse position over the canvas (set by the view); Ctrl+V pastes there.</summary>
     public Point PointerLocation { get; set; } = new(100, 100);
 
-    /// <summary>A frame or a node other than Output is selected (Output can be neither copied nor deleted).</summary>
-    private bool HasEditableSelection() => SelectedItems.Any(item => item is FrameViewModel or NodeViewModel { IsOutput: false });
+    /// <summary>
+    /// A frame or a node the user owns is selected (Output and a group's connection points can be neither copied
+    /// nor deleted).
+    /// </summary>
+    private bool HasEditableSelection() => SelectedItems.Any(item => item is FrameViewModel or NodeViewModel { IsProtected: false });
 
     /// <summary>
     /// What copy / cut / duplicate take: the selected nodes, the selected frames - and the nodes INSIDE those
@@ -38,7 +41,7 @@ public partial class EditorViewModel
     {
         List<FrameViewModel> frames = SelectedItems.OfType<FrameViewModel>().ToList();
         List<NodeViewModel> nodes = Nodes
-            .Where(n => !n.IsOutput && (SelectedItems.Contains(n) || frames.Any(f => f.Contains(n.Location))))
+            .Where(n => !n.IsProtected && (SelectedItems.Contains(n) || frames.Any(f => f.Contains(n.Location))))
             .ToList();
         return (nodes, frames);
     }
@@ -146,7 +149,8 @@ public partial class EditorViewModel
     /// <summary>The nodes, the wires between them and the frames, as JSON.</summary>
     private string CaptureFragment(IEnumerable<NodeViewModel> nodes, IEnumerable<FrameViewModel> frames)
     {
-        GraphDocument fragment = GraphFragments.Extract(CaptureDocument(projectDirectory: null),
+        // The DISPLAYED level (the main graph or the content of the open group): the copied nodes are there.
+        GraphDocument fragment = GraphFragments.Extract(CaptureLevelDocument(),
             nodes.Select(n => n.Node.Id).ToHashSet(), frames.Select(f => f.Id).ToHashSet());
         return JsonSerializer.Serialize(fragment, GraphJsonOptions.Instance);
     }
@@ -169,6 +173,9 @@ public partial class EditorViewModel
         // into a temporary graph; the node objects are then moved into ours - a node does not belong
         // to a graph, so it can simply be added to another one.
         GraphLoadResult loaded = GraphSerializer.FromDocument(copy, _registry, projectDirectory: null);
+
+        // Pasted groups bring their inner layout along: positions and frames of the content.
+        AdoptLayout(loaded);
 
         var pasted = new List<NodeViewModel>();
         foreach (Node node in loaded.Graph.Nodes)

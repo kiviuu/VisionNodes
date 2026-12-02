@@ -73,7 +73,7 @@ public partial class MainViewModel : ViewModelBase
             new PaletteItemViewModel(registry.GetDescriptorOf<LoadImageNode>())
         };
         palette.AddRange(registry.Nodes
-            .Where(d => d.NodeType != typeof(OutputNode) && d.NodeType != typeof(LoadImageNode))
+            .Where(d => d.NodeType != typeof(OutputNode) && d.NodeType != typeof(LoadImageNode) && !d.IsHidden)
             .GroupBy(d => d.Category)
             .Select(g => new PaletteCategoryViewModel(g.Key, g.Select(d => new PaletteItemViewModel(d)).ToList())));
         return palette;

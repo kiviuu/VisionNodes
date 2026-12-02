@@ -1,3 +1,5 @@
+using VisionNodes.Core.Evaluation;
+
 namespace VisionNodes.Core.Model;
 
 /// <summary>
@@ -21,12 +23,28 @@ public sealed class GraphSnapshot
     // Immutability makes an index cheap and safe: unlike in Graph, it can never go out of sync.
     private readonly Dictionary<(Guid NodeId, string PortId), Connection> _connectionByInput;
 
-    internal GraphSnapshot(IReadOnlyList<Node> nodes, IReadOnlyList<Connection> connections)
+    internal GraphSnapshot(IReadOnlyList<Node> nodes, IReadOnlyList<Connection> connections,
+        IReadOnlyDictionary<OutputRef, OutputRef>? outputAliases = null,
+        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? groupMembers = null)
     {
         Nodes = nodes;
         Connections = connections;
         _connectionByInput = connections.ToDictionary(c => (c.TargetNodeId, c.TargetPortId));
+        OutputAliases = outputAliases ?? new Dictionary<OutputRef, OutputRef>();
+        GroupMembers = groupMembers ?? new Dictionary<Guid, IReadOnlyList<Guid>>();
     }
+
+    /// <summary>
+    /// Outputs of expanded groups (and of their input connection points), each with the real output whose
+    /// data it carries. The editor asks for "the group's output"; the evaluator only knows the real one.
+    /// </summary>
+    public IReadOnlyDictionary<OutputRef, OutputRef> OutputAliases { get; }
+
+    /// <summary>Every expanded group with ALL the real nodes inside it (nested groups included).</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> GroupMembers { get; }
+
+    /// <summary>The real output behind <paramref name="output"/> (itself when it is not a group's).</summary>
+    public OutputRef ResolveAlias(OutputRef output) => OutputAliases.GetValueOrDefault(output, output);
 
     public IReadOnlyList<Node> Nodes { get; }
 
@@ -64,6 +82,6 @@ public sealed class GraphSnapshot
                 return copy;
             })
             .ToList();
-        return new GraphSnapshot(nodes, Connections);
+        return new GraphSnapshot(nodes, Connections, OutputAliases, GroupMembers);
     }
 }

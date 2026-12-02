@@ -72,13 +72,15 @@ public sealed class PortDot : Control
     public override void Render(DrawingContext context)
     {
         IReadOnlyList<string>? types = Types;
-        if (types is null || types.Count == 0)
-        {
-            return;
-        }
-
         var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
         double outer = Math.Min(Bounds.Width, Bounds.Height) / 2;
+
+        // No type at all: the "+" connector of a group's input / output point (a port that does not exist yet).
+        if (types is null || types.Count == 0)
+        {
+            DrawPlus(context, center, outer);
+            return;
+        }
 
         // Highlight: a halo around the dot, the dot itself a bit smaller to make room for it.
         double radius = outer;
@@ -105,6 +107,22 @@ public sealed class PortDot : Control
                 DrawArc(context, new Pen(brush, thickness), center, radius - thickness / 2, start, sweep);
             }
         }
+    }
+
+    /// <summary>A grey ring with a plus inside - halo included, like the other dots, while a wire may land here.</summary>
+    private void DrawPlus(DrawingContext context, Point center, double outer)
+    {
+        var grey = new Pen(new SolidColorBrush(Color.FromRgb(0x8B, 0x94, 0x9E)), 1.5);
+        double radius = outer - 1;
+        if (IsHighlighted)
+        {
+            context.DrawEllipse(null, new Pen(new SolidColorBrush(Colors.White, 0.9), 2), center, outer - 1, outer - 1);
+            radius = outer - 3.5;
+        }
+        context.DrawEllipse(null, grey, center, radius - 0.75, radius - 0.75);
+        double arm = radius * 0.5;
+        context.DrawLine(grey, new Point(center.X - arm, center.Y), new Point(center.X + arm, center.Y));
+        context.DrawLine(grey, new Point(center.X, center.Y - arm), new Point(center.X, center.Y + arm));
     }
 
     private static Point OnCircle(Point center, double radius, double degrees)

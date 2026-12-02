@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VisionNodes.Core.Groups;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Registry;
@@ -16,6 +17,10 @@ public sealed record GraphLoadResult(
 {
     /// <summary>Frames of the editor, passed through unchanged (Core does nothing with them).</summary>
     public IReadOnlyList<FrameDocument> Frames { get; init; } = [];
+
+    /// <summary>Frames inside groups, by group id (each group's content has its own canvas).</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<FrameDocument>> GroupFrames { get; init; } =
+        new Dictionary<Guid, IReadOnlyList<FrameDocument>>();
 }
 
 /// <summary>
@@ -33,10 +38,15 @@ public static class GraphSerializer
     /// Null = keep paths absolute (in-memory snapshots, e.g. undo history: they must stay valid even if
     /// the project is later saved to another folder).
     /// </param>
-    /// <param name="positions">Canvas positions from the editor; missing nodes get (0, 0).</param>
-    /// <param name="frames">Frames of the editor, stored as they are.</param>
+    /// <param name="positions">
+    /// Canvas positions from the editor, of ALL nodes - those inside groups too (ids are unique everywhere);
+    /// missing nodes get (0, 0).
+    /// </param>
+    /// <param name="frames">Frames of the main graph, stored as they are.</param>
+    /// <param name="groupFrames">Frames inside groups, by group id.</param>
     public static GraphDocument ToDocument(Graph graph, NodeRegistry registry, string? projectDirectory,
-        IReadOnlyDictionary<Guid, NodePosition>? positions = null, IReadOnlyList<FrameDocument>? frames = null)
+        IReadOnlyDictionary<Guid, NodePosition>? positions = null, IReadOnlyList<FrameDocument>? frames = null,
+        IReadOnlyDictionary<Guid, IReadOnlyList<FrameDocument>>? groupFrames = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(registry);
@@ -53,7 +63,9 @@ public static class GraphSerializer
                 X = position.X,
                 Y = position.Y,
                 Bypassed = node.IsBypassed,
-                State = CaptureState(node, descriptor, projectDirectory)
+                State = CaptureState(node, descriptor, projectDirectory),
+                // A group's content is a whole document of its own: the same method, one level deeper.
+                Group = node is GroupNode group ? GroupToDocument(group, registry, projectDirectory, positions, groupFrames) : null
             });
         }
 
@@ -70,6 +82,24 @@ public static class GraphSerializer
         return new GraphDocument { Nodes = nodes, Connections = connections, Frames = frames?.ToList() ?? [] };
     }
 
+    private static GroupDocument GroupToDocument(GroupNode group, NodeRegistry registry, string? projectDirectory,
+        IReadOnlyDictionary<Guid, NodePosition>? positions, IReadOnlyDictionary<Guid, IReadOnlyList<FrameDocument>>? groupFrames) => new()
+    {
+        Inputs = group.Inputs.Select(PortDocument).ToList(),
+        Outputs = group.Outputs.Select(PortDocument).ToList(),
+        InputNodeId = group.InputNode.Id,
+        OutputNodeId = group.OutputNode.Id,
+        Graph = ToDocument(group.Inner, registry, projectDirectory, positions, groupFrames?.GetValueOrDefault(group.Id), groupFrames),
+        // Only parameters whose node still exists (it may have been deleted inside the group meanwhile).
+        Exposed = group.Exposed
+            .Where(e => group.FindInside(e.NodeId) is not null)
+            .Select(e => new ExposedParameterDocument { NodeId = e.NodeId, Parameter = e.Parameter })
+            .ToList()
+    };
+
+    private static GroupPortDocument PortDocument(PortDefinition port) =>
+        new() { Id = port.Id, Name = port.DisplayName, Type = port.Type };
+
     /// <summary>
     /// Rebuilds a graph. Throws <see cref="InvalidDataException"/> when the document cannot be
     /// loaded faithfully (unknown node type, broken connection, wrong parameter value).
@@ -84,27 +114,51 @@ public static class GraphSerializer
         // Graph.Connect cannot be called with an unknown node id.
         GraphDocumentFile.Validate(document);
 
-        var graph = new Graph();
-        var positions = new Dictionary<Guid, NodePosition>();
-        var warnings = new List<string>();
+        var context = new LoadContext(registry, projectDirectory);
+        Graph graph = BuildGraph(document, context, connectionPoint: null);
+        return new GraphLoadResult(graph, context.Positions, context.Warnings)
+        {
+            Frames = document.Frames.ToList(),
+            GroupFrames = context.GroupFrames
+        };
+    }
 
+    /// <summary>One graph level: the project, or the content of a group (then with its connection points).</summary>
+    /// <param name="connectionPoint">
+    /// Gives a group's "Group input" / "Group output" node its ports - they are the group's, stored in the group
+    /// document. Null outside a group, where such a node must not appear.
+    /// </param>
+    private static Graph BuildGraph(GraphDocument document, LoadContext context, Action<Node>? connectionPoint)
+    {
+        var graph = new Graph();
         foreach (NodeDocument nodeDocument in document.Nodes)
         {
             // Throwing instead of skipping: silently dropping a node would change what a batch
             // pipeline does without anybody noticing.
-            NodeDescriptor descriptor = registry.Find(nodeDocument.TypeId)
+            NodeDescriptor descriptor = context.Registry.Find(nodeDocument.TypeId)
                 ?? throw new InvalidDataException(
                     $"Unknown node type '{nodeDocument.TypeId}'. The project may come from a newer version of VisionNodes.");
 
             Node node = descriptor.Create();
             node.Id = nodeDocument.Id; // internal setter: only Core may restore identities
-            RestoreState(node, descriptor, nodeDocument.State, projectDirectory, warnings);
+            RestoreState(node, descriptor, nodeDocument.State, context.ProjectDirectory, context.Warnings);
+            switch (node)
+            {
+                case GroupNode group:
+                    BuildGroup(group, nodeDocument.Group
+                        ?? throw new InvalidDataException($"Group '{node.Id}' has no content."), context);
+                    break;
+                case GroupInputNode or GroupOutputNode:
+                    (connectionPoint ?? throw new InvalidDataException(
+                        $"Node '{node.Id}' is a group connection point outside a group."))(node);
+                    break;
+            }
             // Set BEFORE the wires are connected: Graph.Connect then checks them with the passed-on types, the
             // same way they were checked when the project was saved.
             node.IsBypassed = nodeDocument.Bypassed;
 
             graph.AddNode(node);
-            positions[node.Id] = new NodePosition(nodeDocument.X, nodeDocument.Y);
+            context.Positions[node.Id] = new NodePosition(nodeDocument.X, nodeDocument.Y);
         }
 
         // Connections go through Graph.Connect, so a hand-edited file gets exactly the same
@@ -118,8 +172,60 @@ public static class GraphSerializer
                     $"Invalid connection {c.SourceNodeId}:{c.SourcePortId} -> {c.TargetNodeId}:{c.TargetPortId}: {result.Message}");
             }
         }
+        return graph;
+    }
 
-        return new GraphLoadResult(graph, positions, warnings) { Frames = document.Frames.ToList() };
+    private static void BuildGroup(GroupNode group, GroupDocument document, LoadContext context)
+    {
+        GroupInputNode? inputNode = null;
+        GroupOutputNode? outputNode = null;
+        // The content first; the connection points get their ports (the group's interface) while it is built.
+        Graph inner = BuildGraph(document.Graph, context, node =>
+        {
+            switch (node)
+            {
+                case GroupInputNode input when node.Id == document.InputNodeId && inputNode is null:
+                    input.Build(document.Inputs.Select(p => new GroupPort(p.Id, p.Name, p.Type)));
+                    inputNode = input;
+                    break;
+                case GroupOutputNode output when node.Id == document.OutputNodeId && outputNode is null:
+                    output.Build(document.Outputs.Select(p => new GroupPort(p.Id, p.Name, p.Type)));
+                    outputNode = output;
+                    break;
+                default:
+                    throw new InvalidDataException($"Group '{group.Id}' contains a stray connection point '{node.Id}'.");
+            }
+        });
+        group.Build(inner,
+            inputNode ?? throw new InvalidDataException($"Group '{group.Id}' has no input connection point."),
+            outputNode ?? throw new InvalidDataException($"Group '{group.Id}' has no output connection point."),
+            document.Outputs.Select(p => new GroupPort(p.Id, p.Name, p.Type)).ToList());
+
+        foreach (ExposedParameterDocument exposed in document.Exposed)
+        {
+            Node? owner = group.FindInside(exposed.NodeId);
+            if (owner is null || context.Registry.GetDescriptor(owner).FindParameter(exposed.Parameter) is null)
+            {
+                context.Warnings.Add($"Group '{group.Name}': the exposed parameter '{exposed.Parameter}' no longer exists and was dropped.");
+                continue;
+            }
+            group.Expose(exposed.NodeId, exposed.Parameter);
+        }
+        context.GroupFrames[group.Id] = document.Graph.Frames.ToList();
+    }
+
+    /// <summary>What one load collects across all graph levels.</summary>
+    private sealed class LoadContext(NodeRegistry registry, string? projectDirectory)
+    {
+        public NodeRegistry Registry { get; } = registry;
+
+        public string? ProjectDirectory { get; } = projectDirectory;
+
+        public Dictionary<Guid, NodePosition> Positions { get; } = new();
+
+        public List<string> Warnings { get; } = new();
+
+        public Dictionary<Guid, IReadOnlyList<FrameDocument>> GroupFrames { get; } = new();
     }
 
     private static JsonElement CaptureState(Node node, NodeDescriptor descriptor, string? projectDirectory)

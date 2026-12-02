@@ -43,6 +43,8 @@
         <KeyBinding Gesture="Ctrl+V" Command="{Binding Editor.PasteCommand}" />
         <KeyBinding Gesture="Ctrl+D" Command="{Binding Editor.DuplicateSelectionCommand}" />
         <KeyBinding Gesture="Ctrl+L" Command="{Binding Editor.ArrangeNodesCommand}" />
+        <KeyBinding Gesture="Ctrl+G" Command="{Binding Editor.GroupSelectionCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+G" Command="{Binding Editor.UngroupSelectionCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+C" Command="{Binding Editor.CopyPreviewImageCommand}" />
         <KeyBinding Gesture="Ctrl+B" Command="{Binding RunBatchCommand}" />
         <KeyBinding Gesture="F1" Command="{Binding ShowHelpCommand}" />
@@ -94,6 +96,9 @@
                 <Separator />
                 <!-- InputGesture only SHOWS "M"; the key itself is bound on the canvas (EditorView), not here. -->
                 <MenuItem Header="_Bypass selected" Command="{Binding Editor.ToggleBypassCommand}" InputGesture="M" />
+                <MenuItem Header="_Group" Command="{Binding Editor.GroupSelectionCommand}" InputGesture="Ctrl+G"
+                          ToolTip.Tip="Collapse the selected nodes into one node; double-click it to edit what is inside" />
+                <MenuItem Header="U_ngroup" Command="{Binding Editor.UngroupSelectionCommand}" InputGesture="Ctrl+Shift+G" />
                 <MenuItem Header="_Arrange nodes" Command="{Binding Editor.ArrangeNodesCommand}" InputGesture="Ctrl+L"
                           ToolTip.Tip="The selected nodes, or all of them when fewer than two are selected" />
                 <MenuItem Header="_Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" InputGesture="Delete" />

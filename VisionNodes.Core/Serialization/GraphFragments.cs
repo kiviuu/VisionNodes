@@ -42,8 +42,28 @@ public static class GraphFragments
     {
         ArgumentNullException.ThrowIfNull(fragment);
 
-        Dictionary<Guid, Guid> newIds = fragment.Nodes.ToDictionary(n => n.Id, _ => Guid.NewGuid());
+        // New ids for EVERY node, the ones inside groups too: a pasted copy of a group must not share inner ids
+        // with the original - an evaluation expands both into one flat graph, where ids must be unique.
+        var newIds = new Dictionary<Guid, Guid>();
+        CollectIds(fragment, newIds);
+        return Renumber(fragment, newIds, dx, dy);
+    }
 
+    private static void CollectIds(GraphDocument document, Dictionary<Guid, Guid> newIds)
+    {
+        foreach (NodeDocument node in document.Nodes)
+        {
+            newIds[node.Id] = Guid.NewGuid();
+            if (node.Group is { } group)
+            {
+                CollectIds(group.Graph, newIds);
+            }
+        }
+    }
+
+    // dx, dy only for the top level: a group's content has its own canvas, its positions stay as they are.
+    private static GraphDocument Renumber(GraphDocument fragment, Dictionary<Guid, Guid> newIds, double dx, double dy)
+    {
         return new GraphDocument
         {
             Nodes = fragment.Nodes.Select(n => new NodeDocument
@@ -53,7 +73,21 @@ public static class GraphFragments
                 X = n.X + dx,
                 Y = n.Y + dy,
                 Bypassed = n.Bypassed,
-                State = n.State
+                State = n.State,
+                Group = n.Group is { } group
+                    ? new GroupDocument
+                    {
+                        Inputs = group.Inputs.ToList(),
+                        Outputs = group.Outputs.ToList(),
+                        InputNodeId = newIds[group.InputNodeId],
+                        OutputNodeId = newIds[group.OutputNodeId],
+                        Graph = Renumber(group.Graph, newIds, 0, 0),
+                        Exposed = group.Exposed
+                            .Where(e => newIds.ContainsKey(e.NodeId))
+                            .Select(e => new ExposedParameterDocument { NodeId = newIds[e.NodeId], Parameter = e.Parameter })
+                            .ToList()
+                    }
+                    : null
             }).ToList(),
             Connections = fragment.Connections.Select(c => new ConnectionDocument
             {

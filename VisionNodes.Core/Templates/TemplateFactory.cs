@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
@@ -37,7 +38,9 @@ public static class TemplateFactory
         string cleanName = CleanName(name);
 
         HashSet<Guid> kept = project.Nodes
-            .Where(n => nodeIds.Contains(n.Id) && registry.Find(n.TypeId)?.NodeType != typeof(OutputNode))
+            // Neither the Output node nor a group's connection points (they exist only inside their group).
+            .Where(n => nodeIds.Contains(n.Id) && registry.Find(n.TypeId)?.NodeType is var type
+                        && type != typeof(OutputNode) && type != typeof(GroupInputNode) && type != typeof(GroupOutputNode))
             .Select(n => n.Id)
             .ToHashSet();
         if (kept.Count == 0)
@@ -88,7 +91,19 @@ public static class TemplateFactory
                 X = node.X,
                 Y = node.Y,
                 Bypassed = node.Bypassed,
-                State = StripPaths(node.State, registry.Find(node.TypeId))
+                State = StripPaths(node.State, registry.Find(node.TypeId)),
+                // Inside groups too: a template must not carry paths, however deep they are.
+                Group = node.Group is { } group
+                    ? new GroupDocument
+                    {
+                        Inputs = group.Inputs,
+                        Outputs = group.Outputs,
+                        InputNodeId = group.InputNodeId,
+                        OutputNodeId = group.OutputNodeId,
+                        Graph = WithoutFiles(group.Graph, registry),
+                        Exposed = group.Exposed
+                    }
+                    : null
             }).ToList(),
             Connections = fragment.Connections.ToList(),
             Frames = fragment.Frames.ToList()

@@ -26,6 +26,15 @@ Build an image processing pipeline from nodes: every node takes data from its in
 
 Frames are saved with the project and only organise the canvas: they do not change what the pipeline computes.
 
+## Groups
+A group collapses several nodes into one node - a frame you can close. It computes exactly what its nodes computed.
+- **Group**: select nodes and press Ctrl+G (or right-click > Group). The wires that crossed the selection's border become the group's inputs and outputs.
+- **Open**: double-click the group. The path above the canvas shows where you are; click a part of it, or press Backspace, to go back out. Everything works inside as usual; a change that would break a wire outside the group is refused.
+- **Ports**: inside, drop a wire on the **+** of Group output (or Group input) to give the group a new output (input).
+- **Parameters on the group**: inside, right-click a parameter in the panel > Show on the group. It then appears in the group's panel too.
+- **Ungroup**: Ctrl+Shift+G puts the content back, wired as before.
+Groups can be bypassed, copied, saved in templates and nested. See the help of the Group node for details.
+
 ## Templates
 Reusable pieces of pipeline - nodes with their parameters and the wires between them.
 - **Insert**: Templates > Insert, or right-click the canvas > Insert template. The nodes are ADDED to the project (nothing is replaced), inside a new frame named after the template. Connect its first input to your image.
@@ -62,6 +71,8 @@ Use **Image folder** instead of Load image, set **Batch: folder** on the Output 
 - Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D: copy, cut, paste, duplicate nodes
 - Ctrl+E: export the previewed image
 - Ctrl+L: arrange nodes (the selection, or everything)
+- Ctrl+G, Ctrl+Shift+G: group the selected nodes, ungroup the selected groups
+- Backspace (on the canvas): out of the open group
 - Ctrl+Shift+C: copy the previewed image to the clipboard
 - Ctrl+B: batch run
 - F1: help for the selected node

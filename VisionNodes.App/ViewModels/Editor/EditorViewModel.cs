@@ -13,8 +13,10 @@ using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Controls;
 using VisionNodes.App.Imaging;
 using VisionNodes.App.Services;
+using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Groups;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
@@ -51,7 +53,13 @@ public partial class EditorViewModel : ViewModelBase
     private readonly IClipboardService _systemClipboard;
     private readonly EvaluationSession _session = new(thumbnailSize: 160);
     private readonly EditorHistory _history;
+
+    // The graph SHOWN on the canvas: the main graph (_rootGraph, see EditorViewModel.Groups.cs), or the content
+    // of the group the user opened. Edits go here; evaluations, saving and undo always take the main graph.
     private Graph _graph = new();
+
+    // The Output node of the main graph. Kept even while a group is open (then it is not on the canvas): with
+    // nothing selected, the preview still shows the pipeline's result.
     private NodeViewModel _outputNode = null!; // set by ReplaceGraph in the constructor
     private bool _refreshQueued;
 
@@ -262,6 +270,7 @@ public partial class EditorViewModel : ViewModelBase
     /// <summary>Starts a new, empty document: Load image -> Output.</summary>
     public void NewDocument()
     {
+        _viewports.Clear(); // a new document starts at its own main graph
         ReplaceGraph(CreateDefaultGraph());
         _history.Reset(markSaved: true);
     }
@@ -269,13 +278,29 @@ public partial class EditorViewModel : ViewModelBase
     /// <summary>
     /// A frozen copy of the current graph, e.g. for a batch run: later edits in the editor do not affect it.
     /// </summary>
-    public GraphSnapshot CreateSnapshot() => _graph.CreateSnapshot();
+    public GraphSnapshot CreateSnapshot() => _rootGraph.CreateSnapshot();
 
-    /// <summary>The current graph as a document; file paths relative to <paramref name="projectDirectory"/>.</summary>
-    public GraphDocument CaptureDocument(string? projectDirectory) =>
-        GraphSerializer.ToDocument(_graph, _registry, projectDirectory,
-            Nodes.ToDictionary(n => n.Node.Id, n => new NodePosition(n.Location.X, n.Location.Y)),
-            Frames.Select(f => f.ToDocument()).ToList());
+    /// <summary>
+    /// The whole project as a document (the main graph, groups with their content included); file paths
+    /// relative to <paramref name="projectDirectory"/>.
+    /// </summary>
+    public GraphDocument CaptureDocument(string? projectDirectory)
+    {
+        StoreLevelLayout(); // the canvas holds the newest positions of the level shown
+        return GraphSerializer.ToDocument(_rootGraph, _registry, projectDirectory, _positions, FramesOf(RootLevel),
+            GroupFramesForSaving());
+    }
+
+    /// <summary>
+    /// Only the level SHOWN (the main graph or the open group's content), with absolute paths: what copy and
+    /// "save as template" cut the selection out of.
+    /// </summary>
+    private GraphDocument CaptureLevelDocument()
+    {
+        StoreLevelLayout();
+        return GraphSerializer.ToDocument(_graph, _registry, projectDirectory: null, _positions, FramesOf(LevelKey),
+            GroupFramesForSaving());
+    }
 
     /// <summary>Replaces the editor content with a loaded document. Returns warnings to show to the user.</summary>
     /// <exception cref="System.IO.InvalidDataException">The document cannot be turned into a graph.</exception>
@@ -284,6 +309,7 @@ public partial class EditorViewModel : ViewModelBase
         // FromDocument throws before anything is touched, so a broken file leaves the editor as it was.
         GraphLoadResult loaded = GraphSerializer.FromDocument(document, _registry, projectDirectory);
         var warnings = loaded.Warnings.ToList(); // ReplaceGraph may add its own (missing Output...)
+        _viewports.Clear();
         ReplaceGraph(loaded, warnings);
         _history.Reset(markSaved: true);
         return warnings;
@@ -445,10 +471,12 @@ public partial class EditorViewModel : ViewModelBase
 
     private void RestoreSnapshot(string snapshot)
     {
-        // Keep the selection across undo/redo: the restored nodes and frames have the same ids.
+        // Keep the selection across undo/redo: the restored nodes and frames have the same ids. The open group
+        // too: undo inside a group stays inside it (as long as the group still exists in the restored state).
         HashSet<Guid> selected = SelectedItems.Select(IdOf).ToHashSet();
         GraphDocument document = JsonSerializer.Deserialize<GraphDocument>(snapshot, GraphJsonOptions.Instance)!;
-        ReplaceGraph(GraphSerializer.FromDocument(document, _registry, projectDirectory: null), selectIds: selected);
+        ReplaceGraph(GraphSerializer.FromDocument(document, _registry, projectDirectory: null), selectIds: selected,
+            path: _path.Select(group => group.Id).ToList());
     }
 
     // ---- adding nodes ----
@@ -494,9 +522,20 @@ public partial class EditorViewModel : ViewModelBase
         return viewModel;
     }
 
-    private NodeViewModel CreateNodeViewModel(Node node, Point location) =>
-        new(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged, ExportImageCommand,
-            OpenComparisonCommand);
+    private NodeViewModel CreateNodeViewModel(Node node, Point location)
+    {
+        var viewModel = new NodeViewModel(node, _registry.GetDescriptor(node), location, _dialogs, OnParameterChanged,
+            ExportImageCommand, OpenComparisonCommand);
+        foreach (ParameterViewModel parameter in viewModel.Parameters)
+        {
+            parameter.MenuFactory = BuildParameterMenu; // "Show on the group" (EditorViewModel.Groups.cs)
+        }
+        if (node is GroupNode group)
+        {
+            viewModel.AppendParameters(ExposedParameters(group));
+        }
+        return viewModel;
+    }
 
     /// <summary>A palette entry was dropped on the canvas at <paramref name="location"/> (canvas coordinates).</summary>
     public void AddNodeAt(NodeDescriptor descriptor, Point location) =>
@@ -594,7 +633,7 @@ public partial class EditorViewModel : ViewModelBase
 
         try
         {
-            using EvaluationReport? report = await _session.EvaluateAsync(_graph, source);
+            using EvaluationReport? report = await _session.EvaluateAsync(_rootGraph, source);
             if (report?.GetFullResolution(source) is not { } image)
             {
                 StatusText = report is null
@@ -676,7 +715,7 @@ public partial class EditorViewModel : ViewModelBase
             new MenuItemViewModel("-") // Avalonia shows a MenuItem whose Header is "-" as a separator
         }
         .Concat(registry.Nodes
-            .Where(d => d.NodeType != typeof(OutputNode)) // exactly one Output, created by the editor
+            .Where(d => d.NodeType != typeof(OutputNode) && !d.IsHidden) // Output and groups: created by the editor
             .GroupBy(d => d.Category)                     // registry order is already by category, name
             .Select(category => new MenuItemViewModel(category.Key,
                 category.Select(d => new MenuItemViewModel(d.DisplayName,
@@ -698,6 +737,13 @@ public partial class EditorViewModel : ViewModelBase
             return;
         }
         (ConnectorViewModel output, ConnectorViewModel input) = first.IsInput ? (second, first) : (first, second);
+
+        // Onto the "+" of a group's connection point: a new port of the group (EditorViewModel.Groups.cs).
+        if (output.IsAddPort || input.IsAddPort)
+        {
+            ConnectThroughNewPort(output, input);
+            return;
+        }
 
         // Core decides. replaceExisting: dropping on an occupied input replaces its old wire.
         ConnectResult result = _graph.Connect(output.Node.Node.Id, output.Port.Id, input.Node.Node.Id, input.Port.Id,
@@ -752,6 +798,10 @@ public partial class EditorViewModel : ViewModelBase
             return false;
         }
         (ConnectorViewModel output, ConnectorViewModel input) = a.IsInput ? (b, a) : (a, b);
+        if (output.IsAddPort || input.IsAddPort)
+        {
+            return CanConnectThroughNewPort(output, input);
+        }
         return _graph.CanConnect(output.Node.Node.Id, output.Port.Id, input.Node.Node.Id, input.Port.Id,
             replaceExisting: true).IsSuccess;
     }
@@ -786,6 +836,10 @@ public partial class EditorViewModel : ViewModelBase
         {
             StatusText = "The Output node cannot be deleted.";
         }
+        else if (SelectedNodes.Any(n => n.IsConnectionPoint))
+        {
+            StatusText = "A group's input and output cannot be deleted; Ungroup removes the whole group.";
+        }
         DeleteItems(SelectedNodes.ToList(), SelectedItems.OfType<FrameViewModel>().ToList());
     });
 
@@ -797,7 +851,7 @@ public partial class EditorViewModel : ViewModelBase
             SelectedItems.Remove(frame);
             CanvasItems.Remove(frame);
         }
-        foreach (NodeViewModel node in nodes.Where(n => !n.IsOutput))
+        foreach (NodeViewModel node in nodes.Where(n => !n.IsProtected))
         {
             _graph.RemoveNode(node.Node.Id); // Core removes the node's connections too...
             RemoveConnectionViewModels(c => c.Source.Node == node || c.Target.Node == node); // ...and so do we
@@ -809,7 +863,7 @@ public partial class EditorViewModel : ViewModelBase
         RequestRefresh();
     }
 
-    private bool CanDeleteSelection() => SelectedItems.Any(item => item is FrameViewModel or NodeViewModel { IsOutput: false });
+    private bool CanDeleteSelection() => SelectedItems.Any(item => item is FrameViewModel or NodeViewModel { IsProtected: false });
 
     // ---- frames ----
 
@@ -892,47 +946,30 @@ public partial class EditorViewModel : ViewModelBase
     /// Throws away all canvas ViewModels and builds new ones for <paramref name="loaded"/>.
     /// The single place where a whole graph is swapped, so New, Open, Undo and Redo all behave alike.
     /// </summary>
-    private void ReplaceGraph(GraphLoadResult loaded, List<string>? warnings = null, IReadOnlySet<Guid>? selectIds = null)
+    /// <param name="path">
+    /// Ids of the groups to open, from the outermost (undo inside a group stays there). Missing groups end the
+    /// path early; null = the main graph.
+    /// </param>
+    private void ReplaceGraph(GraphLoadResult loaded, List<string>? warnings = null, IReadOnlySet<Guid>? selectIds = null,
+        IReadOnlyList<Guid>? path = null)
     {
-        foreach (NodeViewModel node in Nodes)
-        {
-            node.Dispose(); // releases thumbnails (native memory)
-        }
-        SelectedItems.Clear();
-        Connections.Clear();
-        CanvasItems.Clear();
+        _rootGraph = loaded.Graph;
+        // The layout of EVERY level - the canvas shows one of them at a time (EditorViewModel.Groups.cs).
+        _positions = new Dictionary<Guid, NodePosition>(loaded.Positions);
+        _frames = loaded.GroupFrames.ToDictionary(pair => pair.Key, pair => pair.Value.ToList());
+        _frames[RootLevel] = loaded.Frames.ToList();
+        OutputNode output = EnsureSingleOutput(_rootGraph, _positions, warnings ?? []);
 
-        _graph = loaded.Graph;
-        var positions = new Dictionary<Guid, NodePosition>(loaded.Positions);
-        OutputNode output = EnsureSingleOutput(_graph, positions, warnings ?? []);
+        // The canvas ViewModels are disposed by ShowLevel; the old Output's only if it is not on the canvas
+        // (a group was open). "?.": in the constructor there is none yet.
+        if (_outputNode is not null && !CanvasItems.Contains(_outputNode))
+        {
+            _outputNode.Dispose();
+        }
+        NodePosition p = _positions.GetValueOrDefault(output.Id);
+        _outputNode = CreateNodeViewModel(output, new Point(p.X, p.Y));
 
-        // Frames first: they are drawn under the nodes.
-        foreach (FrameDocument frame in loaded.Frames)
-        {
-            CanvasItems.Add(FrameViewModel.FromDocument(frame, FrameResizedCommand));
-        }
-        foreach (Node node in _graph.Nodes)
-        {
-            NodePosition p = positions.GetValueOrDefault(node.Id);
-            CanvasItems.Add(CreateNodeViewModel(node, new Point(p.X, p.Y)));
-        }
-        _outputNode = Nodes.First(n => n.Node == output);
-
-        // Wires: find the two connector ViewModels for each Core connection.
-        Dictionary<Guid, NodeViewModel> byId = Nodes.ToDictionary(n => n.Node.Id);
-        foreach (Connection connection in _graph.Connections)
-        {
-            ConnectorViewModel source = byId[connection.SourceNodeId].Outputs.First(c => c.Port.Id == connection.SourcePortId);
-            ConnectorViewModel target = byId[connection.TargetNodeId].Inputs.First(c => c.Port.Id == connection.TargetPortId);
-            Connections.Add(new ConnectionViewModel(source, target, connection));
-        }
-        RefreshConnectors();
-
-        foreach (CanvasItemViewModel item in CanvasItems.Where(item => selectIds?.Contains(IdOf(item)) == true))
-        {
-            SelectedItems.Add(item);
-        }
-        RequestRefresh();
+        ShowLevel(ResolvePath(path), selectIds, storeCurrent: false);
     }
 
     /// <summary>
@@ -983,10 +1020,13 @@ public partial class EditorViewModel : ViewModelBase
             {
                 connector.IsConnected = Connections.Any(c => c.Source == connector || c.Target == connector);
             }
-            foreach (ConnectorViewModel output in node.Outputs)
-            {
-                output.TypeName = _graph.GetOutputType(node.Node.Id, output.Port.Id).ToString();
-            }
+        }
+        // The type that REALLY flows, from the expanded main graph: inside a group a node's type depends on what
+        // enters the group from outside, which the group's own graph alone cannot know.
+        GraphSnapshot snapshot = _rootGraph.CreateSnapshot();
+        foreach (ConnectorViewModel output in Nodes.SelectMany(n => n.Outputs).Where(c => !c.IsAddPort))
+        {
+            output.TypeName = ActualType(new OutputRef(output.Node.Node.Id, output.Port.Id), snapshot).ToString();
         }
     }
 
@@ -1002,6 +1042,9 @@ public partial class EditorViewModel : ViewModelBase
         DeleteSelectionCommand.NotifyCanExecuteChanged();
         SaveSelectionAsTemplateCommand.NotifyCanExecuteChanged();
         ToggleBypassCommand.NotifyCanExecuteChanged();
+        GroupSelectionCommand.NotifyCanExecuteChanged();
+        UngroupSelectionCommand.NotifyCanExecuteChanged();
+        OpenGroupCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedNodeChanged(NodeViewModel? value)
@@ -1048,12 +1091,17 @@ public partial class EditorViewModel : ViewModelBase
     /// </summary>
     private OutputRef? PreviewSourceOf(NodeViewModel node)
     {
-        if (!node.IsOutput)
+        // Output (main graph) and a group's output point (the level shown) have no outputs of their own: they
+        // show what is wired into them - for the group output point, into its first connected input.
+        Connection? feeding = node.Node switch
         {
-            return node.PreviewOutput;
-        }
-        Connection? feeding = _graph.GetInputConnection(node.Node.Id, OutputNode.InputPort);
-        return feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
+            OutputNode => _rootGraph.GetInputConnection(node.Node.Id, OutputNode.InputPort),
+            GroupOutputNode point => point.Inputs.Select(input => _graph.GetInputConnection(point.Id, input.Id)).FirstOrDefault(c => c is not null),
+            _ => null
+        };
+        return node.IsOutput || node.Node is GroupOutputNode
+            ? feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId)
+            : node.PreviewOutput;
     }
 
     /// <summary>
@@ -1070,7 +1118,7 @@ public partial class EditorViewModel : ViewModelBase
         }
         Connection? feeding = _graph.GetInputConnection(node.Node.Id, pick.InputPortId);
         OutputRef? image = feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
-        OutputRef? overlay = node.PreviewOutput is { } own && _graph.GetOutputType(own.NodeId, own.PortId) == PortType.BinaryMask
+        OutputRef? overlay = node.PreviewOutput is { } own && ActualType(own) == PortType.BinaryMask
             ? own
             : null;
         return (image, overlay);
@@ -1119,7 +1167,7 @@ public partial class EditorViewModel : ViewModelBase
             // Nothing selected -> show the pipeline result (the Output node's input). Picking -> the node's input
             // plus its mask. Both requested in ONE evaluation, so they always belong together.
             (OutputRef? imageSource, OutputRef? overlaySource) = MainPreviewSources();
-            PortType? previewType = imageSource is { } output ? _graph.GetOutputType(output.NodeId, output.PortId) : null;
+            PortType? previewType = imageSource is { } output ? ActualType(output) : null;
             var fullResolution = new List<OutputRef>(2);
             if (imageSource is { } imageRef)
             {
@@ -1138,7 +1186,8 @@ public partial class EditorViewModel : ViewModelBase
                 ? SelectedNode?.Title ?? "Output"
                 : $"input of {SelectedNode?.Title}";
 
-            using EvaluationReport? report = await _session.EvaluateAsync(_graph, fullResolution);
+            // Always the MAIN graph, also while a group is open: the group's content gets its data from outside.
+            using EvaluationReport? report = await _session.EvaluateAsync(_rootGraph, fullResolution);
             if (report is null)
             {
                 return; // replaced by a newer request

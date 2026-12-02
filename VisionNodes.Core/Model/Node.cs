@@ -14,15 +14,20 @@ namespace VisionNodes.Core.Model;
 /// </para>
 /// <para>
 /// Ports are declared once, in the derived class constructor, and never change afterwards.
-/// A node's "shape" is therefore immutable, which makes it safe to read from many threads.
+/// A node's "shape" is therefore immutable, which makes it safe to read from many threads. (Groups are the
+/// one exception: the user adds ports to them - and every change replaces the port list, never edits it.)
 /// </para>
 /// </remarks>
 public abstract class Node
 {
     // Private mutable lists + public read-only views: derived classes add ports only
     // through AddInput/AddOutput (which validate), outside code can only read them.
-    private readonly List<PortDefinition> _inputs = new();
-    private readonly List<PortDefinition> _outputs = new();
+    // COPY-ON-WRITE: a change never edits a list, it replaces it with a new one. A snapshot (MemberwiseClone,
+    // see CreateSnapshot) keeps the old list, so a background evaluation never sees ports change under it.
+    // Only a group's ports change after construction (the user adds and removes them); for every other node
+    // the lists are built in the constructor and stay as they are.
+    private List<PortDefinition> _inputs = new();
+    private List<PortDefinition> _outputs = new();
 
     /// <summary>
     /// Identity of the node inside a graph and in project files.
@@ -102,6 +107,12 @@ public abstract class Node
     }
 
     /// <summary>A copy with another bypass state and the SAME version - for "what if" type checks only.</summary>
+    /// <summary>
+    /// Switches the bypass WITHOUT a new parameter version: only for a short "what if" check that is undone
+    /// right away (Graph.TrySetBypassed inside a group). A real change goes through <see cref="IsBypassed"/>.
+    /// </summary>
+    internal void SetBypassedQuietly(bool bypassed) => _isBypassed = bypassed;
+
     internal Node WithBypass(bool bypassed)
     {
         var copy = (Node)MemberwiseClone();
@@ -156,6 +167,30 @@ public abstract class Node
     public PortDefinition? FindOutput(string portId) => Find(_outputs, portId);
 
     /// <summary>
+    /// Changes the declared type of an existing output. ONLY for a group's input connection point while the
+    /// group is being built - before anybody else has seen the node (see Grouping): its ports are otherwise
+    /// as immutable as any other node's. "private protected" = derived classes in THIS assembly only.
+    /// </summary>
+    private protected void ChangeOutputType(string portId, PortType type) =>
+        UpdateOutputs(p => string.Equals(p.Id, portId, StringComparison.Ordinal) ? p with { Type = type } : p);
+
+    /// <summary>Replaces every output with <paramref name="change"/>(output) - in a NEW list (copy-on-write).</summary>
+    private protected void UpdateOutputs(Func<PortDefinition, PortDefinition> change) => _outputs = _outputs.Select(change).ToList();
+
+    /// <summary>Removes a port (only groups and their connection points do that, see GroupNode).</summary>
+    private protected void RemovePort(string portId, bool input)
+    {
+        if (input)
+        {
+            _inputs = _inputs.Where(p => !string.Equals(p.Id, portId, StringComparison.Ordinal)).ToList();
+        }
+        else
+        {
+            _outputs = _outputs.Where(p => !string.Equals(p.Id, portId, StringComparison.Ordinal)).ToList();
+        }
+    }
+
+    /// <summary>
     /// Computes the node's outputs from its inputs. Called by the evaluator only.
     /// </summary>
     /// <remarks>
@@ -175,7 +210,7 @@ public abstract class Node
 
     /// <summary>Declares an input port. Call from the derived class constructor.</summary>
     protected PortDefinition AddInput(string id, string displayName, PortType type) =>
-        Add(_inputs, id, displayName, type, "input");
+        Add(ref _inputs, id, displayName, type, "input");
 
     /// <summary>Declares an output port. Call from the derived class constructor.</summary>
     /// <param name="typeFrom">
@@ -205,7 +240,7 @@ public abstract class Node
                     $"Node '{GetType().Name}': output '{id}' ({type}) cannot be more general than input '{inputId}' ({input.Type}).");
             }
         }
-        return Add(_outputs, id, displayName, type, "output", typeFrom ?? []);
+        return Add(ref _outputs, id, displayName, type, "output", typeFrom ?? []);
     }
 
     /// <summary>
@@ -234,7 +269,7 @@ public abstract class Node
                 .ToList()
             : [output.Type];
 
-    private PortDefinition Add(List<PortDefinition> ports, string id, string displayName, PortType type, string kind,
+    private PortDefinition Add(ref List<PortDefinition> ports, string id, string displayName, PortType type, string kind,
         IReadOnlyList<string>? typeFrom = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -255,7 +290,7 @@ public abstract class Node
         }
 
         var port = new PortDefinition(id, displayName, type) { TypeSources = typeFrom ?? [] };
-        ports.Add(port);
+        ports = [.. ports, port]; // a new list (see _inputs)
         return port;
     }
 

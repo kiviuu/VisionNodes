@@ -34,6 +34,21 @@
             <MenuItem Header="Open comparison window" Command="{Binding OpenContextComparisonCommand}"
                       IsVisible="{Binding HasContextCompare}" />
             <Separator IsVisible="{Binding HasContextCompare}" />
+            <!--
+              FallbackValue: SelectedNode may be null, and then "SelectedNode.IsGroup" has no value at all - the
+              fallback says what to use instead (hidden).
+            -->
+            <MenuItem Header="Open group  (double-click)" Command="{Binding OpenGroupCommand}"
+                      IsVisible="{Binding SelectedNode.IsGroup, FallbackValue=False}"
+                      ToolTip.Tip="Show the nodes inside the group and edit them" />
+            <MenuItem Header="Group" Command="{Binding GroupSelectionCommand}" InputGesture="Ctrl+G"
+                      ToolTip.Tip="Collapse the selected nodes into one node" />
+            <MenuItem Header="Ungroup" Command="{Binding UngroupSelectionCommand}" InputGesture="Ctrl+Shift+G"
+                      ToolTip.Tip="Put the content of the selected groups back in their place" />
+            <MenuItem Header="Remove ports not connected inside" Command="{Binding RemoveUnusedGroupPortsCommand}"
+                      IsVisible="{Binding SelectedNode.IsConnectionPoint, FallbackValue=False}"
+                      ToolTip.Tip="New ports: drop a wire on the + of the group input or output" />
+            <Separator />
             <MenuItem Header="Copy" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
             <MenuItem Header="Cut" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
             <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
@@ -198,6 +213,19 @@
         </Style>
 
         <!--
+          A group: a thicker teal border - "there is more inside" - and its connection points (inside a group)
+          a dashed grey one: they are not operations, only the group's doors.
+        -->
+        <Style Selector="nodes|Node.group">
+            <Setter Property="BorderBrush" Value="#2DD4BF" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <Style Selector="nodes|Node.connectionPoint">
+            <Setter Property="BorderBrush" Value="#8B949E" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+
+        <!--
           A bypassed node is faded: it is still there and wired, but does nothing. Opacity applies to the
           whole node, thumbnail included (which shows what passes through it).
         -->
@@ -264,6 +292,8 @@
               window-wide binding would also fire while typing an "m" into a parameter field.
             -->
             <KeyBinding Gesture="M" Command="{Binding ToggleBypassCommand}" />
+            <!-- Backspace: out of the open group (canvas only - in a text field it deletes a character). -->
+            <KeyBinding Gesture="Back" Command="{Binding GoUpCommand}" />
         </nodify:NodifyEditor.KeyBindings>
 
         <!--
@@ -308,6 +338,8 @@
             <DataTemplate DataType="editor:NodeViewModel">
                 <nodes:Node Input="{Binding Inputs}" Output="{Binding Outputs}"
                             Classes.output="{Binding IsOutput}"
+                            Classes.group="{Binding IsGroup}"
+                            Classes.connectionPoint="{Binding IsConnectionPoint}"
                             Classes.bypassed="{Binding IsBypassed}"
                             ToolTip.Tip="{Binding Description}">
                     <nodes:Node.Header>
@@ -354,6 +386,41 @@
             </DataTemplate>
         </nodify:NodifyEditor.DataTemplates>
     </nodify:NodifyEditor>
+
+    <!--
+      The path above the canvas while a group is open: "Graph > Segment > Clean". Every part but the last is
+      a button that goes to that level. It lies ON the canvas (a Panel stacks its children), in the top-left
+      corner; HorizontalAlignment/VerticalAlignment keep it as small as its content, so the rest of the
+      canvas still gets every click.
+    -->
+    <Border IsVisible="{Binding IsInsideGroup}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8"
+            Padding="6,2" CornerRadius="4" Background="{DynamicResource FlyoutPresenterBackground}"
+            BorderBrush="#2DD4BF" BorderThickness="1"
+            ToolTip.Tip="Inside a group. Click a part of the path, or press Backspace, to go back out.">
+        <ItemsControl ItemsSource="{Binding Breadcrumbs}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="editor:BreadcrumbViewModel">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&gt;" Opacity="0.5" Margin="2,0" VerticalAlignment="Center"
+                                   IsVisible="{Binding HasSeparator}" />
+                        <!--
+                          The current level is plain bold text; the others are flat buttons. Two controls with
+                          opposite IsVisible are simpler than restyling one control by state.
+                        -->
+                        <Button Content="{Binding Name}" Command="{Binding Command}" CommandParameter="{Binding Depth}"
+                                IsVisible="{Binding !IsCurrent}" Background="Transparent" Padding="4,2" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="4,2" VerticalAlignment="Center"
+                                   IsVisible="{Binding IsCurrent}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </Border>
 
     <!--
       Quick add (QuickAddViewModel): Space / Tab on the canvas, "Search nodes..." in the canvas menu, or a wire

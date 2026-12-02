@@ -82,12 +82,15 @@ public sealed class EvaluationSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(fullResolutionOutputs);
 
         // Our own copy, taken on the caller's thread: the caller may reuse its collection while we run.
-        var wanted = fullResolutionOutputs.ToHashSet();
 
         // Everything before the first "await" runs synchronously on the CALLER's thread.
         // That is why the snapshot is taken here: on the UI thread, while nobody else
         // can be editing the graph.
         GraphSnapshot snapshot = graph.CreateSnapshot();
+
+        // Our own copy, taken on the caller's thread: the caller may reuse its collection while we run.
+        // An output of a group means the real output behind it (groups are expanded in the snapshot).
+        var wanted = fullResolutionOutputs.Select(snapshot.ResolveAlias).ToHashSet();
 
         // Linked: cancelled when EITHER the caller's token fires OR we cancel it ourselves.
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -263,7 +266,11 @@ public sealed class EvaluationSession : IAsyncDisposable
             }
             DropUnusedThumbnails(usedThumbnails);
 
-            return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, tables, fullResolution);
+            return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, tables, fullResolution)
+            {
+                Aliases = snapshot.OutputAliases,
+                GroupMembers = snapshot.GroupMembers
+            };
         }
         catch
         {

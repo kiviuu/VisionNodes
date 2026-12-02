@@ -69,17 +69,18 @@ public partial class EditorViewModel
     /// <summary>For every open window: which outputs feed its node's A and B (they are added to the evaluation).</summary>
     private List<ComparisonRequest> ComparisonRequests() => _comparisons.Select(view =>
     {
-        bool exists = _graph.Nodes.Any(n => n.Id == view.NodeId);
+        // The Compare node may lie on another level than the one shown (inside a group, or outside the open one).
+        bool exists = GraphContaining(view.NodeId) is not null;
         OutputRef? a = exists ? InputSource(view.NodeId, CompareNode.InputA) : null;
         OutputRef? b = exists ? InputSource(view.NodeId, CompareNode.InputB) : null;
         return new ComparisonRequest(view, exists, a, b, TypeOf(a), TypeOf(b));
     }).ToList();
 
     private OutputRef? InputSource(Guid nodeId, string port) =>
-        _graph.GetInputConnection(nodeId, port) is { } wire ? new OutputRef(wire.SourceNodeId, wire.SourcePortId) : null;
+        GraphContaining(nodeId)?.GetInputConnection(nodeId, port) is { } wire ? new OutputRef(wire.SourceNodeId, wire.SourcePortId) : null;
 
     private PortType? TypeOf(OutputRef? output) =>
-        output is { } o ? _graph.GetOutputType(o.NodeId, o.PortId) : null;
+        output is { } o ? ActualType(o) : null;
 
     /// <summary>
     /// Fills the open windows from a fresh report. The images are only BORROWED from the report (it lives until

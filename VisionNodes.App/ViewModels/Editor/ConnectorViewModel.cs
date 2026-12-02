@@ -25,7 +25,24 @@ public partial class ConnectorViewModel : ViewModelBase
         }
         // Outputs get DotTypes / ToolTipText from OnTypeNameChanged, which this assignment triggers.
         TypeName = port.Type.ToString();
+
+        if (IsAddPort)
+        {
+            DotTypes = []; // PortDot draws "+" for no type
+            ToolTipText = isInput
+                ? "Drop a wire here: the group gets a new output, named and typed after the wire"
+                : "Drop a wire here: the group gets a new input, named and typed after the input it feeds";
+        }
     }
+
+    /// <summary>Port id of the "+" connector (no such port exists in Core - it is only a drop target).</summary>
+    public const string AddPortId = "+";
+
+    /// <summary>
+    /// The "+" of a group's input / output connection point: a wire dropped here creates a new port of the group
+    /// (EditorViewModel.Groups.cs). Only on the canvas, never in Core.
+    /// </summary>
+    public bool IsAddPort => Port.Id == AddPortId;
 
     public NodeViewModel Node { get; }
 
@@ -74,7 +91,7 @@ public partial class ConnectorViewModel : ViewModelBase
 
     partial void OnTypeNameChanged(string value)
     {
-        if (IsInput)
+        if (IsInput || IsAddPort)
         {
             return;
         }

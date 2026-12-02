@@ -51,4 +51,11 @@ public sealed class NodeAttribute : Attribute
 
     /// <summary>Tooltip text.</summary>
     public string? Description { get; set; }
+
+    /// <summary>
+    /// Not offered for adding (palette, canvas menu, quick add). For nodes the editor creates itself:
+    /// a group and its input / output connection points. They still have a descriptor (name, help page,
+    /// parameters), because the editor and the project file treat them like any other node.
+    /// </summary>
+    public bool Hidden { get; set; }
 }

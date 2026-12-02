@@ -13,6 +13,7 @@ public sealed class NodeDescriptor
         DisplayName = attribute.DisplayName;
         Category = attribute.Category;
         Description = attribute.Description;
+        IsHidden = attribute.Hidden;
         Parameters = parameters;
         Pick = pick;
     }
@@ -26,6 +27,9 @@ public sealed class NodeDescriptor
     public string Category { get; }
 
     public string? Description { get; }
+
+    /// <summary>Created only by the editor (groups and their connection points), never offered for adding.</summary>
+    public bool IsHidden { get; }
 
     /// <summary>Parameters in declaration order (the order of the UI panel).</summary>
     public IReadOnlyList<ParameterDescriptor> Parameters { get; }

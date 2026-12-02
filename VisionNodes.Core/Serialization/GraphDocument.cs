@@ -76,6 +76,54 @@ public sealed class NodeDocument
     /// state shape and the document does not need to know about it.
     /// </summary>
     public JsonElement State { get; init; }
+
+    /// <summary>
+    /// Only for a group (GroupNode): its ports and its content. Left out of the file for every other node.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GroupDocument? Group { get; init; }
+}
+
+/// <summary>
+/// A group in the project file: a whole graph document of its own (nodes with their positions INSIDE the
+/// group, wires, frames), its ports, the ids of its two connection points and the exposed parameters.
+/// </summary>
+/// <remarks>
+/// Node ids are unique in the WHOLE file, groups included: an evaluation expands the groups into one flat
+/// graph, where every node is found by its id.
+/// </remarks>
+public sealed class GroupDocument
+{
+    public List<GroupPortDocument> Inputs { get; init; } = new();
+
+    public List<GroupPortDocument> Outputs { get; init; } = new();
+
+    /// <summary>The "Group input" node in <see cref="Graph"/>.</summary>
+    public Guid InputNodeId { get; init; }
+
+    /// <summary>The "Group output" node in <see cref="Graph"/>.</summary>
+    public Guid OutputNodeId { get; init; }
+
+    public GraphDocument Graph { get; init; } = new();
+
+    public List<ExposedParameterDocument> Exposed { get; init; } = new();
+}
+
+public sealed class GroupPortDocument
+{
+    public required string Id { get; init; }
+
+    public required string Name { get; init; }
+
+    /// <summary>The declared type (an enum name in the file, thanks to the enum converter).</summary>
+    public Model.PortType Type { get; init; }
+}
+
+public sealed class ExposedParameterDocument
+{
+    public Guid NodeId { get; init; }
+
+    public required string Parameter { get; init; }
 }
 
 public sealed class ConnectionDocument

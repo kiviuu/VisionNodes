@@ -43,7 +43,7 @@ public partial class QuickAddViewModel : ViewModelBase
         _add = add;
         // One palette item (with its throwaway sample node) per type, made once: the search runs on every key.
         _all = registry.Nodes
-            .Where(d => d.NodeType != typeof(OutputNode)) // exactly one Output, created by the editor
+            .Where(d => d.NodeType != typeof(OutputNode) && !d.IsHidden) // Output and groups: created by the editor
             .Select(d => new PaletteItemViewModel(d))
             .ToList();
     }

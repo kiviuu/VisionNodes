@@ -1,3 +1,5 @@
+using VisionNodes.Core.Groups;
+
 namespace VisionNodes.Core.Model;
 
 /// <summary>
@@ -40,6 +42,13 @@ public sealed class Graph
     public IReadOnlyList<Connection> Connections => _connections;
 
     /// <summary>
+    /// For the content of a group: the graph the group lies in (null for the main graph). Set when the group
+    /// is added to a graph. Every change inside is checked against it too - a group's output may change its
+    /// type with the content, and the wires OUTSIDE the group must stay valid.
+    /// </summary>
+    internal Graph? Parent { get; private set; }
+
+    /// <summary>
     /// Adds a node and returns it. Generic so the caller keeps the concrete type:
     /// <c>var blur = graph.AddNode(new GaussianBlurNode());</c>
     /// </summary>
@@ -54,6 +63,10 @@ public sealed class Graph
 
         _nodes.Add(node);
         _nodesById.Add(node.Id, node);
+        if (node is GroupNode group)
+        {
+            group.Inner.Parent = this;
+        }
         return node;
     }
 
@@ -74,6 +87,10 @@ public sealed class Graph
 
         _nodes.Remove(node);
         _nodesById.Remove(nodeId);
+        if (node is GroupNode group && group.Inner.Parent == this)
+        {
+            group.Inner.Parent = null;
+        }
         return removed;
     }
 
@@ -83,8 +100,11 @@ public sealed class Graph
     /// Creates an immutable copy for evaluation. Call it on the thread that edits the graph
     /// (the UI thread), BEFORE handing work to a background thread.
     /// </summary>
-    public GraphSnapshot CreateSnapshot() =>
-        new(_nodes.Select(n => n.CreateSnapshot()).ToList(), _connections.ToList());
+    /// <remarks>
+    /// Groups are EXPANDED here (<see cref="GraphFlattener"/>): the snapshot contains only real nodes, with the
+    /// wires going straight through the groups' connection points. The evaluator never sees a group.
+    /// </remarks>
+    public GraphSnapshot CreateSnapshot() => GraphFlattener.Flatten(this);
 
     /// <summary>
     /// Checks whether a connection would be accepted, WITHOUT changing the graph.
@@ -203,6 +223,12 @@ public sealed class Graph
             return ConnectResult.Failure(ConnectionError.BreaksDownstreamTypes, problem);
         }
 
+        // Inside a group the change may also reach OUTSIDE: through the group's output, into the graph around it.
+        if (Parent is not null && FindProblemOutsideWith(connection, existing) is { } outside)
+        {
+            return ConnectResult.Failure(ConnectionError.BreaksDownstreamTypes, outside);
+        }
+
         return ConnectResult.Success(connection, existing);
     }
 
@@ -212,6 +238,67 @@ public sealed class Graph
     /// </summary>
     public PortType GetOutputType(Guid nodeId, string outputPortId) =>
         OutputTypes.Resolve(id => GetNode(id, nameof(nodeId)), GetInputConnection, nodeId, outputPortId);
+
+    /// <summary>
+    /// Like <see cref="GetOutputType(Guid, string)"/>, for the content of a group, with the given types arriving
+    /// at the group's inputs (by group input id).
+    /// </summary>
+    internal PortType GetOutputType(Guid nodeId, string outputPortId, Func<string, PortType> groupInputs) =>
+        OutputTypes.Resolve(id => GetNode(id, nameof(nodeId)), GetInputConnection, nodeId, outputPortId, groupInputs);
+
+    /// <summary>
+    /// The first wire whose source type no longer fits its target input, described for the user; null when
+    /// every wire is valid. A graph changed only through this class never has one - it is used to check the
+    /// graphs AROUND a group after its content changed.
+    /// </summary>
+    public string? FindInvalidWire() => FindBrokenWire(id => _nodesById[id], GetInputConnection, ignore: null);
+
+    /// <summary>Like <see cref="FindInvalidWire"/>, with the given types arriving at the group's inputs (Grouping).</summary>
+    internal string? FindInvalidWire(Func<string, PortType> groupInputs) =>
+        FindBrokenWire(id => _nodesById[id], GetInputConnection, ignore: null, groupInputs);
+
+    /// <summary>
+    /// The graphs around this one (when it is a group's content), checked as they are NOW: the first broken
+    /// wire, or null.
+    /// </summary>
+    private string? FindProblemOutside()
+    {
+        for (Graph? outer = Parent; outer is not null; outer = outer.Parent)
+        {
+            if (outer.FindInvalidWire() is { } problem)
+            {
+                return $"Outside the group: {problem}";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// "What if this wire were added?" for the graphs around this one. They resolve the group's outputs
+    /// through THIS graph's real wires, so the wire is put in for a moment and taken out again. Safe: the
+    /// graph is edited on one thread only, and snapshots are taken on that thread too.
+    /// </summary>
+    private string? FindProblemOutsideWith(Connection added, Connection? replaced)
+    {
+        int replacedAt = replaced is null ? -1 : _connections.IndexOf(replaced);
+        if (replacedAt >= 0)
+        {
+            _connections.RemoveAt(replacedAt);
+        }
+        _connections.Add(added);
+        try
+        {
+            return FindProblemOutside();
+        }
+        finally
+        {
+            _connections.Remove(added);
+            if (replacedAt >= 0)
+            {
+                _connections.Insert(replacedAt, replaced!); // the same place: the saved order does not change
+            }
+        }
+    }
 
     /// <summary>
     /// Bypasses a node (or turns its bypass off) - unless that would break a wire further down: a bypassed node
@@ -228,18 +315,40 @@ public sealed class Graph
         {
             return true;
         }
+        if (node is GroupInputNode or GroupOutputNode)
+        {
+            problem = "The connection points of a group cannot be bypassed.";
+            return false;
+        }
 
         // Check on a COPY with the new state ("what if"): the real node changes only when everything fits.
         Node changed = node.WithBypass(bypassed);
         string? broken = FindBrokenWire(id => id == nodeId ? changed : _nodesById[id], GetInputConnection, ignore: null);
         if (broken is not null)
         {
-            problem = $"{(bypassed ? "Cannot bypass" : "Cannot turn off the bypass of")} '{node.GetType().Name}'. {broken}";
+            problem = $"{(bypassed ? "Cannot bypass" : "Cannot turn off the bypass of")} '{NameOf(node)}'. {broken}";
             return false;
+        }
+
+        // Inside a group: the graphs around it resolve through the REAL node, so the state is switched for a
+        // moment (without a new parameter version) and switched back if a wire outside would break.
+        if (Parent is not null)
+        {
+            node.SetBypassedQuietly(bypassed);
+            string? outside = FindProblemOutside();
+            node.SetBypassedQuietly(!bypassed);
+            if (outside is not null)
+            {
+                problem = $"{(bypassed ? "Cannot bypass" : "Cannot turn off the bypass of")} '{NameOf(node)}'. {outside}";
+                return false;
+            }
         }
         node.IsBypassed = bypassed;
         return true;
     }
+
+    /// <summary>How a node is called in messages: a group by its name, other nodes by their class.</summary>
+    private static string NameOf(Node node) => node is GroupNode group ? $"group {group.Name}" : node.GetType().Name;
 
     /// <summary>
     /// Re-checks every existing wire AS IF <paramref name="added"/> were connected (and
@@ -261,7 +370,8 @@ public sealed class Graph
     /// null when all of them fit.
     /// </summary>
     /// <param name="ignore">A wire that will be removed anyway (not checked).</param>
-    private string? FindBrokenWire(Func<Guid, Node> findNode, Func<Guid, string, Connection?> feeding, Connection? ignore)
+    private string? FindBrokenWire(Func<Guid, Node> findNode, Func<Guid, string, Connection?> feeding, Connection? ignore,
+        Func<string, PortType>? groupInputs = null)
     {
         foreach (Connection wire in _connections)
         {
@@ -269,14 +379,14 @@ public sealed class Graph
             {
                 continue; // will be removed anyway
             }
-            PortType type = OutputTypes.Resolve(findNode, feeding, wire.SourceNodeId, wire.SourcePortId);
+            PortType type = OutputTypes.Resolve(findNode, feeding, wire.SourceNodeId, wire.SourcePortId, groupInputs);
             Node target = _nodesById[wire.TargetNodeId];
             PortDefinition input = target.FindInput(wire.TargetPortId)!;
             if (!type.CanConnectTo(input.Type))
             {
                 Node source = _nodesById[wire.SourceNodeId];
-                return $"This would turn the output of '{source.GetType().Name}' into {type}, but it feeds " +
-                       $"'{input.DisplayName}' of '{target.GetType().Name}', which needs {input.Type}.";
+                return $"This would turn the output of '{NameOf(source)}' into {type}, but it feeds " +
+                       $"'{input.DisplayName}' of '{NameOf(target)}', which needs {input.Type}.";
             }
         }
         return null;
