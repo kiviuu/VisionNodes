@@ -239,11 +239,19 @@ VisionNodes/
 ## Roadmap
 
 * [ ] Python export of the data set writer (split, augmentation, YOLO / COCO files)
-* [ ] Live camera source (back once the live preview is fluent)
-* [ ] Command-line runner for saved projects (batch runs without the UI)
-* [ ] Self-contained builds and installers for Windows, macOS and Linux
-* [ ] A node with the user's own Python code (run in a separate process)
+* [ ] Manual correction of the annotations before they are written (remove / add boxes)
+* [ ] About window with the version and the third-party licenses
+* [ ] Log file for errors
 * [ ] Example projects and screenshots in this README
+* [ ] Live camera source (back once the live preview is fluent)
+
+### Under consideration
+
+* Command-line runner for saved projects (batch runs without the UI)
+* Self-contained builds and installers for Windows, macOS and Linux
+* A node with the user's own Python code (run in a separate process)
+* A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
+* Measuring a pipeline against ground truth (precision / recall / IoU) and parameter sweeps
 
 ## Third-party software
 
