@@ -1,0 +1,113 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VisionNodes.App.ViewModels"
+             xmlns:controls="using:VisionNodes.App.Controls"
+             x:Class="VisionNodes.App.Views.ProfileView"
+             x:DataType="vm:ProfileViewModel">
+
+    <!--
+      The "Profile" tab. Top: what the last evaluation took, threads, memory, and a chart of the last changes.
+      Below: one row per node - time, share of the run, a timeline bar (when it ran), thread and memory.
+      Everything updates after every evaluation (EditorViewModel.RefreshAsync); "Pause" freezes it.
+    -->
+
+    <UserControl.Styles>
+        <Style Selector="TextBlock.small">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Opacity" Value="0.75" />
+        </Style>
+        <!-- A row is a flat button: the whole row is clickable, and only the hover shows it. -->
+        <Style Selector="Button.row">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="4,2" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="3" />
+        </Style>
+        <!-- Cached rows are faded: they took no time now. Failed ones are red. Slow ones (100 ms+) orange. -->
+        <Style Selector="Button.row.cached">
+            <Setter Property="Opacity" Value="0.5" />
+        </Style>
+        <Style Selector="TextBlock.failed">
+            <Setter Property="Foreground" Value="#F85149" />
+        </Style>
+        <Style Selector="TextBlock.slow">
+            <Setter Property="Foreground" Value="#D29922" />
+        </Style>
+    </UserControl.Styles>
+
+    <!--
+      The column layout of the table, used by the header and by every row. Grid.IsSharedSizeScope plus
+      SharedSizeGroup would be the "proper" way to keep columns aligned; fixed widths are simpler and enough here.
+    -->
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                    <ToggleButton Content="Slowest first" Padding="8,2" IsChecked="{Binding SlowestFirst, Mode=TwoWay}"
+                                  ToolTip.Tip="On: the slowest nodes on top. Off: in the order they ran." />
+                    <ToggleButton Content="Cached" Padding="8,2" IsChecked="{Binding ShowCached, Mode=TwoWay}"
+                                  ToolTip.Tip="Also list nodes whose cached result was reused (faded)" />
+                    <ToggleButton Content="Pause" Padding="8,2" IsChecked="{Binding IsPaused, Mode=TwoWay}"
+                                  ToolTip.Tip="Freeze the profile to study one run; the editor keeps working" />
+                </StackPanel>
+                <TextBlock Classes="header" Text="Profile" VerticalAlignment="Center" Margin="0" />
+            </DockPanel>
+
+            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Classes="small" Text="{Binding ThreadsText}" TextWrapping="Wrap" />
+            <TextBlock Classes="small" Text="{Binding MemoryText}" TextWrapping="Wrap" />
+
+            <Grid ColumnDefinitions="*,Auto">
+                <controls:Sparkline Height="44" Values="{Binding History}" Stroke="#2DD4BF"
+                                    ToolTip.Tip="Evaluation time of the last changes (the newest on the right)" />
+                <Button Grid.Column="1" Content="Clear" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Top"
+                        Command="{Binding ClearHistoryCommand}" ToolTip.Tip="Start the chart again" />
+            </Grid>
+            <TextBlock Classes="small" Text="{Binding HistoryText}" />
+
+            <!-- Table header: the same widths as the row template below. -->
+            <Grid ColumnDefinitions="*,64,40,90,40,62" Margin="4,6,4,0">
+                <TextBlock Grid.Column="0" Classes="small" Text="Node" />
+                <TextBlock Grid.Column="1" Classes="small" Text="Time" TextAlignment="Right" />
+                <TextBlock Grid.Column="2" Classes="small" Text="Share" TextAlignment="Right" />
+                <TextBlock Grid.Column="3" Classes="small" Text="Timeline" Margin="8,0,0,0" />
+                <TextBlock Grid.Column="4" Classes="small" Text="Thread" TextAlignment="Right"
+                           ToolTip.Tip="The background thread that computed the node" />
+                <TextBlock Grid.Column="5" Classes="small" Text="Memory" TextAlignment="Right"
+                           ToolTip.Tip="Image data of the node's results, held in the cache" />
+            </Grid>
+        </StackPanel>
+
+        <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:ProfileRowViewModel">
+                        <Button Classes="row" Classes.cached="{Binding IsCached}"
+                                Command="{Binding Reveal}" CommandParameter="{Binding}" ToolTip.Tip="{Binding ToolTip}">
+                            <Grid ColumnDefinitions="*,64,40,90,40,62">
+                                <StackPanel Grid.Column="0" Orientation="Vertical">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                               Classes.failed="{Binding IsFailed}" />
+                                    <TextBlock Classes="small" FontSize="11" TextTrimming="CharacterEllipsis"
+                                               Text="{Binding Where, StringFormat='in {0}'}" IsVisible="{Binding HasWhere}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding DurationText}" TextAlignment="Right"
+                                           VerticalAlignment="Center" Classes.slow="{Binding IsSlow}" />
+                                <TextBlock Grid.Column="2" Classes="small" Text="{Binding ShareText}" TextAlignment="Right"
+                                           VerticalAlignment="Center" />
+                                <controls:TimelineBar Grid.Column="3" Margin="8,0,0,0" Height="14"
+                                                      Start="{Binding TimelineStart}" Length="{Binding TimelineLength}"
+                                                      Fill="#2DD4BF" />
+                                <TextBlock Grid.Column="4" Classes="small" Text="{Binding ThreadText}" TextAlignment="Right"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="5" Classes="small" Text="{Binding MemoryText}" TextAlignment="Right"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

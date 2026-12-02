@@ -21,5 +21,17 @@ public enum NodeStatus
 
 public sealed record NodeOutcome(NodeStatus Status, string? Message);
 
+/// <summary>One node in the profile of one evaluation (EvaluationReport.Timings).</summary>
+/// <param name="ComputedNow">
+/// True: computed in this run (Start / Duration / ThreadId are from now). False: its cached result was reused -
+/// the values are from the run that computed it.
+/// </param>
+/// <param name="Start">When it started, counted from the start of the run that computed it.</param>
+/// <param name="Duration">Zero for skipped and bypassed nodes (they compute nothing).</param>
+/// <param name="ThreadId">The managed thread that computed it.</param>
+/// <param name="OutputBytes">Image data of its results, held in the cache.</param>
+public sealed record NodeTiming(Guid NodeId, NodeStatus Status, bool ComputedNow, TimeSpan Start, TimeSpan Duration,
+    int ThreadId, long OutputBytes);
+
 /// <summary>How much work one evaluation did. Mainly for tests, logs and a status bar.</summary>
 public readonly record struct EvaluationStats(int Computed, int Reused);

@@ -54,6 +54,12 @@ public sealed class EvaluationCache : IDisposable
     /// <summary>Unique, ever-growing id for a freshly computed entry.</summary>
     internal long NextStamp() => ++_lastStamp;
 
+    /// <summary>The newest stamp so far: entries with a higher one were computed after this moment.</summary>
+    internal long LastStamp => _lastStamp;
+
+    /// <summary>Bytes of image data held by all cached results (what the cache costs in native memory).</summary>
+    public long TotalBytes => _entries.Values.Sum(entry => entry.OutputBytes);
+
     /// <summary>Stores a new entry; the previous entry's Mats are released.</summary>
     internal void Replace(Guid nodeId, CacheEntry entry)
     {
@@ -107,7 +113,8 @@ public sealed class EvaluationCache : IDisposable
 internal readonly record struct InputBinding(string PortId, Guid SourceNodeId, string SourcePortId, long SourceStamp);
 
 /// <summary>Result of one computation of one node, plus what it was computed FROM.</summary>
-internal sealed class CacheEntry
+// A record (not a plain class): "entry with { Started = ... }" makes a copy with a few values changed.
+internal sealed record CacheEntry
 {
     public required long NodeVersion { get; init; }
 
@@ -122,6 +129,19 @@ internal sealed class CacheEntry
 
     /// <summary>How long the node's own Evaluate took (zero for a skipped node, which did not run).</summary>
     public TimeSpan Duration { get; init; }
+
+    /// <summary>When the node started, counted from the start of the run that computed it (profile).</summary>
+    public TimeSpan Started { get; init; }
+
+    /// <summary>The managed thread that computed it (profile).</summary>
+    public int ThreadId { get; init; }
+
+    /// <summary>Bytes of image data in <see cref="Outputs"/> (profile, memory).</summary>
+    public long OutputBytes { get; init; }
+
+    /// <summary>Pixel data of the Mats among the values: rows x columns x bytes per pixel.</summary>
+    public static long BytesOf(IReadOnlyDictionary<string, object>? values) =>
+        values?.Values.OfType<OpenCvSharp.Mat>().Sum(mat => mat.IsDisposed ? 0 : (long)mat.Total() * mat.ElemSize()) ?? 0;
 
     /// <summary>
     /// The entry is still valid when the node's parameters did not change AND every input is

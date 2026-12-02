@@ -58,6 +58,7 @@ public static class GraphEvaluator
 
         int computed = 0;
         int reused = 0;
+        long runStarted = Stopwatch.GetTimestamp(); // the profile's time axis: when each node started in this run
         foreach (Node node in TopologicalSort.Layers(snapshot.Nodes, snapshot.Connections).SelectMany(layer => layer))
         {
             // Checked between nodes: a node is the smallest unit of work we can abandon.
@@ -74,7 +75,7 @@ public static class GraphEvaluator
                 continue;
             }
 
-            CacheEntry entry = Compute(snapshot, node, bindings, cache, cancellationToken);
+            CacheEntry entry = Compute(snapshot, node, bindings, cache, runStarted, cancellationToken);
             cache.Replace(node.Id, entry);
             computed++;
         }
@@ -98,11 +99,14 @@ public static class GraphEvaluator
     }
 
     private static CacheEntry Compute(GraphSnapshot snapshot, Node node, InputBinding[] bindings, EvaluationCache cache,
-        CancellationToken cancellationToken)
+        long runStarted, CancellationToken cancellationToken)
     {
+        // For the profile: when this node started, counted from the start of the run, and on which thread.
+        TimeSpan start = Stopwatch.GetElapsedTime(runStarted);
+        int thread = Environment.CurrentManagedThreadId;
         if (node.IsBypassed)
         {
-            return Bypass(node, bindings, cache);
+            return Bypass(node, bindings, cache) with { Started = start, ThreadId = thread };
         }
 
         // 1. Gather input values from upstream entries.
@@ -169,7 +173,10 @@ public static class GraphEvaluator
             Stamp = cache.NextStamp(),
             Outcome = new NodeOutcome(status, message),
             Outputs = values ?? new Dictionary<string, object>(),
-            Duration = duration
+            Duration = duration,
+            Started = start,
+            ThreadId = thread,
+            OutputBytes = CacheEntry.BytesOf(values)
         };
     }
 
@@ -218,7 +225,8 @@ public static class GraphEvaluator
             Inputs = bindings,
             Stamp = cache.NextStamp(),
             Outcome = new NodeOutcome(NodeStatus.Bypassed, message),
-            Outputs = values
+            Outputs = values,
+            OutputBytes = CacheEntry.BytesOf(values)
         };
 
         // Unconnected input (or none found: Array.Find gives the default struct) -> SourceNodeId is Guid.Empty.

@@ -60,6 +60,14 @@ A more specific type fits where a more general one is expected: a mask can go in
 - Selecting another node with an image of the same size keeps the view: handy to compare steps at the same spot.
 - **Pick** (only for nodes with a position in the image, e.g. Region growing, GrabCut): the preview shows the node's input with its result in orange; click to set the point (where the node allows several: Shift+click adds one, Ctrl+click on a region removes it), or drag to draw the box. Pan with the middle or right button meanwhile.
 
+## Profile
+The **Profile** tab (below the preview column) shows where the time of the last evaluation went - live, after every change:
+- the total time, how many nodes were computed and how many results came from the cache;
+- the background thread the nodes ran on, and how many threads OpenCV may use inside a node;
+- the memory of the cached results and of the whole program;
+- a chart of the last evaluation times - drag a slider and watch whether it stays smooth;
+- one row per node (groups' content included): time, share of the run, a timeline bar showing when it ran, thread and memory. **Slowest first** puts the hot spots on top; **Cached** also lists reused results (faded); **Pause** freezes the view. Click a row to show the node on the canvas.
+
 ## Batch processing
 Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv (one row per image) are written to the output folder, plus objects.csv (one row per object) when the graph contains Object features.
 

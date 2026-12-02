@@ -214,6 +214,7 @@ public sealed class EvaluationSession : IAsyncDisposable
     private EvaluationReport Run(GraphSnapshot snapshot, HashSet<OutputRef> fullResolutionOutputs, CancellationToken token)
     {
         long started = Stopwatch.GetTimestamp();
+        long stampBefore = _cache.LastStamp; // entries stamped later were computed in THIS run
         EvaluationStats stats = GraphEvaluator.Evaluate(snapshot, _cache, token);
         TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
         token.ThrowIfCancellationRequested();
@@ -269,7 +270,10 @@ public sealed class EvaluationSession : IAsyncDisposable
             return new EvaluationReport(stats, elapsed, outcomes, durations, thumbnails, numbers, tables, fullResolution)
             {
                 Aliases = snapshot.OutputAliases,
-                GroupMembers = snapshot.GroupMembers
+                GroupMembers = snapshot.GroupMembers,
+                Timings = Timings(snapshot, stampBefore),
+                CacheBytes = _cache.TotalBytes,
+                OpenCvThreads = Cv2.GetNumThreads()
             };
         }
         catch
@@ -287,6 +291,17 @@ public sealed class EvaluationSession : IAsyncDisposable
     /// Returns the session's own thumbnail for an output, recreating it only when the
     /// cache entry changed. Same stamp idea as in the cache: equal stamp = same image.
     /// </summary>
+    /// <summary>The profile: every node with a cache entry, in the order the run went through them.</summary>
+    private List<NodeTiming> Timings(GraphSnapshot snapshot, long stampBefore) =>
+        TopologicalSort.Layers(snapshot.Nodes, snapshot.Connections)
+            .SelectMany(layer => layer)
+            .Select(node => (node.Id, Entry: _cache.GetEntry(node.Id)))
+            .Where(x => x.Entry is not null)
+            .Select(x => new NodeTiming(x.Id, x.Entry!.Outcome.Status, x.Entry.Stamp > stampBefore, x.Entry.Started,
+                x.Entry.Outcome.Status is NodeStatus.Skipped or NodeStatus.Bypassed ? TimeSpan.Zero : x.Entry.Duration,
+                x.Entry.ThreadId, x.Entry.OutputBytes))
+            .ToList();
+
     private Mat GetThumbnail(OutputRef key, PortType type, Mat source, long stamp)
     {
         if (_thumbnails.TryGetValue(key, out CachedThumbnail? cached))

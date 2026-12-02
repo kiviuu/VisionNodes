@@ -237,7 +237,23 @@
               A GridSplitter resizes exactly the two rows next to it - so nothing else may sit between
               the preview row and the splitter (the pixel-info line lives INSIDE the preview row).
             -->
-            <Grid Grid.Column="4" Margin="8">
+            <!--
+              The right column has two TABS at its bottom edge, like the side panels of Visual Studio: the preview
+              with the parameters, and the profile. TabStripPlacement="Bottom" puts the tab headers below the content.
+              A TabControl shows only the selected tab's content; the other tab's controls are kept (with their
+              state, e.g. the preview's zoom) and simply put back when their tab is selected again.
+            -->
+            <TabControl Grid.Column="4" TabStripPlacement="Bottom" Padding="0">
+                <TabControl.Styles>
+                    <!-- Fluent's tab headers are made for big pages; a side panel wants small ones. -->
+                    <Style Selector="TabItem">
+                        <Setter Property="FontSize" Value="13" />
+                        <Setter Property="MinHeight" Value="28" />
+                        <Setter Property="Padding" Value="12,2" />
+                    </Style>
+                </TabControl.Styles>
+            <TabItem Header="Preview" ToolTip.Tip="The selected node's image and parameters">
+            <Grid Margin="8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="3*" MinHeight="160" />
@@ -345,6 +361,11 @@
                             HorizontalAlignment="Right" VerticalAlignment="Top" Padding="10,2" />
                 </Grid>
             </Grid>
+            </TabItem>
+            <TabItem Header="Profile" ToolTip.Tip="Where the time goes: every node's time, thread and memory, live">
+                <views:ProfileView DataContext="{Binding Editor.Profile}" Margin="8" />
+            </TabItem>
+            </TabControl>
         </Grid>
     </DockPanel>
 </Window>

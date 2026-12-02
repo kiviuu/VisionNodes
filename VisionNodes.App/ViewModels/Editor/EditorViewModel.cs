@@ -1197,6 +1197,7 @@ public partial class EditorViewModel : ViewModelBase
             {
                 node.Apply(report, PreviewSourceOf(node));
             }
+            UpdateProfile(report); // the Profile tab follows every evaluation
             EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused in "
                              + $"{NodeViewModel.FormatDuration(report.Elapsed)} · Preview: {previewName}";
 

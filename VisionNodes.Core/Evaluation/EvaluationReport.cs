@@ -57,6 +57,18 @@ public sealed class EvaluationReport : IDisposable
     public TimeSpan Elapsed { get; }
 
     /// <summary>How long the node took when it was last computed; null if it did not run (see EvaluationCache.GetDuration).</summary>
+    /// <summary>
+    /// The profile of this run: one entry per node of the (expanded) graph, in the order they ran - nodes
+    /// computed now and nodes whose cached result was reused.
+    /// </summary>
+    public IReadOnlyList<NodeTiming> Timings { get; init; } = [];
+
+    /// <summary>Bytes of image data the evaluation cache holds after this run (native memory).</summary>
+    public long CacheBytes { get; init; }
+
+    /// <summary>How many threads OpenCV may use INSIDE one node (cv::getNumThreads).</summary>
+    public int OpenCvThreads { get; init; }
+
     /// <summary>Outputs of groups -> the real outputs behind them (GraphSnapshot.OutputAliases).</summary>
     internal IReadOnlyDictionary<OutputRef, OutputRef> Aliases { get; init; } = new Dictionary<OutputRef, OutputRef>();
 
