@@ -1,0 +1,587 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Export.Python;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Analysis;
+using VisionNodes.Core.Nodes.Color;
+using VisionNodes.Core.Nodes.Detection;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Morphology;
+using VisionNodes.Core.Nodes.Noise;
+using VisionNodes.Core.Nodes.Segmentation;
+using VisionNodes.Core.Registry;
+
+namespace VisionNodes.Core.Tests.Export;
+
+/// <summary>
+/// The proof that an exported script computes what the app computes: every node type, in many parameter variants,
+/// is evaluated by the app AND by its generated Python, and the results are compared - images pixel by pixel,
+/// numbers and tables value by value. Needs Python (see PythonEnvironment); skipped without it.
+/// </summary>
+public class PythonExportGoldenTests(PythonGoldenFixture fixture) : IClassFixture<PythonGoldenFixture>
+{
+    public static TheoryData<string> Cases()
+    {
+        var data = new TheoryData<string>();
+        foreach (GoldenCase golden in GoldenCases.All())
+        {
+            data.Add(golden.Id);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// The cases whose RIGHT result is an error - both sides must fail there. Exactly these and no others: a case
+    /// that starts failing on both sides would otherwise pass unnoticed.
+    /// </summary>
+    [PythonFact]
+    public void OnlyInvalidSettings_FailOnBothSides()
+    {
+        // Region growing without a seed: "No seed yet" - in the app and in the script.
+        Assert.Equal(new HashSet<string>
+            {
+                "segmentation.region-growing/defaults", "segmentation.region-growing/Connectivity=Eight",
+                "segmentation.region-growing/Mode=Floating", "segmentation.region-growing/Tolerance=76"
+            },
+            fixture.BothFail.Keys.ToHashSet());
+    }
+
+    [PythonTheory]
+    [MemberData(nameof(Cases))]
+    public void ExportedScript_ComputesWhatTheAppComputes(string id)
+    {
+        Assert.True(fixture.Problems.ContainsKey(id), $"Case '{id}' was not run.");
+        string? problem = fixture.Problems[id];
+        Assert.True(problem is null, problem);
+    }
+}
+
+/// <summary>One node in one parameter setting.</summary>
+public sealed record GoldenCase(string Id, Func<Node> Create);
+
+/// <summary>Every node type x (defaults, every other enum value, every bool flipped, other numbers) + special settings.</summary>
+internal static class GoldenCases
+{
+    private static readonly NodeRegistry Registry = NodeRegistry.CreateDefault();
+
+    public static IReadOnlyList<GoldenCase> All()
+    {
+        var cases = new List<GoldenCase>();
+        foreach (NodeDescriptor descriptor in Registry.Nodes.Where(d => !d.IsHidden
+                     && d.NodeType != typeof(LoadImageNode) && d.NodeType != typeof(ImageFolderNode) && d.NodeType != typeof(OutputNode)))
+        {
+            cases.Add(new GoldenCase($"{descriptor.TypeId}/defaults", descriptor.Create));
+            foreach (ParameterDescriptor parameter in descriptor.Parameters)
+            {
+                foreach ((string label, object value) in Variants(parameter))
+                {
+                    cases.Add(new GoldenCase($"{descriptor.TypeId}/{parameter.Name}={label}", () =>
+                    {
+                        Node node = descriptor.Create();
+                        parameter.SetValue(node, value);
+                        return node;
+                    }));
+                }
+            }
+        }
+
+        // Settings the generic variants miss.
+        cases.Add(Special<RegionGrowingNode>("seeds", n => n.Seeds = "20,20; 46,26"));
+        cases.Add(Special<RegionGrowingNode>("seeds-floating-8", n => { n.Seeds = "20,20"; n.Mode = GrowingMode.Floating; n.Connectivity = Connectivity.Eight; }));
+        cases.Add(Special<GrabCutNode>("box", n => { n.BoxX = 8; n.BoxY = 6; n.BoxWidth = 40; n.BoxHeight = 30; }));
+        cases.Add(Special<HitOrMissNode>("custom-rotations", n => { n.Pattern = HitOrMissPattern.Custom; n.Rotations = true; }));
+        cases.Add(Special<ColorThresholdNode>("hue-wraps", n => { n.Min1 = 170; n.Max1 = 10; }));
+        cases.Add(Special<AddNoiseNode>("seed-0", n => n.Seed = 0));
+        cases.Add(Special<SaltAndPepperNode>("seed-0", n => n.Seed = 0));
+        cases.Add(Special<ContoursNode>("holes-per-object", n => { n.Holes = true; n.Color = OverlayColor.PerObject; }));
+        cases.Add(Special<HoughLinesNode>("few-votes", n => { n.Votes = 10; n.MinLength = 8; }));
+        cases.Add(Special<HoughCirclesNode>("few-votes", n => { n.Votes = 8; n.MinDistance = 8; n.EdgeThreshold = 60; }));
+        cases.Add(Special<TemplateMatchNode>("low-threshold", n => { n.Threshold = 0.2; n.MaxMatches = 5; }));
+        cases.Add(Special<FilterObjectsNode>("area", n => { n.Feature = ObjectFeature.Area; n.Minimum = 20; n.Maximum = 400; }));
+        cases.Add(Special<LabelOverlayNode>("numbers", n => { n.Numbers = true; n.Outline = 2; }));
+        return cases;
+    }
+
+    private static GoldenCase Special<TNode>(string label, Action<TNode> change) where TNode : Node, new() =>
+        new($"{Registry.GetDescriptorOf<TNode>().TypeId}/{label}", () =>
+        {
+            var node = new TNode();
+            change(node);
+            return node;
+        });
+
+    private static IEnumerable<(string Label, object Value)> Variants(ParameterDescriptor parameter)
+    {
+        if (parameter.ValueType.IsEnum)
+        {
+            foreach (ChoiceDescriptor choice in parameter.Choices.Where(c => !Equals(c.Value, parameter.DefaultValue)))
+            {
+                yield return (choice.Name, choice.Value);
+            }
+        }
+        else if (parameter.ValueType == typeof(bool))
+        {
+            yield return ((!(bool)parameter.DefaultValue!).ToString(), !(bool)parameter.DefaultValue!);
+        }
+        else if (parameter.IsNumeric && double.IsFinite(parameter.Min) && double.IsFinite(parameter.Max))
+        {
+            // Somewhere in the lower third of the range: different from the default, not an extreme.
+            double value = parameter.Min + 0.3 * (parameter.Max - parameter.Min);
+            // (object) on both branches: otherwise "?:" would turn the int into a double too.
+            object typed = parameter.ValueType == typeof(int) ? (object)(int)Math.Round(value) : Math.Round(value, 3);
+            if (!Equals(typed, parameter.DefaultValue))
+            {
+                yield return (Convert.ToString(typed, System.Globalization.CultureInfo.InvariantCulture)!, typed);
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Runs every golden case once: the app's result in C#, the exported script in ONE Python process (starting Python
+/// for each of hundreds of cases would take minutes), then the comparison. Each theory row reads its verdict.
+/// </summary>
+public sealed class PythonGoldenFixture : IDisposable
+{
+    private static readonly NodeRegistry Registry = NodeRegistry.CreateDefault();
+    private static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "visionnodes-python-golden", Guid.NewGuid().ToString("N"));
+
+    /// <summary>Case id -> what is wrong (null = the script computes what the app computes).</summary>
+    public Dictionary<string, string?> Problems { get; } = new();
+
+    /// <summary>
+    /// Cases where the app AND the script fail (an error is the expected result there): case id -> the app's message.
+    /// Checked separately, so that "both fail" cannot quietly hide a broken translation.
+    /// </summary>
+    public Dictionary<string, string> BothFail { get; } = new();
+
+    public PythonGoldenFixture()
+    {
+        if (PythonEnvironment.Executable is not { } python)
+        {
+            return;
+        }
+        Directory.CreateDirectory(_folder);
+        using Samples samples = Samples.Create();
+        var expected = new List<(GoldenCase Case, string Folder, AppResult Result)>();
+        int index = 0;
+        foreach (GoldenCase golden in GoldenCases.All())
+        {
+            string folder = Path.Combine(_folder, $"case_{index++:D4}");
+            Directory.CreateDirectory(folder);
+            expected.Add((golden, folder, Prepare(golden, folder, samples)));
+        }
+
+        string harness = Path.Combine(_folder, "harness.py");
+        File.WriteAllText(harness, Harness);
+        (int exit, string output) = PythonEnvironment.Run(python, [harness, _folder], TimeSpan.FromMinutes(10));
+        foreach ((GoldenCase golden, string folder, AppResult result) in expected)
+        {
+            Problems[golden.Id] = exit != 0 ? $"The Python harness failed: {output}" : Compare(golden, folder, result);
+            if (Problems[golden.Id] is null && result.Status == NodeStatus.Failed)
+            {
+                BothFail[golden.Id] = result.Message ?? "";
+            }
+            result.Dispose();
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Temporary files: left for the system's cleanup when something still holds them.
+        }
+    }
+
+    // ---- the app's side ----
+
+    /// <summary>What the app computed for a case: its outputs in port order, or why it failed.</summary>
+    private sealed class AppResult : IDisposable
+    {
+        public NodeStatus Status { get; init; }
+        public string? Message { get; init; }
+        public List<object?> Outputs { get; } = new();
+        public Type NodeType { get; init; } = typeof(Node);
+
+        public void Dispose()
+        {
+            foreach (Mat mat in Outputs.OfType<Mat>())
+            {
+                mat.Dispose();
+            }
+        }
+    }
+
+    private static AppResult Prepare(GoldenCase golden, string folder, Samples samples)
+    {
+        var graph = new Graph();
+        Node node = graph.AddNode(golden.Create());
+        int inputIndex = 0;
+        foreach (PortDefinition input in node.Inputs)
+        {
+            object value = samples.For(input);
+            var source = graph.AddNode(new ConstantNode(input.Type, value));
+            Assert.True(graph.Connect(source.Id, "out", node.Id, input.Id).IsSuccess);
+            WriteValue(Path.Combine(folder, $"in_{inputIndex++}"), value);
+        }
+
+        PythonExportResult script = PythonExporter.Export(graph, graph, [node.Id], Registry,
+            new PythonExportOptions { IncludeCommandLine = false });
+        File.WriteAllText(Path.Combine(folder, "script.py"), script.Code);
+
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+        NodeOutcome outcome = cache.GetOutcome(node.Id)!;
+        var result = new AppResult { Status = outcome.Status, Message = outcome.Message, NodeType = node.GetType() };
+        foreach (PortDefinition port in node.Outputs)
+        {
+            result.Outputs.Add(port.Type switch
+            {
+                PortType.Number => cache.GetNumber(node.Id, port.Id),
+                PortType.Table => cache.GetTable(node.Id, port.Id),
+                _ => cache.GetImage(node.Id, port.Id)?.Clone() // the cache is disposed below
+            });
+        }
+        return result;
+    }
+
+    // ---- comparing ----
+
+    private static string? Compare(GoldenCase golden, string folder, AppResult app)
+    {
+        string output = Path.Combine(folder, "out");
+        string error = Path.Combine(output, "error.txt");
+        bool pythonFailed = File.Exists(error);
+        if (app.Status == NodeStatus.Failed)
+        {
+            return pythonFailed ? null : $"The app fails ({app.Message}), but the script runs without an error.";
+        }
+        if (pythonFailed)
+        {
+            return $"The script fails, the app does not:\n{LastLines(File.ReadAllText(error), 6)}";
+        }
+
+        bool mayDiffer = PythonExporter.MayDiffer.ContainsKey(app.NodeType);
+        var problems = new StringBuilder();
+        for (int i = 0; i < app.Outputs.Count; i++)
+        {
+            string? problem = CompareOutput(app.Outputs[i], Path.Combine(output, i.ToString()), mayDiffer);
+            if (problem is not null)
+            {
+                problems.AppendLine($"output {i}: {problem}");
+            }
+        }
+        return problems.Length == 0 ? null : problems.ToString().TrimEnd();
+    }
+
+    private static string? CompareOutput(object? expected, string path, bool mayDiffer)
+    {
+        if (expected is null)
+        {
+            return File.Exists(path + ".none") ? null : "the app has no value, the script has one";
+        }
+        switch (expected)
+        {
+            case Mat image:
+                if (!File.Exists(path + ".bin"))
+                {
+                    return "the script gives no image";
+                }
+                using (Mat actual = ReadMat(path + ".bin"))
+                {
+                    return CompareImages(image, actual, mayDiffer);
+                }
+            case double number:
+                if (!File.Exists(path + ".num"))
+                {
+                    return "the script gives no number";
+                }
+                double value = double.Parse(File.ReadAllText(path + ".num"), System.Globalization.CultureInfo.InvariantCulture);
+                return Close(number, value) ? null : $"number {value:R} instead of {number:R}";
+            case MeasurementTable table:
+                if (!File.Exists(path + ".json"))
+                {
+                    return "the script gives no table";
+                }
+                TableJson actualTable = JsonSerializer.Deserialize<TableJson>(File.ReadAllText(path + ".json"), Json)!;
+                return CompareTables(table, actualTable);
+            default:
+                return $"unexpected value {expected.GetType().Name}";
+        }
+    }
+
+    private static string? CompareImages(Mat expected, Mat actual, bool mayDiffer)
+    {
+        if (expected.Size() != actual.Size() || expected.Type() != actual.Type())
+        {
+            return $"image {actual.Width} x {actual.Height} {actual.Type()} instead of {expected.Width} x {expected.Height} {expected.Type()}";
+        }
+        using var difference = new Mat();
+        if (expected.Type() == MatType.CV_32SC1)
+        {
+            Cv2.Compare(expected, actual, difference, CmpTypes.NE);
+            int different = Cv2.CountNonZero(difference);
+            return different == 0 ? null : $"{different} label pixels differ";
+        }
+        Cv2.Absdiff(expected, actual, difference);
+        using Mat flat = difference.Reshape(1);
+        int count = Cv2.CountNonZero(flat);
+        if (count == 0)
+        {
+            return null;
+        }
+        Cv2.MinMaxLoc(flat, out double _, out double largest);
+        double share = (double)count / flat.Total();
+        // A node marked "may differ" is allowed small differences; a gross error still fails.
+        if (mayDiffer && largest <= 2 && share <= 0.02)
+        {
+            return null;
+        }
+        return $"{count} values differ ({share:P2}), by up to {largest}";
+    }
+
+    private static string? CompareTables(MeasurementTable expected, TableJson actual)
+    {
+        if (!expected.Columns.SequenceEqual(actual.Columns))
+        {
+            return $"columns [{string.Join(", ", actual.Columns)}] instead of [{string.Join(", ", expected.Columns)}]";
+        }
+        if (expected.Rows.Count != actual.Rows.Count)
+        {
+            return $"{actual.Rows.Count} rows instead of {expected.Rows.Count}";
+        }
+        for (int r = 0; r < expected.Rows.Count; r++)
+        {
+            for (int c = 0; c < expected.Columns.Count; c++)
+            {
+                if (!Close(expected.Rows[r][c], actual.Rows[r][c]))
+                {
+                    return $"row {r}, '{expected.Columns[c]}': {actual.Rows[r][c]:R} instead of {expected.Rows[r][c]:R}";
+                }
+            }
+        }
+        return null;
+    }
+
+    // Numbers: the same up to the last digits (both sides run the same OpenCV; only float printing could differ).
+    private static bool Close(double a, double b) =>
+        (double.IsNaN(a) && double.IsNaN(b)) || a == b || Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(a));
+
+    private static string LastLines(string text, int count) =>
+        string.Join("\n", text.TrimEnd().Split('\n').TakeLast(count));
+
+    private sealed record TableJson(List<string> Columns, List<List<double>> Rows);
+
+    // ---- files shared with Python: raw images, numbers, tables ----
+
+    private static void WriteValue(string path, object value)
+    {
+        switch (value)
+        {
+            case Mat mat:
+                WriteMat(path + ".bin", mat);
+                break;
+            case double number:
+                File.WriteAllText(path + ".num", number.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                break;
+            case MeasurementTable table:
+                File.WriteAllText(path + ".json", JsonSerializer.Serialize(
+                    new TableJson(table.Columns.ToList(), table.Rows.Select(r => r.ToList()).ToList()), Json));
+                break;
+        }
+    }
+
+    // Header: rows, columns, channels, element type (0 = uint8, 1 = int32); then the pixels, row by row.
+    private static void WriteMat(string path, Mat mat)
+    {
+        using Mat continuous = mat.Clone();
+        int code = continuous.Depth() == MatType.CV_32S ? 1 : 0;
+        var bytes = new byte[continuous.Total() * continuous.ElemSize()];
+        Marshal.Copy(continuous.Data, bytes, 0, bytes.Length);
+        using var file = new BinaryWriter(File.Create(path));
+        file.Write(continuous.Rows);
+        file.Write(continuous.Cols);
+        file.Write(continuous.Channels());
+        file.Write(code);
+        file.Write(bytes);
+    }
+
+    private static Mat ReadMat(string path)
+    {
+        using var file = new BinaryReader(File.OpenRead(path));
+        int rows = file.ReadInt32(), cols = file.ReadInt32(), channels = file.ReadInt32(), code = file.ReadInt32();
+        MatType type = code switch
+        {
+            0 => MatType.MakeType(MatType.CV_8U, channels),
+            1 => MatType.MakeType(MatType.CV_32S, channels),
+            _ => MatType.MakeType(MatType.CV_32F, channels)
+        };
+        var mat = new Mat(rows, cols, type);
+        byte[] bytes = file.ReadBytes((int)(mat.Total() * mat.ElemSize()));
+        Marshal.Copy(bytes, 0, mat.Data, bytes.Length);
+        return mat;
+    }
+
+    private const string Harness = """
+        import importlib.util
+        import json
+        import sys
+        import traceback
+        from collections import namedtuple
+        from pathlib import Path
+
+        import numpy as np
+
+        Table = namedtuple("Table", ["columns", "rows"])
+        TYPES = {0: np.uint8, 1: np.int32, 2: np.float32}
+        CODES = {np.dtype(np.uint8): 0, np.dtype(np.int32): 1, np.dtype(np.float32): 2}
+
+
+        def read_mat(path):
+            raw = path.read_bytes()
+            rows, cols, channels, code = (int(v) for v in np.frombuffer(raw[:16], dtype=np.int32))
+            data = np.frombuffer(raw[16:], dtype=TYPES[code])
+            return data.reshape((rows, cols) if channels == 1 else (rows, cols, channels)).copy()
+
+
+        def write_mat(path, array):
+            array = np.ascontiguousarray(array)
+            channels = 1 if array.ndim == 2 else array.shape[2]
+            header = np.array([array.shape[0], array.shape[1], channels, CODES[array.dtype]], dtype=np.int32)
+            path.write_bytes(header.tobytes() + array.tobytes())
+
+
+        def read_input(path):
+            if path.suffix == ".bin":
+                return read_mat(path)
+            if path.suffix == ".num":
+                return float(path.read_text())
+            table = json.loads(path.read_text())
+            return Table(table["Columns"], table["Rows"])
+
+
+        for case in sorted(p for p in Path(sys.argv[1]).iterdir() if p.is_dir()):
+            out = case / "out"
+            out.mkdir(exist_ok=True)
+            try:
+                spec = importlib.util.spec_from_file_location("golden_" + case.name, case / "script.py")
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                inputs = [read_input(p) for p in sorted(case.glob("in_*"))]
+                results = module.pipeline(*inputs)
+                for i, value in enumerate(results.values()):
+                    if value is None:
+                        (out / f"{i}.none").write_text("")
+                    elif isinstance(value, np.ndarray):
+                        write_mat(out / f"{i}.bin", value)
+                    elif hasattr(value, "columns"):
+                        rows = [[float(v) for v in row] for row in value.rows]
+                        (out / f"{i}.json").write_text(json.dumps({"Columns": list(value.columns), "Rows": rows}))
+                    else:
+                        (out / f"{i}.num").write_text(repr(float(value)))
+            except Exception:
+                (out / "error.txt").write_text(traceback.format_exc())
+        """;
+}
+
+/// <summary>A constant input for a golden case (a fresh copy per evaluation: the cache owns what it gets).</summary>
+internal sealed class ConstantNode : Node
+{
+    private readonly object _value;
+
+    public ConstantNode(PortType type, object value)
+    {
+        _value = value;
+        AddOutput("out", "Value", type);
+    }
+
+    protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+    {
+        switch (_value)
+        {
+            case Mat mat:
+                mat.CopyTo(outputs.CreateImage("out"));
+                break;
+            case double number:
+                outputs.SetNumber("out", number);
+                break;
+            case MeasurementTable table:
+                outputs.SetTable("out", table);
+                break;
+        }
+    }
+}
+
+/// <summary>
+/// The inputs of the golden cases: a 64 x 48 colour picture with shapes (a disc, a box, a ring with a hole, a line,
+/// a speck), its gray version, a mask of the shapes, their labels, a template cut out of the picture, a table of
+/// object features.
+/// </summary>
+internal sealed class Samples : IDisposable
+{
+    private Mat _image = null!, _gray = null!, _mask = null!, _labels = null!, _template = null!;
+    private MeasurementTable _table = null!;
+
+    public static Samples Create()
+    {
+        var image = new Mat(48, 64, MatType.CV_8UC3);
+        for (int y = 0; y < 48; y++)
+        {
+            for (int x = 0; x < 64; x++)
+            {
+                image.Set(y, x, new Vec3b((byte)(30 + x * 2), (byte)(40 + y * 3), (byte)(90 + (x + y) % 37)));
+            }
+        }
+        Cv2.Circle(image, new Point(20, 20), 10, new Scalar(200, 180, 40), -1);
+        Cv2.Rectangle(image, new Rect(38, 6, 20, 14), new Scalar(30, 200, 220), -1);
+        Cv2.Circle(image, new Point(46, 34), 8, new Scalar(90, 30, 230), 3);
+        Cv2.Line(image, new Point(4, 44), new Point(60, 28), new Scalar(250, 250, 250), 2);
+
+        var mask = new Mat(48, 64, MatType.CV_8UC1, Scalar.All(0));
+        Cv2.Circle(mask, new Point(20, 20), 10, Scalar.All(255), -1);
+        Cv2.Rectangle(mask, new Rect(38, 6, 20, 14), Scalar.All(255), -1);
+        Cv2.Circle(mask, new Point(46, 34), 8, Scalar.All(255), 3); // a ring: an object with a hole
+        Cv2.Rectangle(mask, new Rect(3, 3, 2, 2), Scalar.All(255), -1); // a speck
+
+        var samples = new Samples
+        {
+            _image = image,
+            _gray = image.CvtColor(ColorConversionCodes.BGR2GRAY),
+            _mask = mask,
+            _labels = new Mat(),
+            _template = new Mat(image, new Rect(10, 10, 20, 16)).Clone()
+        };
+        Cv2.ConnectedComponents(mask, samples._labels, PixelConnectivity.Connectivity8, MatType.CV_32S);
+        samples._table = ObjectFeatures.Measure(samples._labels, huMoments: false);
+        return samples;
+    }
+
+    public object For(PortDefinition input) => input.Id == TemplateMatchNode.TemplatePort ? _template : input.Type switch
+    {
+        PortType.Image => _image,
+        PortType.GrayImage => _gray,
+        PortType.BinaryMask => _mask,
+        PortType.Labels => _labels,
+        PortType.Number => 3.0,
+        _ => _table
+    };
+
+    public void Dispose()
+    {
+        _image.Dispose();
+        _gray.Dispose();
+        _mask.Dispose();
+        _labels.Dispose();
+        _template.Dispose();
+    }
+}

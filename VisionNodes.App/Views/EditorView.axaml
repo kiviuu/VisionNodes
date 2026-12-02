@@ -58,6 +58,8 @@
             <MenuItem Header="Cut" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
             <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
             <MenuItem Header="Save as template..." Command="{Binding SaveSelectionAsTemplateCommand}" />
+            <MenuItem Header="Export to Python..." Command="{Binding ExportPythonCommand}" InputGesture="Ctrl+Shift+E"
+                      ToolTip.Tip="The selected nodes as a Python script (OpenCV + numpy) to copy or save" />
             <Separator />
             <!--
               ToggleType="CheckBox": a menu item with a check mark. IsChecked is only SHOWN (one-way, from the

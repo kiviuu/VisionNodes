@@ -24,4 +24,12 @@ public sealed class ClipboardService(TopLevel topLevel) : IClipboardService
         // would disappear from the clipboard when VisionNodes closes.
         await clipboard.FlushAsync();
     }
+
+    public async Task SetTextAsync(string text)
+    {
+        IClipboard clipboard = topLevel.Clipboard
+                               ?? throw new NotSupportedException("This platform has no clipboard.");
+        await clipboard.SetTextAsync(text);
+        await clipboard.FlushAsync(); // as above: keep it after VisionNodes closes
+    }
 }

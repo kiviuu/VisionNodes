@@ -79,8 +79,10 @@ public partial class EditorViewModel : ViewModelBase
     private int _refreshGeneration;
 
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
-        UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows)
+        UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
+        IPythonExportWindowService pythonExport)
     {
+        _pythonExport = pythonExport;
         _compareWindows = compareWindows;
         _session.MaxParallelism = DefaultParallelism; // independent branches at the same time (Profile tab: change)
         _registry = registry;
@@ -713,6 +715,8 @@ public partial class EditorViewModel : ViewModelBase
             new MenuItemViewModel("Add frame (around the selected nodes)", command: AddFrameCommand),
             new MenuItemViewModel("Paste", command: PasteAtMenuLocationCommand),
             new MenuItemViewModel("Insert template", BuildTemplateItems(InsertTemplateAtMenuLocationCommand)),
+            new MenuItemViewModel("Export to Python...  (Ctrl+Shift+E)", command: ExportPythonCommand,
+                toolTip: "The selected nodes - or, with nothing selected, everything shown - as a Python script"),
             new MenuItemViewModel("-") // Avalonia shows a MenuItem whose Header is "-" as a separator
         }
         .Concat(registry.Nodes

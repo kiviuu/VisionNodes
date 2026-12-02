@@ -1,0 +1,86 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.PythonExportWindow"
+        x:DataType="vm:PythonExportViewModel"
+        Title="{Binding Title}"
+        Width="980" Height="760" MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+
+    <!--
+      The generated script, read-only: SelectableTextBlock lets the user select and copy parts of it (Ctrl+C), the
+      Copy button takes all of it. The coloured text (Inlines) is built in the code-behind from the ViewModel's Code:
+      bindings can set Text, but not a list of differently coloured runs.
+    -->
+
+    <Window.Styles>
+        <Style Selector="TextBlock.code, SelectableTextBlock.code">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+            <Setter Property="FontSize" Value="13" />
+            <!-- The same fixed line height in both columns: the line numbers stay next to their lines. -->
+            <Setter Property="LineHeight" Value="18" />
+        </Style>
+        <!-- Note markers: orange = may differ from the app, yellow = warning, grey = information. -->
+        <Style Selector="Ellipse.note">
+            <Setter Property="Width" Value="9" />
+            <Setter Property="Height" Value="9" />
+            <Setter Property="Margin" Value="0,4,8,0" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Fill" Value="#8B949E" />
+        </Style>
+        <Style Selector="Ellipse.note.mayDiffer">
+            <Setter Property="Fill" Value="#F0883E" />
+        </Style>
+        <Style Selector="Ellipse.note.warning">
+            <Setter Property="Fill" Value="#D29922" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="12">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <CheckBox Content="Command line" IsChecked="{Binding IncludeCommandLine, Mode=TwoWay}"
+                          ToolTip.Tip="Add main(): 'python script.py image-or-folder -o results', like the app's batch run" />
+                <Button Content="Copy" Command="{Binding CopyCommand}" ToolTip.Tip="The whole script to the clipboard" />
+                <Button Content="Save .py..." Command="{Binding SaveCommand}" />
+            </StackPanel>
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+
+        <!-- Requirements: what to install, with a button that copies the pip command. -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="8,6" CornerRadius="4" Background="#18808080">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Copy" Padding="8,1" Command="{Binding CopyPipCommandCommand}"
+                        ToolTip.Tip="Copy the pip command" />
+                <StackPanel Spacing="2">
+                    <SelectableTextBlock Classes="code" Text="{Binding PipCommand}" />
+                    <TextBlock Text="{Binding TestedWith}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- The remarks: what the pipeline takes and returns, warnings, steps that may differ. -->
+        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Notes}" Margin="0,0,0,8">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:PythonNoteViewModel">
+                    <DockPanel Margin="0,1">
+                        <Ellipse Classes="note" Classes.mayDiffer="{Binding IsMayDiffer}" Classes.warning="{Binding IsWarning}" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Where}" FontSize="12" Opacity="0.6" Margin="8,0,0,0" />
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusText}" Margin="0,8,0,0" Opacity="0.8" TextWrapping="Wrap" />
+
+        <Border CornerRadius="4" Background="#10808080" BorderBrush="#30808080" BorderThickness="1">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                <Grid ColumnDefinitions="Auto,*" Margin="0,8">
+                    <TextBlock x:Name="LineNumbers" Classes="code" TextAlignment="Right" Opacity="0.4" Margin="8,0,12,0" />
+                    <SelectableTextBlock x:Name="CodeText" Grid.Column="1" Classes="code" Margin="0,0,12,0" />
+                </Grid>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</Window>

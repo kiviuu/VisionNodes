@@ -16,4 +16,7 @@ public interface IClipboardService
     /// must keep it alive until it puts something else on the clipboard.
     /// </summary>
     Task SetImageAsync(Bitmap image);
+
+    /// <summary>Puts text on the clipboard (e.g. an exported Python script).</summary>
+    Task SetTextAsync(string text);
 }

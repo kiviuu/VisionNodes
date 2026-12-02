@@ -72,6 +72,20 @@ The **Profile** tab (below the preview column) shows where the time of the last 
 ## Batch processing
 Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv (one row per image) are written to the output folder, plus objects.csv (one row per object) when the graph contains Object features.
 
+## Export to Python
+Turns nodes into a ready-to-run Python script - e.g. to prepare training data with exactly the processing you tuned here.
+- **Export**: select nodes and press Ctrl+Shift+E (or right-click > Export to Python..., or File > Export to Python...). With nothing selected: the whole graph - or, inside a group, the whole group.
+- **The window** shows the script: **Copy** puts it on the clipboard, **Save .py...** writes a file. **Command line** adds a main() that runs it on a file or a folder.
+- **What the script contains**: def pipeline(...), one block per node in the order the app computes them, each under a comment with the node's name. Wires that enter the selection (or a Load image / Image folder in it) are its parameters; it returns a dict - the Output node's image plus every number and table (as a batch run saves them), or the wires that leave the selection. Every group is a function of its own.
+- **From the command line**: python pipeline.py photos -o results processes every image of the folder like a batch run: the Output node's file name pattern and format, measurements.csv for the numbers, one CSV per table.
+- **What it needs**: pip install numpy opencv-contrib-python==4.14.0.94. The contrib package holds the extra modules (thinning, saliency, SSIM).
+
+**The same results.** Every node's translation uses the same OpenCV functions with the same arguments and the same rounding as the app, and is tested against the app - every node type, with every choice of its options - pixel by pixel. Tested with: Python 3.13.5, numpy 2.5.5, opencv-contrib-python 4.14.0.94 (OpenCV 4.14, the same as the app). Another OpenCV version may give slightly different results: its algorithms change between versions.
+
+**Steps that may differ.** A step whose result may differ even with these versions is highlighted in orange in the export window and marked with a NOTE comment in the code. At present there are none: every node gives the same pixels and numbers.
+
+One difference in behaviour: where the app shows a red (failed) node and goes on with the other branches, the script stops with the error.
+
 ## Keyboard
 - Space or Tab (on the canvas): search for a node and add it
 - M (on the canvas): bypass the selected nodes / switch the bypass off
@@ -79,6 +93,7 @@ Use **Image folder** instead of Load image, set **Batch: folder** on the Output 
 - Ctrl+Z, Ctrl+Y: undo, redo
 - Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D: copy, cut, paste, duplicate nodes
 - Ctrl+E: export the previewed image
+- Ctrl+Shift+E: export the selected nodes (or the whole graph) to Python
 - Ctrl+L: arrange nodes (the selection, or everything)
 - Ctrl+G, Ctrl+Shift+G: group the selected nodes, ungroup the selected groups
 - Backspace (on the canvas): out of the open group

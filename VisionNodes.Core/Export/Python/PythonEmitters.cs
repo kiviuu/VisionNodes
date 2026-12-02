@@ -1,0 +1,663 @@
+using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Analysis;
+using VisionNodes.Core.Nodes.Arithmetic;
+using VisionNodes.Core.Nodes.Color;
+using VisionNodes.Core.Nodes.Conversion;
+using VisionNodes.Core.Nodes.Detection;
+using VisionNodes.Core.Nodes.Edges;
+using VisionNodes.Core.Nodes.Filters;
+using VisionNodes.Core.Nodes.Histogram;
+using VisionNodes.Core.Nodes.Intensity;
+using VisionNodes.Core.Nodes.Morphology;
+using VisionNodes.Core.Nodes.Noise;
+using VisionNodes.Core.Nodes.Segmentation;
+using VisionNodes.Core.Nodes.Thresholding;
+using static VisionNodes.Core.Export.Python.PythonCode;
+
+namespace VisionNodes.Core.Export.Python;
+
+/// <summary>A node type's Python translation.</summary>
+/// <param name="MayDiffer">Why the script's result may differ from the app's; null = the same pixels and numbers.</param>
+internal sealed record PythonEmitter(Action<NodeEmitContext, Node> Emit, string? MayDiffer);
+
+/// <summary>
+/// The Python translation of every node type. Each one mirrors its node's Evaluate: the same OpenCV calls with the
+/// same arguments, validations that throw where the node throws, and - for longer logic - a helper function
+/// (PythonHelpers) that mirrors the C# step by step. Parameters are known at export time, so they are written in
+/// as constants (computed in C# where the node computes them, e.g. "2 x radius + 1", so nothing is translated twice).
+/// </summary>
+/// <remarks>
+/// Contract (PythonExportContractTests): every node that can be added to a graph has an emitter here, or is handled
+/// by the exporter itself (Load image, Image folder, Output, groups). Fidelity: PythonExportGoldenTests run every
+/// emitter in Python and compare with the app, pixel by pixel.
+/// </remarks>
+internal static class PythonEmitters
+{
+    private static readonly Dictionary<Type, PythonEmitter> ByType = new();
+
+    public static PythonEmitter? Find(Node node) => ByType.GetValueOrDefault(node.GetType());
+
+    public static IReadOnlyCollection<Type> NodeTypes => ByType.Keys;
+
+    /// <summary>The node types whose translation may give a (slightly) different result, with the reason.</summary>
+    public static IReadOnlyDictionary<Type, string> MayDiffer =>
+        ByType.Where(p => p.Value.MayDiffer is not null).ToDictionary(p => p.Key, p => p.Value.MayDiffer!);
+
+    private static void Register<TNode>(Action<NodeEmitContext, TNode> emit, string? mayDiffer = null) where TNode : Node =>
+        ByType.Add(typeof(TNode), new PythonEmitter((context, node) => emit(context, (TNode)node), mayDiffer));
+
+    // A short alias: most emitters are one line "output = call(input, constants)".
+    private static void Assign(NodeEmitContext e, string output, string expression) => e.Line($"{e.Out(output)} = {expression}");
+
+    static PythonEmitters()
+    {
+        RegisterConversionAndFilters();
+        RegisterThresholdsAndEdges();
+        RegisterPointOperations();
+        RegisterArithmeticAndColor();
+        RegisterMorphologyAndNoise();
+        RegisterSegmentation();
+        RegisterAnalysisAndDetection();
+    }
+
+    // ---- conversion, filters ----
+
+    private static void RegisterConversionAndFilters()
+    {
+        Register<GrayscaleNode>((e, n) =>
+        {
+            e.Use("_to_gray");
+            Assign(e, GrayscaleNode.OutputPort, $"_to_gray({e.In(GrayscaleNode.InputPort)})");
+        });
+
+        Register<MedianBlurNode>((e, n) =>
+            Assign(e, MedianBlurNode.OutputPort, $"cv2.medianBlur({e.In(MedianBlurNode.InputPort)}, {Int(2 * n.Radius + 1)})"));
+
+        Register<BilateralFilterNode>((e, n) =>
+        {
+            string input = e.In(BilateralFilterNode.InputPort);
+            e.Use("_channels");
+            e.Line($"if _channels({input}) == 4:");
+            e.Line("    raise ValueError(\"Bilateral filter does not support images with transparency (4 channels).\")");
+            int diameter = n.Radius == 0 ? 0 : 2 * n.Radius + 1;
+            Assign(e, BilateralFilterNode.OutputPort,
+                $"cv2.bilateralFilter({input}, {Int(diameter)}, {Float(n.SigmaColor)}, {Float(n.SigmaSpace)})");
+        });
+
+        Register<ConvolutionNode>((e, n) =>
+        {
+            double[,] weights;
+            try
+            {
+                weights = KernelText.Parse(n.Kernel, "Kernel");
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            double scale = 1;
+            if (n.Normalize)
+            {
+                double sum = weights.Cast<double>().Sum();
+                scale = sum != 0 ? 1 / sum : 1;
+            }
+            // The app builds a float32 kernel from weight x scale: the same float32 values here.
+            string kernel = e.Temp($"{e.Out(ConvolutionNode.OutputPort)}_kernel");
+            e.Line($"{kernel} = np.array({Matrix(weights, w => Float((float)(w * scale)))}, dtype=np.float32)");
+            Assign(e, ConvolutionNode.OutputPort,
+                $"cv2.filter2D({e.In(ConvolutionNode.InputPort)}, -1, {kernel}, delta={Int(n.Offset)})");
+        });
+
+        Register<GaussianBlurNode>((e, n) =>
+        {
+            int size = n.KernelRadius == 0 ? 0 : 2 * n.KernelRadius + 1;
+            Assign(e, GaussianBlurNode.OutputPort,
+                $"cv2.GaussianBlur({e.In(GaussianBlurNode.InputPort)}, ({Int(size)}, {Int(size)}), {Float(n.Sigma)})");
+        });
+
+        Register<SharpenNode>((e, n) =>
+        {
+            e.Use("_sharpen");
+            Assign(e, SharpenNode.OutputPort,
+                $"_sharpen({e.In(SharpenNode.InputPort)}, {Float(n.Amount)}, {Float(n.Radius)}, {Int(n.Threshold)})");
+        });
+    }
+
+    // ---- thresholds, edges ----
+
+    private static void RegisterThresholdsAndEdges()
+    {
+        static string BinaryType(ThresholdNodeBase n) => n.Invert ? "cv2.THRESH_BINARY_INV" : "cv2.THRESH_BINARY";
+
+        Register<FixedThresholdNode>((e, n) =>
+            e.Line($"_, {e.Out(ThresholdNodeBase.MaskPort)} = cv2.threshold({e.In(ThresholdNodeBase.InputPort)}, " +
+                   $"{Int(n.Threshold)}, 255, {BinaryType(n)})"));
+
+        Register<OtsuThresholdNode>((e, n) =>
+            e.Line($"{e.Out(OtsuThresholdNode.ThresholdPort)}, {e.Out(ThresholdNodeBase.MaskPort)} = " +
+                   $"cv2.threshold({e.In(ThresholdNodeBase.InputPort)}, 0, 255, {BinaryType(n)} | cv2.THRESH_OTSU)"));
+
+        Register<AdaptiveThresholdNode>((e, n) =>
+        {
+            string method = n.Method == AdaptiveMethod.Mean ? "cv2.ADAPTIVE_THRESH_MEAN_C" : "cv2.ADAPTIVE_THRESH_GAUSSIAN_C";
+            Assign(e, ThresholdNodeBase.MaskPort, $"cv2.adaptiveThreshold({e.In(ThresholdNodeBase.InputPort)}, 255, " +
+                                                  $"{method}, {BinaryType(n)}, {Int(2 * n.BlockRadius + 1)}, {Float(n.C)})");
+        });
+
+        Register<SobelNode>((e, n) =>
+        {
+            e.Use("_derivative");
+            string input = e.In(SobelNode.InputPort);
+            string size = Int(Derivatives.ToKernelSize(n.Kernel)); // -1 = Scharr (cv2.FILTER_SCHARR)
+            if (n.Output == GradientOutput.Magnitude)
+            {
+                e.Use("_convert_scale");
+                Assign(e, SobelNode.OutputPort, $"_convert_scale(cv2.magnitude(_derivative({input}, 1, 0, {size}), " +
+                                                $"_derivative({input}, 0, 1, {size})), {Float(n.Gain)})");
+            }
+            else
+            {
+                (int dx, int dy) = n.Output == GradientOutput.X ? (1, 0) : (0, 1);
+                Assign(e, SobelNode.OutputPort,
+                    $"cv2.convertScaleAbs(_derivative({input}, {dx}, {dy}, {size}), alpha={Float(n.Gain)})");
+            }
+        });
+
+        Register<LaplacianNode>((e, n) =>
+        {
+            e.Use("_derivative");
+            string input = e.In(LaplacianNode.InputPort);
+            int size = n.Kernel switch
+            {
+                LaplacianKernel.Size3x3 => 1,
+                LaplacianKernel.Smoothed3x3 => 3,
+                _ => 5
+            };
+            Assign(e, LaplacianNode.OutputPort, $"cv2.convertScaleAbs(_derivative({input}, 2, 0, {size}) + " +
+                                                $"_derivative({input}, 0, 2, {size}), alpha={Float(n.Gain)})");
+        });
+
+        Register<CannyNode>((e, n) =>
+        {
+            double low = Math.Min(n.LowThreshold, n.HighThreshold), high = Math.Max(n.LowThreshold, n.HighThreshold);
+            Assign(e, CannyNode.OutputPort, $"cv2.Canny({e.In(CannyNode.InputPort)}, {Float(low)}, {Float(high)}, " +
+                                            $"apertureSize=3, L2gradient={Bool(n.L2Gradient)})");
+        });
+    }
+
+    // ---- point operations, histogram ----
+
+    private static void RegisterPointOperations()
+    {
+        Register<BrightnessContrastNode>((e, n) =>
+        {
+            e.Use("_convert_scale");
+            Assign(e, BrightnessContrastNode.OutputPort, $"_convert_scale({e.In(BrightnessContrastNode.InputPort)}, " +
+                                                         $"{Float(n.Contrast)}, {Float(128 * (1 - n.Contrast) + n.Brightness)})");
+        });
+
+        // Look-up tables: the formula of the app's transfer function over the levels 0..255.
+        void Lut(NodeEmitContext e, string table)
+        {
+            e.Use("_lookup_table");
+            Assign(e, LookupTableNode.OutputPort, $"cv2.LUT({e.In(LookupTableNode.InputPort)}, {table})");
+        }
+
+        Register<GammaNode>((e, n) => Lut(e, $"_lookup_table(255 * (np.arange(256) / 255.0) ** {Float(n.Gamma)})"));
+
+        Register<LogTransformNode>((e, n) =>
+        {
+            e.Import("import math");
+            Lut(e, n.Direction == LogDirection.Log
+                ? "_lookup_table(255 / math.log(256) * np.log(1 + np.arange(256)))"
+                : "_lookup_table(np.exp(np.arange(256) / (255 / math.log(256))) - 1)");
+        });
+
+        Register<ToneCurveNode>((e, n) =>
+        {
+            (int In, int Out)[] points;
+            try
+            {
+                points = CurveText.Parse(n.Points, "Points");
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            e.Use("_curve_table");
+            Assign(e, LookupTableNode.OutputPort, $"cv2.LUT({e.In(LookupTableNode.InputPort)}, _curve_table([" +
+                                                  string.Join(", ", points.Select(p => $"({p.In}, {p.Out})")) + "]))");
+        });
+
+        Register<PosterizeNode>((e, n) =>
+            Lut(e, $"_lookup_table(np.arange(256) * {Int(n.Levels)} // 256 * 255.0 / {Int(n.Levels - 1)})"));
+
+        Register<BitPlaneNode>((e, n) =>
+            Assign(e, BitPlaneNode.OutputPort,
+                $"np.where(({e.In(BitPlaneNode.InputPort)} & {Int(1 << n.Bit)}) != 0, 255, 0).astype(np.uint8)"));
+
+        Register<HistogramAdjustNode>((e, n) =>
+        {
+            string input = e.In(HistogramAdjustNode.InputPort);
+            string expression = n.Operation switch
+            {
+                HistogramOperation.Normalize =>
+                    $"cv2.normalize({input}, None, {Int(Math.Min(n.Low, n.High))}, {Int(Math.Max(n.Low, n.High))}, cv2.NORM_MINMAX)",
+                HistogramOperation.Equalize => $"cv2.equalizeHist({input})",
+                _ => $"cv2.createCLAHE(clipLimit={Float(n.ClipLimit)}, tileGridSize=({Int(n.Tiles)}, {Int(n.Tiles)})).apply({input})"
+            };
+            Assign(e, HistogramAdjustNode.OutputPort, expression);
+        });
+
+        Register<HistogramPlotNode>((e, n) =>
+        {
+            e.Use("_histogram_plot");
+            Assign(e, HistogramPlotNode.OutputPort, $"_histogram_plot({e.In(HistogramPlotNode.InputPort)})");
+        });
+    }
+
+    // ---- arithmetic, colour ----
+
+    private static void RegisterArithmeticAndColor()
+    {
+        Register<ArithmeticNode>((e, n) =>
+        {
+            e.Use("_require_same_size");
+            e.Use("_same_channels");
+            string a = e.In(ArithmeticNode.InputA), b = e.In(ArithmeticNode.InputB);
+            string left = e.Temp($"{e.Out(ArithmeticNode.OutputPort)}_a"), right = e.Temp($"{e.Out(ArithmeticNode.OutputPort)}_b");
+            e.Line($"_require_same_size({a}, \"A\", {b}, \"B\")");
+            e.Line($"{left}, {right} = _same_channels({a}, {b})");
+            Assign(e, ArithmeticNode.OutputPort, n.Operation switch
+            {
+                ArithmeticOperation.Add => $"cv2.add({left}, {right})",
+                ArithmeticOperation.Subtract => $"cv2.subtract({left}, {right})",
+                ArithmeticOperation.Difference => $"cv2.absdiff({left}, {right})",
+                ArithmeticOperation.Multiply => $"cv2.multiply({left}, {right}, scale=1.0 / 255)",
+                ArithmeticOperation.Blend => $"cv2.addWeighted({left}, {Float(1 - n.Weight)}, {right}, {Float(n.Weight)}, 0)",
+                ArithmeticOperation.Minimum => $"cv2.min({left}, {right})",
+                _ => $"cv2.max({left}, {right})"
+            });
+        });
+
+        Register<MaskLogicNode>((e, n) =>
+        {
+            e.Use("_require_same_size");
+            string a = e.In(MaskLogicNode.InputA), b = e.In(MaskLogicNode.InputB);
+            e.Line($"_require_same_size({a}, \"A\", {b}, \"B\")");
+            Assign(e, MaskLogicNode.OutputPort, n.Operation switch
+            {
+                MaskLogicOperation.And => $"cv2.bitwise_and({a}, {b})",
+                MaskLogicOperation.Or => $"cv2.bitwise_or({a}, {b})",
+                MaskLogicOperation.Xor => $"cv2.bitwise_xor({a}, {b})",
+                _ => $"cv2.bitwise_and({a}, cv2.bitwise_not({b}))"
+            });
+        });
+
+        Register<InvertNode>((e, n) => Assign(e, InvertNode.OutputPort, $"cv2.bitwise_not({e.In(InvertNode.InputPort)})"));
+
+        Register<ApplyMaskNode>((e, n) =>
+        {
+            e.Use("_require_same_size");
+            string image = e.In(ApplyMaskNode.ImagePort), mask = e.In(ApplyMaskNode.MaskPort), output = e.Out(ApplyMaskNode.OutputPort);
+            e.Line($"_require_same_size({image}, \"Image\", {mask}, \"Mask\")");
+            e.Line($"{output} = np.full_like({image}, {(n.Background == MaskBackground.White ? 255 : 0)})");
+            e.Line($"{output}[{mask} != 0] = {image}[{mask} != 0]");
+        });
+
+        Register<ColorSpaceNode>((e, n) =>
+        {
+            e.Use("_with_channels");
+            Assign(e, ColorSpaceNode.OutputPort,
+                $"cv2.cvtColor(_with_channels({e.In(ColorSpaceNode.InputPort)}, 3), {ColorCode(ColorSpaces.Code(n.Space, n.Direction))})");
+        });
+
+        Register<SplitChannelsNode>((e, n) =>
+        {
+            e.Use("_with_channels");
+            e.Line($"{string.Join(", ", SplitChannelsNode.OutputPorts.Select(e.Out))} = " +
+                   $"cv2.split(_with_channels({e.In(SplitChannelsNode.InputPort)}, 3))");
+        });
+
+        Register<MergeChannelsNode>((e, n) =>
+        {
+            e.Use("_require_same_size");
+            string[] c = MergeChannelsNode.InputPorts.Select(e.In).ToArray();
+            e.Line($"_require_same_size({c[0]}, \"1\", {c[1]}, \"2\")");
+            e.Line($"_require_same_size({c[0]}, \"1\", {c[2]}, \"3\")");
+            Assign(e, MergeChannelsNode.OutputPort, $"cv2.merge([{c[0]}, {c[1]}, {c[2]}])");
+        });
+
+        Register<ColorThresholdNode>((e, n) =>
+        {
+            e.Use("_with_channels");
+            string values = e.Temp($"{e.Out(ColorThresholdNode.OutputPort)}_{n.Space.ToString().ToLowerInvariant()}");
+            e.Line($"{values} = cv2.cvtColor(_with_channels({e.In(ColorThresholdNode.InputPort)}, 3), " +
+                   $"{ColorCode(ColorSpaces.Code(n.Space, ColorDirection.ToSpace))})");
+            (int min2, int max2) = (Math.Min(n.Min2, n.Max2), Math.Max(n.Min2, n.Max2));
+            (int min3, int max3) = (Math.Min(n.Min3, n.Max3), Math.Max(n.Min3, n.Max3));
+            string output = e.Out(ColorThresholdNode.OutputPort);
+            if (n.Space is ColorSpace.Hsv or ColorSpace.Hls && n.Min1 > n.Max1)
+            {
+                // A hue range across 0 (red: 170 .. 10): two ranges, joined.
+                e.Line($"{output} = cv2.bitwise_or(cv2.inRange({values}, (0, {min2}, {min3}), ({n.Max1}, {max2}, {max3})),");
+                e.Line($"    cv2.inRange({values}, ({n.Min1}, {min2}, {min3}), (179, {max2}, {max3})))");
+            }
+            else
+            {
+                (int min1, int max1) = (Math.Min(n.Min1, n.Max1), Math.Max(n.Min1, n.Max1));
+                e.Line($"{output} = cv2.inRange({values}, ({min1}, {min2}, {min3}), ({max1}, {max2}, {max3}))");
+            }
+        });
+    }
+
+    // ---- morphology, noise ----
+
+    private static void RegisterMorphologyAndNoise()
+    {
+        Register<MorphologyNode>((e, n) =>
+        {
+            string operation = n.Operation switch
+            {
+                MorphologyOperation.Erode => "cv2.MORPH_ERODE",
+                MorphologyOperation.Dilate => "cv2.MORPH_DILATE",
+                MorphologyOperation.Open => "cv2.MORPH_OPEN",
+                MorphologyOperation.Close => "cv2.MORPH_CLOSE",
+                MorphologyOperation.Gradient => "cv2.MORPH_GRADIENT",
+                MorphologyOperation.TopHat => "cv2.MORPH_TOPHAT",
+                _ => "cv2.MORPH_BLACKHAT"
+            };
+            string shape = n.Shape switch
+            {
+                StructuringElementShape.Rectangle => "cv2.MORPH_RECT",
+                StructuringElementShape.Ellipse => "cv2.MORPH_ELLIPSE",
+                _ => "cv2.MORPH_CROSS"
+            };
+            string size = Int(2 * n.Radius + 1);
+            Assign(e, MorphologyNode.OutputPort, $"cv2.morphologyEx({e.In(MorphologyNode.InputPort)}, {operation}, " +
+                                                 $"cv2.getStructuringElement({shape}, ({size}, {size})), iterations={Int(n.Iterations)})");
+        });
+
+        Register<FillHolesNode>((e, n) =>
+        {
+            e.Use("_fill_holes");
+            Assign(e, FillHolesNode.OutputPort, $"_fill_holes({e.In(FillHolesNode.InputPort)})");
+        });
+
+        Register<ThinningNode>((e, n) =>
+            Assign(e, ThinningNode.OutputPort, $"cv2.ximgproc.thinning({e.In(ThinningNode.InputPort)}, thinningType=" +
+                                               (n.Method == ThinningMethod.ZhangSuen
+                                                   ? "cv2.ximgproc.THINNING_ZHANGSUEN)"
+                                                   : "cv2.ximgproc.THINNING_GUOHALL)")));
+
+        Register<HitOrMissNode>((e, n) =>
+        {
+            List<int[,]> templates;
+            try
+            {
+                templates = n.Pattern switch
+                {
+                    HitOrMissPattern.IsolatedPoints => [HitOrMissNode.IsolatedPointTemplate()],
+                    HitOrMissPattern.EndPoints => HitOrMissNode.EndPointTemplates(),
+                    _ => n.Rotations
+                        ? HitOrMissNode.WithRotations(HitOrMissNode.ParseKernel(n.CustomKernel))
+                        : [HitOrMissNode.ParseKernel(n.CustomKernel)]
+                };
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            e.Use("_hit_or_miss");
+            string kernels = e.Temp($"{e.Out(HitOrMissNode.OutputPort)}_kernels");
+            e.Line($"{kernels} = [  # 1 = foreground, -1 = background, 0 = any");
+            foreach (int[,] template in templates)
+            {
+                e.Line($"    np.array({Matrix(template, v => Int(v))}, dtype=np.int32),");
+            }
+            e.Line("]");
+            Assign(e, HitOrMissNode.OutputPort, $"_hit_or_miss({e.In(HitOrMissNode.InputPort)}, {kernels})");
+        });
+
+        Register<AddNoiseNode>((e, n) =>
+        {
+            e.Use("_add_noise");
+            Assign(e, AddNoiseNode.OutputPort, $"_add_noise({e.In(AddNoiseNode.InputPort)}, " +
+                                               $"{String(n.Kind.ToString().ToLowerInvariant())}, {Float(n.Sigma)}, {Int(n.Seed)})");
+        });
+
+        Register<SaltAndPepperNode>((e, n) =>
+        {
+            e.Use("_salt_and_pepper");
+            Assign(e, SaltAndPepperNode.OutputPort, $"_salt_and_pepper({e.In(SaltAndPepperNode.InputPort)}, " +
+                                                    $"{Float(n.Amount)}, {Float(n.SaltShare)}, {Int(n.Seed)})");
+        });
+
+        Register<NonLocalMeansNode>((e, n) =>
+        {
+            if (n.SearchRadius < n.PatchRadius)
+            {
+                e.Fail("Search radius must be at least the patch radius.");
+                return;
+            }
+            e.Use("_denoise_nlm");
+            Assign(e, NonLocalMeansNode.OutputPort, $"_denoise_nlm({e.In(NonLocalMeansNode.InputPort)}, " +
+                                                    $"{Float(n.Strength)}, {Float(n.ColourStrength)}, " +
+                                                    $"{Int(2 * n.PatchRadius + 1)}, {Int(2 * n.SearchRadius + 1)})");
+        });
+    }
+
+    // ---- segmentation ----
+
+    private static void RegisterSegmentation()
+    {
+        static string Neighbours(Connectivity c) => c == Connectivity.Four ? "4" : "8";
+
+        Register<KMeansNode>((e, n) =>
+        {
+            e.Use("_kmeans");
+            e.Line($"{e.Out(KMeansNode.LabelsPort)}, {e.Out(KMeansNode.PosterizedPort)} = " +
+                   $"_kmeans({e.In(KMeansNode.InputPort)}, {Int(n.Clusters)}, {Int(n.Attempts)})");
+        });
+
+        Register<RegionGrowingNode>((e, n) =>
+        {
+            List<(int X, int Y)> seeds;
+            try
+            {
+                seeds = PointListText.Parse(n.Seeds, "Seeds");
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            e.Use("_region_growing");
+            Assign(e, RegionGrowingNode.OutputPort, $"_region_growing({e.In(RegionGrowingNode.InputPort)}, " +
+                                                    $"[{string.Join(", ", seeds.Select(s => $"({s.X}, {s.Y})"))}], " +
+                                                    $"{Int(n.Tolerance)}, {Bool(n.Mode == GrowingMode.Fixed)}, {Neighbours(n.Connectivity)})");
+        });
+
+        Register<GrabCutNode>((e, n) =>
+        {
+            e.Use("_grabcut");
+            Assign(e, GrabCutNode.OutputPort, $"_grabcut({e.In(GrabCutNode.InputPort)}, " +
+                                              $"({n.BoxX}, {n.BoxY}, {n.BoxWidth}, {n.BoxHeight}), {Int(n.Iterations)})");
+        });
+
+        Register<SaliencyNode>((e, n) =>
+        {
+            e.Use("_saliency");
+            e.Line($"{e.Out(SaliencyNode.MapPort)}, {e.Out(SaliencyNode.MaskPort)} = _saliency({e.In(SaliencyNode.InputPort)}, " +
+                   (n.Method == SaliencyMethod.SpectralResidual ? "\"spectral_residual\")" : "\"fine_grained\")"));
+        });
+
+        Register<ConnectedComponentsNode>((e, n) =>
+        {
+            string count = e.Temp($"{e.Out(ConnectedComponentsNode.LabelsPort)}_count");
+            e.Line($"{count}, {e.Out(ConnectedComponentsNode.LabelsPort)} = cv2.connectedComponents(" +
+                   $"{e.In(ConnectedComponentsNode.InputPort)}, connectivity={Neighbours(n.Connectivity)}, ltype=cv2.CV_32S)");
+            Assign(e, ConnectedComponentsNode.CountPort, $"float({count} - 1)  # without the background");
+        });
+
+        Register<RemoveSmallObjectsNode>((e, n) =>
+        {
+            e.Use("_remove_small_objects");
+            Assign(e, RemoveSmallObjectsNode.OutputPort, $"_remove_small_objects({e.In(RemoveSmallObjectsNode.InputPort)}, " +
+                                                         $"{Int(n.MinimumArea)}, {Neighbours(n.Connectivity)})");
+        });
+
+        Register<SelectLabelsNode>((e, n) =>
+        {
+            string labels = e.In(SelectLabelsNode.InputPort);
+            Assign(e, SelectLabelsNode.OutputPort, n.Selection == LabelSelection.All
+                ? $"np.where({labels} > 0, 255, 0).astype(np.uint8)"
+                : $"np.where(({labels} >= {Int(Math.Min(n.From, n.To))}) & ({labels} <= {Int(Math.Max(n.From, n.To))}), " +
+                  "255, 0).astype(np.uint8)");
+        });
+
+        Register<ColorizeLabelsNode>((e, n) =>
+        {
+            e.Use("_colorize_labels");
+            Assign(e, ColorizeLabelsNode.OutputPort, $"_colorize_labels({e.In(ColorizeLabelsNode.InputPort)})");
+        });
+
+        Register<DistanceTransformNode>((e, n) =>
+        {
+            e.Use("_distance_transform");
+            (string type, string mask) = n.Metric switch
+            {
+                DistanceMetric.Euclidean => ("cv2.DIST_L2", "cv2.DIST_MASK_PRECISE"),
+                DistanceMetric.CityBlock => ("cv2.DIST_L1", "cv2.DIST_MASK_3"),
+                _ => ("cv2.DIST_C", "cv2.DIST_MASK_3")
+            };
+            e.Line($"{e.Out(DistanceTransformNode.OutputPort)}, {e.Out(DistanceTransformNode.MaxPort)} = " +
+                   $"_distance_transform({e.In(DistanceTransformNode.InputPort)}, {type}, {mask}, {Bool(n.Normalize)}, {Float(n.Scale)})");
+        });
+
+        Register<WatershedNode>((e, n) =>
+        {
+            e.Use("_watershed");
+            Assign(e, WatershedNode.OutputPort, $"_watershed({e.In(WatershedNode.ImagePort)}, {e.In(WatershedNode.SeedsPort)}, " +
+                                                $"{e.In(WatershedNode.MaskPort)})");
+        });
+
+        Register<LabelOverlayNode>((e, n) =>
+        {
+            e.Use("_label_overlay");
+            Assign(e, LabelOverlayNode.OutputPort, $"_label_overlay({e.In(LabelOverlayNode.ImagePort)}, " +
+                                                   $"{e.In(LabelOverlayNode.LabelsPort)}, {Float(n.Opacity)}, {Int(n.Outline)}, {Bool(n.Numbers)})");
+        });
+    }
+
+    // ---- analysis, detection ----
+
+    private static void RegisterAnalysisAndDetection()
+    {
+        Register<CompareNode>((e, n) =>
+        {
+            e.Use("_compare");
+            string[] outputs = [CompareNode.DifferencePort, CompareNode.PsnrPort, CompareNode.SsimPort, CompareNode.MsePort,
+                CompareNode.MaxPort, CompareNode.ChangedPort];
+            e.Line($"{string.Join(", ", outputs.Select(e.Out))} = _compare({e.In(CompareNode.InputA)}, " +
+                   $"{e.In(CompareNode.InputB)}, {Int(n.Tolerance)})");
+        });
+
+        Register<ContoursNode>((e, n) =>
+        {
+            e.Use("_contours_overlay");
+            string shape = n.Shape switch
+            {
+                ContourShape.Contour => "contour",
+                ContourShape.ConvexHull => "convex_hull",
+                ContourShape.Polygon => "polygon",
+                ContourShape.BoundingBox => "bounding_box",
+                ContourShape.RotatedBox => "rotated_box",
+                ContourShape.EnclosingCircle => "enclosing_circle",
+                _ => "ellipse"
+            };
+            string colour = n.Color switch
+            {
+                OverlayColor.PerObject => "None",  // None = every object in its label colour
+                OverlayColor.Red => "(0, 0, 255)",
+                OverlayColor.Green => "(0, 255, 0)",
+                OverlayColor.Blue => "(255, 0, 0)",
+                OverlayColor.Yellow => "(0, 255, 255)",
+                _ => "(255, 255, 255)"
+            };
+            Assign(e, ContoursNode.OutputPort, $"_contours_overlay({e.In(ContoursNode.ImagePort)}, {e.In(ContoursNode.MaskPort)}, " +
+                                               $"\"{shape}\", {colour}, {Int(n.Thickness)}, {Bool(n.Holes)}, {Float(n.Precision)})");
+        });
+
+        Register<MeasureObjectsNode>((e, n) =>
+        {
+            e.Use("_measure_objects");
+            string[] outputs = [MeasureObjectsNode.CountPort, MeasureObjectsNode.TotalAreaPort, MeasureObjectsNode.MeanAreaPort,
+                MeasureObjectsNode.MeanPerimeterPort];
+            e.Line($"{string.Join(", ", outputs.Select(e.Out))} = _measure_objects({e.In(MeasureObjectsNode.InputPort)})");
+        });
+
+        Register<ObjectFeaturesNode>((e, n) =>
+        {
+            e.Use("_object_features");
+            string table = e.Out(ObjectFeaturesNode.TablePort);
+            Assign(e, ObjectFeaturesNode.TablePort, $"_object_features({e.In(ObjectFeaturesNode.InputPort)}, {Bool(n.HuMoments)})");
+            Assign(e, ObjectFeaturesNode.CountPort, $"float(len({table}.rows))");
+        });
+
+        Register<FilterObjectsNode>((e, n) =>
+        {
+            e.Use("_filter_objects");
+            double low = Math.Min(n.Minimum, n.Maximum), high = Math.Max(n.Minimum, n.Maximum);
+            e.Line($"{e.Out(FilterObjectsNode.OutputPort)}, {e.Out(FilterObjectsNode.CountPort)} = _filter_objects(" +
+                   $"{e.In(FilterObjectsNode.LabelsPort)}, {e.In(FilterObjectsNode.TablePort)}, " +
+                   $"{String(FilterObjectsNode.ColumnOf(n.Feature))}, {Float(low)}, {Float(high)})");
+        });
+
+        Register<HoughLinesNode>((e, n) =>
+        {
+            e.Use("_hough_lines");
+            e.Line($"{e.Out(HoughLinesNode.OutputPort)}, {e.Out(HoughLinesNode.CountPort)}, {e.Out(HoughLinesNode.TablePort)} = " +
+                   $"_hough_lines({e.In(HoughLinesNode.EdgesPort)}, {e.In(HoughLinesNode.ImagePort)}, {Int(n.Votes)}, " +
+                   $"{Int(n.MinLength)}, {Int(n.MaxGap)}, {Int(n.Thickness)})");
+        });
+
+        Register<HoughCirclesNode>((e, n) =>
+        {
+            e.Use("_hough_circles");
+            e.Line($"{e.Out(HoughCirclesNode.OutputPort)}, {e.Out(HoughCirclesNode.CountPort)}, {e.Out(HoughCirclesNode.TablePort)} = " +
+                   $"_hough_circles({e.In(HoughCirclesNode.InputPort)}, {Int(n.MinDistance)}, {Int(n.EdgeThreshold)}, " +
+                   $"{Int(n.Votes)}, {Int(n.MinRadius)}, {Int(n.MaxRadius)})");
+        });
+
+        Register<CornersNode>((e, n) =>
+        {
+            e.Use("_corners");
+            e.Line($"{e.Out(CornersNode.OutputPort)}, {e.Out(CornersNode.CountPort)}, {e.Out(CornersNode.TablePort)} = " +
+                   $"_corners({e.In(CornersNode.InputPort)}, {Int(n.MaxCorners)}, {Float(n.Quality)}, {Int(n.MinDistance)}, " +
+                   $"{Bool(n.Method == CornerMethod.Harris)})");
+        });
+
+        Register<TemplateMatchNode>((e, n) =>
+        {
+            e.Use("_template_match");
+            e.Line($"{e.Out(TemplateMatchNode.OutputPort)}, {e.Out(TemplateMatchNode.ScorePort)}, " +
+                   $"{e.Out(TemplateMatchNode.BestPort)}, {e.Out(TemplateMatchNode.TablePort)} = " +
+                   $"_template_match({e.In(TemplateMatchNode.ImagePort)}, {e.In(TemplateMatchNode.TemplatePort)}, " +
+                   $"{Bool(n.Method == MatchMethod.SquaredDifference)}, {Float(n.Threshold)}, {Int(n.MaxMatches)})");
+        });
+    }
+
+    /// <summary>A 2-D array as a nested Python list: [[1, 2, 3], [4, 5, 6]].</summary>
+    private static string Matrix<T>(T[,] values, Func<T, string> format) =>
+        "[" + string.Join(", ", Enumerable.Range(0, values.GetLength(0)).Select(r =>
+            "[" + string.Join(", ", Enumerable.Range(0, values.GetLength(1)).Select(c => format(values[r, c]))) + "]")) + "]";
+
+    /// <summary>The cv2 constant of an OpenCvSharp colour conversion: BGR2HSV -> cv2.COLOR_BGR2HSV.</summary>
+    private static string ColorCode(ColorConversionCodes code) => "cv2.COLOR_" + code; // cv2 keeps OpenCV's own spelling
+}

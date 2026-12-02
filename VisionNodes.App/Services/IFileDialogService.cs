@@ -26,4 +26,7 @@ public interface IFileDialogService
 
     /// <summary>Asks where to export an image (the extension chooses the format). Null when cancelled.</summary>
     Task<string?> SaveImageAsync(string suggestedFileName);
+
+    /// <summary>Where to save an exported Python script (*.py); null = cancelled.</summary>
+    Task<string?> SavePythonAsync(string suggestedFileName);
 }

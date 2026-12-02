@@ -1,0 +1,745 @@
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Groups;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Registry;
+using static VisionNodes.Core.Export.Python.PythonCode;
+
+namespace VisionNodes.Core.Export.Python;
+
+/// <summary>
+/// Turns a selection of nodes into a Python script: <c>def pipeline(inputs) -> dict of results</c>, groups as
+/// functions of their own, the helper functions it needs, and a command line that runs it on a file or a folder.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The shape of the script follows the graph: one block of statements per node, in the order the app evaluates
+/// them, each under a "# Node title" comment. Wires that ENTER the selection become the parameters of pipeline()
+/// (a Load image / Image folder node in the selection too); wires that LEAVE it - or, without such wires, the
+/// outputs nobody inside uses - become the results.
+/// </para>
+/// <para>
+/// The app's rules are kept: a node with an unconnected input is skipped (its outputs are None), a bypassed node
+/// passes its input on. Errors are not swallowed: where the app shows a red node, the script raises.
+/// </para>
+/// </remarks>
+public static class PythonExporter
+{
+    /// <summary>Node types whose script result may differ from the app's, with the reason (highlighted for the user).</summary>
+    public static IReadOnlyDictionary<Type, string> MayDiffer => PythonEmitters.MayDiffer;
+
+    /// <summary>
+    /// Node types with a Python translation. Load image, Image folder, Output and groups are handled by the exporter
+    /// itself (parameters, results, functions).
+    /// </summary>
+    public static IReadOnlyCollection<Type> TranslatedNodeTypes => PythonEmitters.NodeTypes;
+
+    /// <param name="root">The main graph (types are resolved in it, groups included).</param>
+    /// <param name="level">The graph the selection lies in: the main graph or the content of an open group.</param>
+    /// <param name="nodeIds">The selected nodes of <paramref name="level"/>; empty = all of them.</param>
+    /// <exception cref="ArgumentException">Nothing to export.</exception>
+    public static PythonExportResult Export(Graph root, Graph level, IReadOnlyCollection<Guid> nodeIds, NodeRegistry registry,
+        PythonExportOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(level);
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        ArgumentNullException.ThrowIfNull(registry);
+        return new Exporter(root, level, registry, options ?? new PythonExportOptions()).Run(nodeIds);
+    }
+
+    /// <summary>One export: the state collected while the script is written.</summary>
+    private sealed class Exporter(Graph root, Graph level, NodeRegistry registry, PythonExportOptions options)
+    {
+        private readonly GraphSnapshot _snapshot = root.CreateSnapshot();
+        private readonly ScriptParts _parts = new();
+        private readonly Dictionary<Guid, string> _functionNames = new();
+        private readonly List<(GroupNode Group, CodeWriter Code)> _functions = new();
+        private readonly List<PendingNote> _notes = new();
+        private readonly HashSet<string> _moduleNames = new(StringComparer.Ordinal);
+
+        public PythonExportResult Run(IReadOnlyCollection<Guid> nodeIds)
+        {
+            List<Node> members = level.Nodes
+                .Where(n => n is not (GroupInputNode or GroupOutputNode))
+                .Where(n => nodeIds.Count == 0 || nodeIds.Contains(n.Id))
+                .ToList();
+            if (members.Count == 0)
+            {
+                throw new ArgumentException("Nothing to export: select at least one node.", nameof(nodeIds));
+            }
+
+            // Group functions first get their names: no variable anywhere may shadow them.
+            foreach (GroupNode group in Groups(members))
+            {
+                _functionNames[group.Id] = TakeModuleName(group.Name);
+            }
+
+            Pipeline pipeline = WritePipeline(members);
+            CodeWriter? main = options.IncludeCommandLine ? WriteMain(pipeline) : null;
+            return Assemble(pipeline, main, members.Count);
+        }
+
+        // ---- the pipeline function ----
+
+        private sealed record Parameter(string Name, OutputRef Source, PortType Type, string? DefaultPath, string? Filter);
+
+        private sealed record Result(string Name, string Expression, PortType Type, OutputNode? Output);
+
+        private sealed record Pipeline(CodeWriter Code, List<Parameter> Parameters, List<Result> Results);
+
+        private Pipeline WritePipeline(List<Node> members)
+        {
+            var body = new CodeWriter { Indent = 1 };
+            PythonNames names = ScopeNames();
+            var parameters = new List<Parameter>();
+            var parameterOf = new Dictionary<OutputRef, string>();
+
+            // A wire from outside the selection (or a selected Load image / Image folder): a parameter of pipeline().
+            string ParameterFor(OutputRef source, Node sourceNode)
+            {
+                if (parameterOf.TryGetValue(source, out string? existing))
+                {
+                    return existing;
+                }
+                string wanted = sourceNode switch
+                {
+                    LoadImageNode or ImageFolderNode => "image",
+                    GroupInputNode => sourceNode.FindOutput(source.PortId)!.DisplayName,
+                    _ => OutputName(sourceNode, source.PortId)
+                };
+                string name = names.Take(wanted);
+                parameterOf[source] = name;
+                parameters.Add(new Parameter(name, source, TypeOf(source),
+                    sourceNode switch { LoadImageNode load => load.FilePath, ImageFolderNode folder => folder.Folder, _ => null },
+                    (sourceNode as ImageFolderNode)?.Filter));
+                return name;
+            }
+
+            var scope = new Scope(level, members, names, body,
+                Outside: wire => ParameterFor(new OutputRef(wire.SourceNodeId, wire.SourcePortId), level.FindNode(wire.SourceNodeId)!),
+                Source: node => ParameterFor(new OutputRef(node.Id, node.Outputs[0].Id), node),
+                IsPipeline: true);
+            Dictionary<OutputRef, string?> values = WriteScope(scope);
+
+            List<Result> results = Results(members, values, scope.OutputNodes);
+            return new Pipeline(body, parameters, results);
+        }
+
+        /// <summary>
+        /// What pipeline() returns. With an Output node: its image plus every number and table (like the app's batch
+        /// run, which saves the image and writes the numbers into measurements.csv). Without one: what leaves the
+        /// selection through wires - or, when nothing does, every output nobody inside uses.
+        /// </summary>
+        private List<Result> Results(List<Node> members, Dictionary<OutputRef, string?> values, List<(OutputNode Node, string? Expression)> outputs)
+        {
+            var memberIds = members.Select(n => n.Id).ToHashSet();
+            var leaving = level.Connections
+                .Where(c => memberIds.Contains(c.SourceNodeId) && !memberIds.Contains(c.TargetNodeId))
+                .Select(c => new OutputRef(c.SourceNodeId, c.SourcePortId))
+                .ToHashSet();
+            var used = level.Connections
+                .Where(c => memberIds.Contains(c.SourceNodeId) && memberIds.Contains(c.TargetNodeId))
+                .Select(c => new OutputRef(c.SourceNodeId, c.SourcePortId))
+                .ToHashSet();
+
+            var results = new List<Result>();
+            bool withOutput = outputs.Count > 0, anyLeaving = leaving.Count > 0;
+            foreach (Node node in members.Where(n => n is not (LoadImageNode or ImageFolderNode or OutputNode)))
+            {
+                foreach (PortDefinition port in node.Outputs)
+                {
+                    var output = new OutputRef(node.Id, port.Id);
+                    bool wanted = withOutput ? port.Type is PortType.Number or PortType.Table
+                        : anyLeaving ? leaving.Contains(output)
+                        : !used.Contains(output);
+                    if (wanted)
+                    {
+                        string? expression = values.GetValueOrDefault(output);
+                        results.Add(new Result(expression ?? Identifier(OutputName(node, port.Id)), expression ?? "None",
+                            TypeOf(output), null));
+                    }
+                }
+            }
+            foreach ((OutputNode node, string? expression) in outputs)
+            {
+                Connection? feeding = level.GetInputConnection(node.Id, OutputNode.InputPort);
+                PortType type = feeding is null ? PortType.Image : TypeOf(new OutputRef(feeding.SourceNodeId, feeding.SourcePortId));
+                results.Add(new Result(outputs.Count == 1 ? "output" : $"output_{results.Count(r => r.Output is not null) + 1}",
+                    expression ?? "None", type, node));
+            }
+            return results.OrderBy(r => r.Output is null).ToList(); // the Output's image first (a stable sort)
+        }
+
+        // ---- one graph level: the pipeline or a group's content ----
+
+        /// <param name="Outside">The Python expression of a wire coming from outside this scope.</param>
+        /// <param name="Source">For a Load image / Image folder node in the pipeline: the parameter it becomes.</param>
+        private sealed record Scope(Graph Graph, List<Node> Members, PythonNames Names, CodeWriter Code,
+            Func<Connection, string?> Outside, Func<Node, string> Source, bool IsPipeline)
+        {
+            public List<(OutputNode Node, string? Expression)> OutputNodes { get; } = new();
+        }
+
+        /// <summary>
+        /// Writes the statements of every member node, in the app's evaluation order. Returns the Python variable of
+        /// every output (null = None: the app would have no value there).
+        /// </summary>
+        private Dictionary<OutputRef, string?> WriteScope(Scope scope)
+        {
+            var values = new Dictionary<OutputRef, string?>();
+            var memberIds = scope.Members.Select(n => n.Id).ToHashSet();
+            List<Connection> inside = scope.Graph.Connections
+                .Where(c => memberIds.Contains(c.SourceNodeId) && memberIds.Contains(c.TargetNodeId))
+                .ToList();
+
+            string? InputOf(Node node, PortDefinition input)
+            {
+                Connection? wire = scope.Graph.GetInputConnection(node.Id, input.Id);
+                return wire is null ? null
+                    : memberIds.Contains(wire.SourceNodeId) ? values[new OutputRef(wire.SourceNodeId, wire.SourcePortId)]
+                    : scope.Outside(wire);
+            }
+
+            bool first = true;
+            foreach (Node node in TopologicalSort.Layers(scope.Members, inside).SelectMany(layer => layer))
+            {
+                if (node is LoadImageNode or ImageFolderNode && scope.IsPipeline)
+                {
+                    values[new OutputRef(node.Id, node.Outputs[0].Id)] = scope.Source(node); // a parameter: nothing to compute
+                    continue;
+                }
+                if (!first)
+                {
+                    scope.Code.Line();
+                }
+                first = false;
+                int start = scope.Code.Count + 1;
+                WriteNode(scope, node, port => InputOf(node, port), values);
+                int end = scope.Code.Count;
+
+                if (node is not GroupNode && !node.IsBypassed && PythonEmitters.Find(node)?.MayDiffer is { } reason)
+                {
+                    _notes.Add(new PendingNote(PythonNoteKind.MayDiffer, $"{TitleOf(node)}: {reason}", scope.Code, start, end));
+                }
+            }
+            return values;
+        }
+
+        private void WriteNode(Scope scope, Node node, Func<PortDefinition, string?> inputOf, Dictionary<OutputRef, string?> values)
+        {
+            CodeWriter code = scope.Code;
+            string title = TitleOf(node);
+            Dictionary<string, string> outputs = node.Outputs.ToDictionary(p => p.Id, p => scope.Names.Take(OutputName(node, p.Id)));
+            void SetAll(string? expression)
+            {
+                foreach (PortDefinition port in node.Outputs)
+                {
+                    values[new OutputRef(node.Id, port.Id)] = expression is null ? null : outputs[port.Id];
+                }
+            }
+
+            switch (node)
+            {
+                case OutputNode output when scope.IsPipeline:
+                    scope.OutputNodes.Add((output, inputOf(output.Inputs[0])));
+                    code.Line($"# {CommentText(title)}: returned as \"output\"");
+                    return;
+
+                case OutputNode:
+                    code.Line("# Output (inside a group: only the main graph's Output counts - left out)");
+                    return;
+
+                case LoadImageNode load:
+                    code.Line($"# {CommentText(title)}");
+                    _parts.UseHelper("_read_image");
+                    code.Line($"{outputs[LoadImageNode.OutputPort]} = _read_image({String(load.FilePath)})");
+                    SetAll("read");
+                    return;
+
+                case ImageFolderNode folder:
+                    code.Line($"# {CommentText(title)} (inside a group: the image the app previews)");
+                    _parts.UseHelper("_read_image");
+                    _parts.UseHelper("_image_files");
+                    code.Line($"{outputs[ImageFolderNode.OutputPort]} = _read_image(_image_files({String(folder.Folder)}, " +
+                              $"{String(folder.Filter)})[{Int(folder.PreviewIndex - 1)}])");
+                    SetAll("read");
+                    return;
+            }
+
+            if (node.IsBypassed)
+            {
+                code.Line($"# {CommentText(title)} - bypassed: passes its input on unchanged");
+                foreach (PortDefinition port in node.Outputs)
+                {
+                    PortDefinition? through = node.GetBypassInput(port);
+                    string? source = through is null ? null : inputOf(through);
+                    code.Line($"{outputs[port.Id]} = {source ?? "None"}");
+                    values[new OutputRef(node.Id, port.Id)] = source is null ? null : outputs[port.Id];
+                }
+                return;
+            }
+
+            // A group is not skipped as a whole: in the app only the nodes inside that use the missing input are.
+            if (node is GroupNode group)
+            {
+                foreach (PortDefinition input in group.Inputs.Where(input => inputOf(input) is null))
+                {
+                    _notes.Add(new PendingNote(PythonNoteKind.Warning,
+                        $"{title}: input '{input.DisplayName}' has no value - the call passes None, and nodes inside that use it " +
+                        "fail in Python (the app skips them).", code, code.Count + 1, code.Count + 2));
+                }
+                WriteGroupCall(scope, group, inputOf, outputs);
+                SetAll("called");
+                return;
+            }
+
+            // An input without a value: the app skips the node - so does the script.
+            PortDefinition? missing = node.Inputs.FirstOrDefault(input => inputOf(input) is null);
+            if (missing is not null)
+            {
+                code.Line($"# {CommentText(title)} - skipped: input '{CommentText(missing.DisplayName)}' has no value");
+                code.Line($"{string.Join(" = ", node.Outputs.Select(p => outputs[p.Id]))} = None");
+                SetAll(null);
+                _notes.Add(new PendingNote(PythonNoteKind.Warning,
+                    $"{title}: input '{missing.DisplayName}' has no value (not connected), so the node is skipped - its outputs are None.",
+                    code, code.Count - 1, code.Count));
+                return;
+            }
+
+            code.Line($"# {CommentText(title)}");
+            PythonEmitter? emitter = PythonEmitters.Find(node);
+            if (emitter is null)
+            {
+                code.Line($"raise NotImplementedError({String($"'{title}' has no Python translation yet.")})");
+                _notes.Add(new PendingNote(PythonNoteKind.Warning, $"{title}: no Python translation - the script raises there.",
+                    code, code.Count, code.Count));
+                SetAll(null);
+                return;
+            }
+            var context = new NodeEmitContext(node, port => inputOf(node.FindInput(port)!)!, port => outputs[port], _parts, scope.Names);
+            emitter.Emit(context, node);
+            // Said in the code too, not only in the window: the script may be read long after it was exported.
+            if ((emitter.MayDiffer ?? context.MayDifferReason) is { } differs)
+            {
+                code.Line($"# NOTE: the result may differ slightly from the app's: {CommentText(differs)}");
+            }
+            code.AddLines(context.Lines);
+            SetAll("computed");
+            if (context.MayDifferReason is { } why && emitter.MayDiffer is null)
+            {
+                _notes.Add(new PendingNote(PythonNoteKind.MayDiffer, $"{title}: {why}", code, code.Count - context.Lines.Count + 1, code.Count));
+            }
+        }
+
+        // ---- groups ----
+
+        private void WriteGroupCall(Scope scope, GroupNode group, Func<PortDefinition, string?> inputOf, Dictionary<string, string> outputs)
+        {
+            string function = FunctionOf(group);
+            var arguments = new List<string>();
+            foreach (PortDefinition input in group.Inputs)
+            {
+                string? value = inputOf(input);
+                arguments.Add(value ?? "None");
+            }
+            string call = $"{function}({string.Join(", ", arguments)})";
+            scope.Code.Line($"# {CommentText(group.Name)} (group)");
+            scope.Code.Line(group.Outputs.Count == 0
+                ? call
+                : $"{string.Join(", ", group.Outputs.Select(p => outputs[p.Id]))} = {call}");
+        }
+
+        /// <summary>The function of a group - written the first time it is needed (its inner groups before it).</summary>
+        private string FunctionOf(GroupNode group)
+        {
+            string name = _functionNames[group.Id];
+            if (_functions.Any(f => f.Group.Id == group.Id))
+            {
+                return name;
+            }
+
+            var body = new CodeWriter { Indent = 1 };
+            PythonNames names = ScopeNames();
+            Dictionary<string, string> parameters = group.Inputs.ToDictionary(p => p.Id, p => names.Take(p.DisplayName));
+            List<Node> members = group.Inner.Nodes.Where(n => n is not (GroupInputNode or GroupOutputNode)).ToList();
+            var scope = new Scope(group.Inner, members, names, body,
+                Outside: wire => wire.SourceNodeId == group.InputNode.Id ? parameters[wire.SourcePortId] : null,
+                Source: _ => throw new InvalidOperationException("Not in the pipeline."),
+                IsPipeline: false);
+            Dictionary<OutputRef, string?> values = WriteScope(scope);
+
+            List<string> returned = group.Outputs.Select(port =>
+            {
+                Connection? wire = group.Inner.GetInputConnection(group.OutputNode.Id, port.Id);
+                return wire is null ? "None"
+                    : wire.SourceNodeId == group.InputNode.Id ? parameters[wire.SourcePortId]
+                    : values.GetValueOrDefault(new OutputRef(wire.SourceNodeId, wire.SourcePortId)) ?? "None";
+            }).ToList();
+
+            var function = new CodeWriter();
+            function.Line($"def {name}({string.Join(", ", parameters.Values)}):");
+            function.Indent = 1;
+            var doc = new List<string> { $"Group '{CommentText(group.Name)}' of the VisionNodes graph ({members.Count} node{(members.Count == 1 ? "" : "s")})." };
+            if (group.Inputs.Count > 0)
+            {
+                doc.Add("");
+                doc.Add("Args:");
+                doc.AddRange(group.Inputs.Select(p =>
+                    $"    {parameters[p.Id]}: {TypeText(p.Type)} - the group's input '{CommentText(p.DisplayName)}'."));
+            }
+            if (group.Outputs.Count > 0)
+            {
+                doc.Add("");
+                doc.Add(group.Outputs.Count == 1 ? "Returns:" : "Returns, in this order:");
+                doc.AddRange(group.Outputs.Select(p => $"    {CommentText(p.DisplayName)}: {TypeText(TypeOf(new OutputRef(group.Id, p.Id)))}."));
+            }
+            function.Docstring(doc);
+            foreach (string line in body.Lines)
+            {
+                AppendRaw(function, line);
+            }
+            if (returned.Count > 0)
+            {
+                function.Line();
+                function.Line(returned.Count == 1 ? $"return {returned[0]}" : $"return {string.Join(", ", returned)}");
+            }
+            // Notes recorded against the body: move them to the function (the body starts after def + docstring).
+            int offset = function.Count - body.Count - (returned.Count > 0 ? 2 : 0);
+            for (int i = 0; i < _notes.Count; i++)
+            {
+                if (_notes[i].Code == body)
+                {
+                    _notes[i] = _notes[i] with { Code = function, First = _notes[i].First + offset, Last = _notes[i].Last + offset };
+                }
+            }
+            _functions.Add((group, function));
+            return name;
+        }
+
+        // ---- the command line ----
+
+        private CodeWriter WriteMain(Pipeline pipeline)
+        {
+            var code = new CodeWriter();
+            code.Line("def main():");
+            code.Indent = 1;
+            List<Parameter> fromFiles = pipeline.Parameters.Where(p => p.Type.IsImageChain()).ToList();
+            List<Parameter> notFromFiles = pipeline.Parameters.Where(p => !p.Type.IsImageChain()).ToList();
+            if (notFromFiles.Count > 0)
+            {
+                code.Line($"raise SystemExit({String(
+                    $"pipeline() also needs {string.Join(", ", notFromFiles.Select(p => $"'{p.Name}' ({TypeText(p.Type)})"))}, " +
+                    "which cannot be read from an image file - call pipeline() from your own code.")})");
+                return code;
+            }
+            _parts.Import("import argparse");
+            _parts.UseHelper("_read_image");
+            _parts.UseHelper("_image_files");
+            _parts.UseHelper("_write_image");
+            _parts.Import("from pathlib import Path");
+
+            Parameter? batch = fromFiles.FirstOrDefault();
+            OutputNode? outputNode = pipeline.Results.FirstOrDefault(r => r.Output is not null)?.Output;
+            code.Line("parser = argparse.ArgumentParser(description=\"Runs the exported VisionNodes pipeline on one image \"");
+            code.Line("                                              \"or on every image of a folder.\")");
+            if (batch is not null)
+            {
+                code.Line($"parser.add_argument(\"{batch.Name}\", nargs=\"?\", default={String(batch.DefaultPath)},");
+                code.Line("                    help=\"an image file, or a folder of images\")");
+            }
+            foreach (Parameter extra in fromFiles.Skip(1))
+            {
+                code.Line($"parser.add_argument(\"--{extra.Name}\", default={String(extra.DefaultPath)},");
+                code.Line($"                    help=\"image file for '{extra.Name}' (the same for every image)\")");
+            }
+            code.Line($"parser.add_argument(\"-o\", \"--output\", default={String(outputNode?.Folder ?? "results")},");
+            code.Line("                    help=\"folder for the results (created when missing)\")");
+            code.Line("args = parser.parse_args()");
+            foreach (Parameter parameter in fromFiles)
+            {
+                string argument = $"args.{parameter.Name}";
+                code.Line($"if {argument} is None:");
+                code.Line($"    parser.error(\"give an image for '{parameter.Name}'\")");
+            }
+            if (batch is not null)
+            {
+                code.Line($"files = _image_files(args.{batch.Name}, {String(batch.Filter ?? "")})");
+                code.Line("if not files:");
+                code.Line("    parser.error(\"no images found\")");
+            }
+            else
+            {
+                code.Line("files = [Path(\"result\")]  # nothing to read: the pipeline runs once");
+            }
+            foreach (Parameter extra in fromFiles.Skip(1))
+            {
+                code.Line($"{extra.Name} = _read_image(args.{extra.Name})");
+            }
+            code.Line("folder = Path(args.output)");
+            code.Line("digits = len(str(len(files)))");
+            code.Line("measurements = []");
+            code.Line("for index, path in enumerate(files, start=1):");
+            code.Indent = 2;
+            string arguments = string.Join(", ", fromFiles.Select((p, i) => i == 0 ? "_read_image(path)" : p.Name));
+            code.Line($"results = pipeline({arguments})");
+            code.Line("numbers = {\"file\": path.name}");
+            code.Line("for name, value in results.items():");
+            code.Indent = 3;
+            code.Line("if value is None:");
+            code.Line("    continue");
+            if (outputNode is not null)
+            {
+                // The Output node's batch settings: file name pattern and format, as the app's batch run.
+                string extension = Batch.BatchPlan.ExtensionOf(outputNode.Format);
+                code.Line("if name == \"output\":");
+                code.Line($"    file_name = ({String(outputNode.FileName)}.replace(\"{{name}}\", path.stem)");
+                code.Line("                 .replace(\"{ext}\", path.suffix.lstrip(\".\"))");
+                code.Line($"                 .replace(\"{{index}}\", str(index).zfill(digits))) + {String(extension)}");
+                code.Line("    _write_image(folder / file_name, value)");
+                code.Line("elif isinstance(value, np.ndarray):");
+            }
+            else
+            {
+                code.Line("if isinstance(value, np.ndarray):");
+            }
+            code.Line("    _write_image(folder / f\"{path.stem}_{name}.png\", value)");
+            if (_parts.Helpers.Any(h => h.Name == "Table"))
+            {
+                _parts.UseHelper("_write_table");
+                code.Line("elif isinstance(value, Table):");
+                code.Line("    _write_table(folder / f\"{path.stem}_{name}.csv\", value)");
+            }
+            code.Line("else:");
+            code.Line("    numbers[name] = value");
+            code.Indent = 2;
+            code.Line("if len(numbers) > 1:");
+            code.Line("    measurements.append(numbers)");
+            code.Line("print(f\"{index}/{len(files)}: {path.name}\")");
+            code.Indent = 1;
+            code.Line("if measurements:");
+            _parts.Import("import csv");
+            code.Line("    folder.mkdir(parents=True, exist_ok=True)");
+            code.Line("    with open(folder / \"measurements.csv\", \"w\", newline=\"\", encoding=\"utf-8\") as file:");
+            code.Line("        writer = csv.DictWriter(file, fieldnames=list(measurements[0]))");
+            code.Line("        writer.writeheader()");
+            code.Line("        writer.writerows(measurements)");
+            return code;
+        }
+
+        // ---- putting the script together ----
+
+        private PythonExportResult Assemble(Pipeline pipeline, CodeWriter? main, int nodeCount)
+        {
+            var script = new CodeWriter();
+            script.Docstring(Header(pipeline, nodeCount));
+            script.Line();
+
+            // Imports: the standard library first, then the libraries (PEP 8 order).
+            // ("import x" before "from x import y", each alphabetically - the order isort and most style guides use)
+            string[] standard = _parts.Imports.Where(i => !i.Contains("cv2") && !i.Contains("numpy"))
+                .OrderBy(i => i.StartsWith("from ", StringComparison.Ordinal)).ThenBy(i => i, StringComparer.Ordinal).ToArray();
+            script.AddLines(standard);
+            if (standard.Length > 0)
+            {
+                script.Line();
+            }
+            script.AddLines(_parts.Imports.Where(i => i.Contains("cv2") || i.Contains("numpy")));
+
+            var offsets = new Dictionary<CodeWriter, int>();
+            foreach (PythonHelper helper in _parts.Helpers)
+            {
+                script.Line();
+                script.Line();
+                script.Block(helper.Code);
+            }
+            foreach ((GroupNode _, CodeWriter function) in _functions)
+            {
+                script.Line();
+                script.Line();
+                offsets[function] = script.Count;
+                foreach (string line in function.Lines)
+                {
+                    AppendRaw(script, line);
+                }
+            }
+
+            script.Line();
+            script.Line();
+            script.Line($"def pipeline({string.Join(", ", pipeline.Parameters.Select(p => p.Name))}):");
+            script.Indent = 1;
+            script.Docstring(PipelineDoc(pipeline));
+            offsets[pipeline.Code] = script.Count;
+            foreach (string line in pipeline.Code.Lines)
+            {
+                AppendRaw(script, line);
+            }
+            script.Line();
+            if (pipeline.Results.Count == 0)
+            {
+                script.Line("return {}");
+            }
+            else
+            {
+                script.Line("return {");
+                foreach (Result result in pipeline.Results)
+                {
+                    script.Line($"    {String(result.Name)}: {result.Expression},");
+                }
+                script.Line("}");
+            }
+            script.Indent = 0;
+
+            if (main is not null)
+            {
+                script.Line();
+                script.Line();
+                foreach (string line in main.Lines)
+                {
+                    AppendRaw(script, line);
+                }
+                script.Line();
+                script.Line();
+                script.Line("if __name__ == \"__main__\":");
+                script.Line("    main()");
+            }
+
+            var notes = new List<PythonExportNote>
+            {
+                new(PythonNoteKind.Info,
+                    $"pipeline({string.Join(", ", pipeline.Parameters.Select(p => p.Name))}) returns " +
+                    (pipeline.Results.Count == 0 ? "nothing." : string.Join(", ", pipeline.Results.Select(r => $"\"{r.Name}\"")) + "."),
+                    [])
+            };
+            notes.AddRange(_notes.Select(n => new PythonExportNote(n.Kind, n.Message,
+                offsets.TryGetValue(n.Code, out int offset) ? [(n.First + offset, n.Last + offset)] : [])));
+            if (_parts.Helpers.Any(h => h.Code.Contains("cv2.ximgproc") || h.Code.Contains("cv2.saliency") || h.Code.Contains("cv2.quality"))
+                || pipeline.Code.Lines.Concat(_functions.SelectMany(f => f.Code.Lines)).Any(l => l.Contains("cv2.ximgproc")))
+            {
+                notes.Add(new PythonExportNote(PythonNoteKind.Info,
+                    "Needs opencv-contrib-python (the extra modules), not only opencv-python.", []));
+            }
+            return new PythonExportResult(string.Join("\n", script.Lines) + "\n", notes);
+        }
+
+        private List<string> Header(Pipeline pipeline, int nodeCount)
+        {
+            var lines = new List<string>
+            {
+                $"VisionNodes pipeline ({nodeCount} node{(nodeCount == 1 ? "" : "s")}), exported on {DateTime.Now:yyyy-MM-dd}.",
+                "",
+                "Requires Python 3.9+, numpy and opencv-contrib-python (pip install numpy opencv-contrib-python).",
+                $"Written and tested with {PythonExportVersions.TestedWith} - the same OpenCV",
+                "version as the app, so the results are the same pixels (except where a comment says otherwise)."
+            };
+            if (options.IncludeCommandLine)
+            {
+                string input = pipeline.Parameters.Any(p => p.Type.IsImageChain()) ? " photos/" : "";
+                lines.Add("");
+                lines.Add("Command line:");
+                lines.Add($"    python script.py{input} -o results");
+                lines.Add("From your own code:");
+                lines.Add($"    results = pipeline({string.Join(", ", pipeline.Parameters.Select(p => p.Name))})");
+            }
+            return lines;
+        }
+
+        private List<string> PipelineDoc(Pipeline pipeline)
+        {
+            var doc = new List<string> { "The exported part of the VisionNodes graph." };
+            if (pipeline.Parameters.Count > 0)
+            {
+                doc.Add("");
+                doc.Add("Args:");
+                doc.AddRange(pipeline.Parameters.Select(p => $"    {p.Name}: {TypeText(p.Type)}."));
+            }
+            doc.Add("");
+            doc.Add("Returns:");
+            doc.Add(pipeline.Results.Count == 0 ? "    An empty dict." : "    A dict:");
+            doc.AddRange(pipeline.Results.Select(r => $"    \"{r.Name}\": {TypeText(r.Type)}" +
+                                                       (r.Output is not null ? " - what the Output node shows." : ".")));
+            doc.Add("    A value is None where the app has none (a skipped node).");
+            return doc;
+        }
+
+        // ---- names and types ----
+
+        private string TitleOf(Node node) =>
+            node is GroupNode group ? group.Name
+            : registry.Nodes.FirstOrDefault(d => d.NodeType == node.GetType())?.DisplayName ?? node.GetType().Name;
+
+        /// <summary>"gaussian_blur" for a node with one output, "otsu_threshold_mask" for one with several.</summary>
+        private string OutputName(Node node, string portId)
+        {
+            string title = TitleOf(node);
+            return node.Outputs.Count == 1 && node is not GroupNode
+                ? title
+                : $"{title} {node.FindOutput(portId)!.DisplayName}";
+        }
+
+        /// <summary>The type that really flows there, from the expanded main graph.</summary>
+        private PortType TypeOf(OutputRef output)
+        {
+            OutputRef real = _snapshot.ResolveAlias(output);
+            if (_snapshot.Nodes.Any(n => n.Id == real.NodeId))
+            {
+                return _snapshot.GetOutputType(real.NodeId, real.PortId);
+            }
+            Graph? graph = GraphContaining(root, output.NodeId);
+            return graph?.GetOutputType(output.NodeId, output.PortId) ?? PortType.Image;
+        }
+
+        private static Graph? GraphContaining(Graph graph, Guid nodeId) =>
+            graph.FindNode(nodeId) is not null
+                ? graph
+                : graph.Nodes.OfType<GroupNode>().Select(g => GraphContaining(g.Inner, nodeId)).FirstOrDefault(found => found is not null);
+
+        private static string TypeText(PortType type) => type switch
+        {
+            PortType.Image => "image (uint8; H x W x 3 BGR colour, or H x W gray)",
+            PortType.GrayImage => "gray image (uint8, H x W)",
+            PortType.BinaryMask => "mask (uint8, H x W, 0 or 255)",
+            PortType.Labels => "label map (int32, H x W; 0 = background)",
+            PortType.Number => "number (float)",
+            _ => "table (Table: columns, rows)"
+        };
+
+        /// <summary>A fresh scope's names: nothing may shadow the module's functions.</summary>
+        private PythonNames ScopeNames()
+        {
+            var names = new PythonNames();
+            foreach (string name in _moduleNames)
+            {
+                names.Reserve(name);
+            }
+            return names;
+        }
+
+        private string TakeModuleName(string wanted)
+        {
+            var names = new PythonNames();
+            foreach (string used in _moduleNames)
+            {
+                names.Reserve(used);
+            }
+            string name = names.Take(wanted);
+            _moduleNames.Add(name);
+            return name;
+        }
+
+        private static IEnumerable<GroupNode> Groups(IEnumerable<Node> nodes) =>
+            nodes.OfType<GroupNode>().SelectMany(g => Groups(g.Inner.Nodes).Prepend(g));
+
+        // A line that already carries its indentation (copied from another writer) - written as it is.
+        private static void AppendRaw(CodeWriter target, string line)
+        {
+            int indent = target.Indent;
+            target.Indent = 0;
+            target.Line(line);
+            target.Indent = indent;
+        }
+    }
+
+    /// <summary>A note whose lines are known relative to one writer until the script is put together.</summary>
+    private sealed record PendingNote(PythonNoteKind Kind, string Message, CodeWriter Code, int First, int Last);
+}

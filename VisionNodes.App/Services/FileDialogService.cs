@@ -84,6 +84,19 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         return file?.TryGetLocalPath();
     }
 
+    public async Task<string?> SavePythonAsync(string suggestedFileName)
+    {
+        IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save Python script",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = "py",
+            ShowOverwritePrompt = true,
+            FileTypeChoices = [new FilePickerFileType("Python script") { Patterns = ["*.py"], MimeTypes = ["text/x-python"] }]
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<string?> SaveProjectAsync(string suggestedFileName)
     {
         IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

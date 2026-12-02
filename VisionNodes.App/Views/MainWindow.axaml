@@ -37,6 +37,7 @@
         <KeyBinding Gesture="Ctrl+Y" Command="{Binding Editor.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding Editor.RedoCommand}" />
         <KeyBinding Gesture="Ctrl+E" Command="{Binding Editor.ExportImageCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+E" Command="{Binding Editor.ExportPythonCommand}" />
         <!-- A focused TextBox handles its own Ctrl+C/X/V (text) first, like Ctrl+Z. -->
         <KeyBinding Gesture="Ctrl+C" Command="{Binding Editor.CopySelectionCommand}" />
         <KeyBinding Gesture="Ctrl+X" Command="{Binding Editor.CutSelectionCommand}" />
@@ -82,6 +83,8 @@
                 <MenuItem Header="Open _image..." Command="{Binding OpenImageCommand}" />
                 <!-- No CommandParameter = null = "export what the preview shows". -->
                 <MenuItem Header="_Export image..." Command="{Binding Editor.ExportImageCommand}" InputGesture="Ctrl+E" />
+                <MenuItem Header="Export to _Python..." Command="{Binding Editor.ExportPythonCommand}" InputGesture="Ctrl+Shift+E"
+                          ToolTip.Tip="The selected nodes - or the whole graph - as a Python script (OpenCV + numpy)" />
             </MenuItem>
             <MenuItem Header="_Edit">
                 <!-- The headers come from the history: "Undo Add Gaussian blur". -->

@@ -38,7 +38,7 @@ public partial class App : Application
                 // NOT with the program - built-in templates are part of the program, own ones are the user's data.
                 new UserTemplateStore(Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
-                new TemplateDialogService(window), new CompareWindowService(window));
+                new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window));
             desktop.MainWindow = window;
         }
 

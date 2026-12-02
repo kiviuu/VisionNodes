@@ -125,7 +125,7 @@ public sealed class HitOrMissNode : Node
         }
     }
 
-    private static int[,] IsolatedPointTemplate() => new[,]
+    internal static int[,] IsolatedPointTemplate() => new[,]
     {
         { -1, -1, -1 },
         { -1,  1, -1 },
@@ -133,7 +133,7 @@ public sealed class HitOrMissNode : Node
     };
 
     /// <summary>Centre on, exactly one of the 8 neighbours on: one template per neighbour position.</summary>
-    private static List<int[,]> EndPointTemplates()
+    internal static List<int[,]> EndPointTemplates()
     {
         var templates = new List<int[,]>();
         for (int row = 0; row < 3; row++)
@@ -152,7 +152,7 @@ public sealed class HitOrMissNode : Node
         return templates;
     }
 
-    private static List<int[,]> WithRotations(int[,] template)
+    internal static List<int[,]> WithRotations(int[,] template)
     {
         var templates = new List<int[,]> { template };
         for (int i = 0; i < 3; i++)
