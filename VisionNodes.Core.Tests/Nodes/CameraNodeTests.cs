@@ -70,6 +70,26 @@ public sealed class CameraNodeTests : IDisposable
     }
 
     [Fact]
+    public void Diagnostics_NameTheCamerasThatOpen_AndThePermission()
+    {
+        Assert.StartsWith("No other camera opens either (tried 0-4).", CameraDiagnostics.Describe(0, [], "Hint."));
+        Assert.Contains("Set Camera to 1", CameraDiagnostics.Describe(0, [1], "Hint."));
+        Assert.Contains("do open: 0, 2", CameraDiagnostics.Describe(1, [0, 2], "Hint."));
+        Assert.EndsWith("Hint.", CameraDiagnostics.Describe(0, [1], "Hint."));
+        Assert.NotEmpty(CameraDiagnostics.PermissionHint()); // the text depends on the system the tests run on
+    }
+
+    [Fact]
+    public void Diagnostics_OnLinux_TellMissing_FromForbidden()
+    {
+        Assert.Contains("is the camera connected", CameraDiagnostics.DescribeLinux(0, new Dictionary<int, bool>()));
+        Assert.Contains("'video' group", CameraDiagnostics.DescribeLinux(0, new Dictionary<int, bool> { [0] = false }));
+        Assert.Contains("There is no /dev/video2. Camera devices: 0, 1",
+            CameraDiagnostics.DescribeLinux(2, new Dictionary<int, bool> { [1] = true, [0] = true }));
+        Assert.Contains("metadata device", CameraDiagnostics.DescribeLinux(1, new Dictionary<int, bool> { [0] = true, [1] = true }));
+    }
+
+    [Fact]
     public void BatchRun_RefusesACamera()
     {
         var graph = new Graph();

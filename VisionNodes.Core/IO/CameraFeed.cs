@@ -224,7 +224,15 @@ public static class CameraFeeds
         }
         // Outside the lock: stopping can wait for the driver; other cameras must not wait for it.
         replaced?.Dispose();
-        return feed.GetFrame(OpenTimeout, cancellationToken);
+        try
+        {
+            return feed.GetFrame(OpenTimeout, cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // "Cannot be opened" alone does not help: say which cameras DO open and where the permission is.
+            throw new InvalidOperationException($"{ex.Message} {CameraDiagnostics.Explain(device)}", ex);
+        }
     }
 
     private static VideoCapture Open(int device, Size requested)

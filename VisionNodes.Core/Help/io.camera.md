@@ -16,7 +16,8 @@ A live camera picture as the source of the pipeline. The editor recomputes the w
 - The camera is released a few seconds after nobody shows it live any more, and when the app closes.
 
 ## Tips
-- A camera can be used by one application at a time: close video calls first. When the camera fails, the node shows why; fix the cause and switch Live off and on to try again.
+- A camera can be used by one application at a time: close video calls first.
+- When the camera fails, the node says which other cameras DO open (it tries cameras 0-4 for a moment; on Linux it lists /dev/video*) and where the system's camera permission is: Windows Settings > Privacy & security > Camera ("Let desktop apps access your camera"), macOS System Settings > Privacy & Security > Camera, on Linux the 'video' group. Fix the cause and switch Live off and on to try again.
 - A batch run cannot use a camera. Record a video and use the **Video** node to process its frames.
 - The Python export of a graph with a camera runs live too: it shows the result in a window (Esc or q quits).
 - [OpenCV: VideoCapture](https://docs.opencv.org/4.x/d8/dfe/classcv_1_1VideoCapture.html)
