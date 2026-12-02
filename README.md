@@ -66,6 +66,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Compare window: two images side by side, with a wipe slider or as a difference map
 * [x] Reset button for every changed parameter
 * [x] Built-in help page for every node (F1) and a getting started guide
+* [x] Splash screen and an About window with the version, the license and all third-party licenses
 
 ### Projects and templates
 
@@ -240,15 +241,14 @@ VisionNodes/
 
 * [ ] Python export of the data set writer (split, augmentation, YOLO / COCO files)
 * [ ] Manual correction of the annotations before they are written (remove / add boxes)
-* [ ] About window with the version and the third-party licenses
 * [ ] Log file for errors
 * [ ] Example projects and screenshots in this README
 * [ ] Live camera source (back once the live preview is fluent)
+* [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 
 ### Under consideration
 
 * Command-line runner for saved projects (batch runs without the UI)
-* Self-contained builds and installers for Windows, macOS and Linux
 * A node with the user's own Python code (run in a separate process)
 * A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
 * Measuring a pipeline against ground truth (precision / recall / IoU) and parameter sweeps

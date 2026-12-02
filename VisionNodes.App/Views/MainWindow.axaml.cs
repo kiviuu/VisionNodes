@@ -158,6 +158,22 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Help > About: a modal window (ShowDialog) over this one. "async void": an event handler.</summary>
+    private async void OnAbout(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await new AboutWindow().ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is MainViewModel viewModel)
+            {
+                viewModel.Editor.StatusText = $"Error: {ex.Message}";
+            }
+        }
+    }
+
     // Preview toolbar: the zoom belongs to the viewer control itself, so the buttons just call it.
     private void OnPreviewFit(object? sender, RoutedEventArgs e) => PreviewViewer.ZoomToFit();
 

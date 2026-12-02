@@ -15,6 +15,18 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
+  <!--
+    The license and the third-party notices (they live in the repository root, one copy for everything):
+    - compiled in, for the About window (resource names "VisionNodes.Legal.<file>"),
+    - copied next to the .exe, so every build and every release package carries them (the licenses require it).
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\LICENSE.md;..\THIRD-PARTY-NOTICES.md" LogicalName="VisionNodes.Legal.%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="..\licenses\*.txt" LogicalName="VisionNodes.Legal.licenses.%(Filename)%(Extension)" Visible="false" />
+    <None Include="..\LICENSE.md;..\THIRD-PARTY-NOTICES.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\licenses\*.txt" Link="licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.0" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />

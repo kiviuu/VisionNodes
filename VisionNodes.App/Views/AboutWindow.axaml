@@ -1,0 +1,58 @@
+<!--
+  About VisionNodes: the splash screen's facts (logo, version, author) plus the license and the third-party notices.
+  The notices are not decoration: the components' licenses (MIT, Apache-2.0, LGPL...) require that users can read them.
+-->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.AboutWindow"
+        x:DataType="vm:AboutViewModel"
+        Title="About VisionNodes"
+        Width="760" Height="640" MinWidth="520" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Icon="/Assets/Branding/visionnodes.ico">
+
+    <DockPanel Margin="16">
+        <!-- Header: logo and the facts, like the splash screen. -->
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*">
+            <Image Width="128" Height="128" Source="/Assets/Branding/visionnodes-logo.png"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" VerticalAlignment="Top" />
+            <StackPanel Grid.Column="1" Margin="16,4,0,0" Spacing="2">
+                <TextBlock Text="{Binding Name}" FontSize="24" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Subtitle}" Opacity="0.75" />
+                <TextBlock Text="{Binding VersionText}" Opacity="0.6" FontSize="12" Margin="0,8,0,0" />
+                <TextBlock Text="{Binding AuthorText}" FontSize="12" />
+                <TextBlock Text="{Binding Copyright}" Opacity="0.6" FontSize="12" />
+                <!-- A link: opening a browser needs the window (TopLevel.Launcher), so it is view code. -->
+                <Button Content="{Binding Website}" Click="OnOpenWebsite" Padding="0" Margin="0,4,0,0"
+                        Background="Transparent" BorderThickness="0" Cursor="Hand" Foreground="#4A9EFF" />
+            </StackPanel>
+        </Grid>
+
+        <Button DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,12,0,0" MinWidth="90"
+                HorizontalContentAlignment="Center" Content="Close" IsDefault="True" IsCancel="True" Click="OnClose" />
+
+        <TextBlock DockPanel.Dock="Top" Margin="0,16,0,0" Text="{Binding LicenseSummary}" TextWrapping="Wrap" />
+
+        <!-- The documents: chosen from a list, shown as plain text (license texts are plain text by nature). -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,16,0,6">
+            <TextBlock Text="Licenses:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}" HorizontalAlignment="Stretch">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LegalDocument">
+                        <TextBlock Text="{Binding Title}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </DockPanel>
+
+        <!--
+          A read-only TextBox, not a TextBlock: the text can be selected and copied, and the TextBox scrolls by itself.
+          Fixed-width font: license texts are laid out with spaces (centred titles, indented clauses).
+        -->
+        <TextBox Text="{Binding DocumentText, Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap" AcceptsReturn="True"
+                 FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" FontSize="12"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+    </DockPanel>
+</Window>

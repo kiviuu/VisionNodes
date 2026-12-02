@@ -137,6 +137,9 @@
             <MenuItem Header="_Help">
                 <MenuItem Header="_Help for the selected node" Command="{Binding ShowHelpCommand}" InputGesture="F1" />
                 <MenuItem Header="_Getting started" Command="{Binding ShowGettingStartedCommand}" />
+                <Separator />
+                <!-- Click, not a Command: opening a window with this window as its owner is view work. -->
+                <MenuItem Header="_About VisionNodes" Click="OnAbout" />
             </MenuItem>
         </Menu>
 

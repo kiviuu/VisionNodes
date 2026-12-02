@@ -22,4 +22,12 @@ public static class AppInfo
         .Split('+')[0];
 
     public static string Copyright => $"© {DateTime.Now.Year} {Author}. All rights reserved.";
+
+    public const string Website = "https://github.com/kiviuu/VisionNodes";
+
+    /// <summary>The license in a few sentences (the full text is LICENSE.md, shown in the About window).</summary>
+    public const string LicenseSummary =
+        "Source-available under the PolyForm Strict License 1.0.0: free for review, education, testing and portfolio " +
+        "evaluation. Modification, redistribution and commercial use are not permitted - for a commercial license, " +
+        "contact the author.";
 }
