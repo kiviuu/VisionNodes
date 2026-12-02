@@ -245,6 +245,23 @@ VisionNodes/
 * [ ] A node with the user's own Python code (run in a separate process)
 * [ ] Example projects and screenshots in this README
 
+## Third-party software
+
+VisionNodes is built on open-source components - Avalonia, OpenCV (through OpenCvSharp), FFmpeg, SkiaSharp,
+Nodify and others. Their licenses and copyright notices are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with the full license texts in [`licenses/`](licenses).
+
 ## Author
 
 Created and maintained by **Bartosz Zięba**.
+
+## License
+
+This project is source-available under the [PolyForm Strict License 1.0.0](LICENSE.md).
+
+The source code is publicly available for review, educational purposes, testing, and portfolio evaluation.
+Modification, redistribution, creation of derivative works, and commercial use are not permitted.
+For any other use - including commercial licensing - please contact the author.
+
+The third-party components keep their own licenses (see [Third-party software](#third-party-software)); nothing in
+this license restricts the rights those licenses give you.
