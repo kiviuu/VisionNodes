@@ -10,7 +10,13 @@ public enum NodeStatus
     Failed,
 
     /// <summary>Not evaluated: an input is not connected or an upstream node did not succeed.</summary>
-    Skipped
+    Skipped,
+
+    /// <summary>
+    /// Switched off by the user (Node.IsBypassed): not computed, its outputs pass the input data on unchanged.
+    /// Added at the END on purpose: existing values keep their numbers.
+    /// </summary>
+    Bypassed
 }
 
 public sealed record NodeOutcome(NodeStatus Status, string? Message);

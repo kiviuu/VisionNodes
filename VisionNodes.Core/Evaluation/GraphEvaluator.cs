@@ -100,6 +100,11 @@ public static class GraphEvaluator
     private static CacheEntry Compute(GraphSnapshot snapshot, Node node, InputBinding[] bindings, EvaluationCache cache,
         CancellationToken cancellationToken)
     {
+        if (node.IsBypassed)
+        {
+            return Bypass(node, bindings, cache);
+        }
+
         // 1. Gather input values from upstream entries.
         var inputValues = new Dictionary<string, object>(StringComparer.Ordinal);
         for (int i = 0; i < bindings.Length; i++)
@@ -111,10 +116,13 @@ public static class GraphEvaluator
                 return Finished(NodeStatus.Skipped, $"Input '{portName}' is not connected.");
             }
 
-            object? value = cache.GetEntry(binding.SourceNodeId)?.Outputs.GetValueOrDefault(binding.SourcePortId);
+            CacheEntry? upstream = cache.GetEntry(binding.SourceNodeId);
+            object? value = upstream?.Outputs.GetValueOrDefault(binding.SourcePortId);
             if (value is null)
             {
-                return Finished(NodeStatus.Skipped, $"Input '{portName}' has no value (upstream node did not succeed).");
+                return Finished(NodeStatus.Skipped, upstream?.Outcome.Status == NodeStatus.Bypassed
+                    ? $"Input '{portName}' has no value (the node before it is bypassed and passes nothing to this output)."
+                    : $"Input '{portName}' has no value (upstream node did not succeed).");
             }
             inputValues.Add(binding.PortId, value);
         }
@@ -163,6 +171,61 @@ public static class GraphEvaluator
             Outputs = values ?? new Dictionary<string, object>(),
             Duration = duration
         };
+    }
+
+    /// <summary>
+    /// A bypassed node: every output gets a COPY of what arrives at its pass-through input (Node.GetBypassInput);
+    /// outputs without one stay empty. Copies, not the same Mat: every cache entry owns and disposes its own
+    /// images - one Mat in two entries would be freed twice. Numbers and tables are immutable and shared.
+    /// </summary>
+    private static CacheEntry Bypass(Node node, InputBinding[] bindings, EvaluationCache cache)
+    {
+        var values = new Dictionary<string, object>(StringComparer.Ordinal);
+        var empty = new List<string>();
+        try
+        {
+            foreach (PortDefinition output in node.Outputs)
+            {
+                object? value = node.GetBypassInput(output) is { } input
+                    ? ValueAt(Array.Find(bindings, b => b.PortId == input.Id))
+                    : null;
+                if (value is null)
+                {
+                    empty.Add(output.DisplayName);
+                    continue;
+                }
+                values.Add(output.Id, value is OpenCvSharp.Mat mat ? mat.Clone() : value);
+            }
+        }
+        catch
+        {
+            // A failed copy (out of memory): free the copies made so far, nobody else will.
+            foreach (object value in values.Values)
+            {
+                (value as IDisposable)?.Dispose();
+            }
+            throw;
+        }
+
+        string message = empty.Count == 0
+            ? "Bypassed: passes its input on unchanged."
+            : values.Count == 0
+                ? "Bypassed: nothing to pass on (an input is not connected, or no input carries this kind of data)."
+                : $"Bypassed: passes its input on; no data for {string.Join(", ", empty.Select(n => $"'{n}'"))}.";
+        return new CacheEntry
+        {
+            NodeVersion = node.Version,
+            Inputs = bindings,
+            Stamp = cache.NextStamp(),
+            Outcome = new NodeOutcome(NodeStatus.Bypassed, message),
+            Outputs = values
+        };
+
+        // Unconnected input (or none found: Array.Find gives the default struct) -> SourceNodeId is Guid.Empty.
+        object? ValueAt(InputBinding binding) =>
+            binding.SourceNodeId != Guid.Empty
+                ? cache.GetEntry(binding.SourceNodeId)?.Outputs.GetValueOrDefault(binding.SourcePortId)
+                : null;
     }
 
     /// <summary>Every declared output must be set and must match its port type.</summary>

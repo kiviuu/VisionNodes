@@ -9,6 +9,7 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - **Connect**: drag from an output to an input. While dragging, the inputs that accept the wire get a halo; the others are greyed out.
 - **Disconnect**: Alt+click a connector.
 - **Delete**: select nodes and press Delete. The Output node cannot be deleted.
+- **Bypass (mute)**: select nodes and press M (or right-click > Bypass). A bypassed node is faded and does not compute: each output passes on the data of its input unchanged - a quick "what does this step actually do?". Outputs of another kind (a count, a label map from a mask) give nothing, so the nodes behind them are skipped. If the passed-on data would not fit a node further down (a bypassed Grayscale would send colour into Otsu), the bypass is refused and the status bar says why. Press M again to switch it back.
 - **Move around the canvas**: the mouse wheel zooms, a right drag pans. On a touchpad two fingers pan and a pinch zooms (Ctrl+wheel zooms too).
 - **Load an image into a node**: right-click a Load image node > Load image... (an Image folder node: Choose image folder...).
 - **Drop files**: drag images or folders from Explorer / Finder onto the canvas - each image becomes a Load image node, each folder an Image folder node. Dropped onto an existing Load image node, an image replaces its file.
@@ -54,6 +55,7 @@ Use **Image folder** instead of Load image, set **Batch: folder** on the Output 
 
 ## Keyboard
 - Space or Tab (on the canvas): search for a node and add it
+- M (on the canvas): bypass the selected nodes / switch the bypass off
 - Ctrl+N, Ctrl+O, Ctrl+S: new, open, save project
 - Ctrl+Z, Ctrl+Y: undo, redo
 - Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D: copy, cut, paste, duplicate nodes

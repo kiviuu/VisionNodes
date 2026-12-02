@@ -999,6 +999,7 @@ public partial class EditorViewModel : ViewModelBase
         DuplicateSelectionCommand.NotifyCanExecuteChanged();
         DeleteSelectionCommand.NotifyCanExecuteChanged();
         SaveSelectionAsTemplateCommand.NotifyCanExecuteChanged();
+        ToggleBypassCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedNodeChanged(NodeViewModel? value)

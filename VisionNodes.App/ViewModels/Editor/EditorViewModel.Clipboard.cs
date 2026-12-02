@@ -101,6 +101,9 @@ public partial class EditorViewModel
         // ...and a Compare node gets "Open comparison window".
         _contextCompare = item is NodeViewModel { Node: VisionNodes.Core.Nodes.Analysis.CompareNode } compare ? compare : null;
         OnPropertyChanged(nameof(HasContextCompare));
+        // "Bypass" with its check mark (computed from the selection, which may just have changed above).
+        OnPropertyChanged(nameof(HasContextBypass));
+        OnPropertyChanged(nameof(ContextBypassed));
     }
 
     /// <summary>The input node (Load image / Image folder) the node menu was opened on; null for other nodes.</summary>

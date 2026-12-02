@@ -87,6 +87,7 @@ public static class TemplateFactory
                 TypeId = node.TypeId,
                 X = node.X,
                 Y = node.Y,
+                Bypassed = node.Bypassed,
                 State = StripPaths(node.State, registry.Find(node.TypeId))
             }).ToList(),
             Connections = fragment.Connections.ToList(),

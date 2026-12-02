@@ -52,6 +52,7 @@ public static class GraphSerializer
                 TypeId = descriptor.TypeId,
                 X = position.X,
                 Y = position.Y,
+                Bypassed = node.IsBypassed,
                 State = CaptureState(node, descriptor, projectDirectory)
             });
         }
@@ -98,6 +99,9 @@ public static class GraphSerializer
             Node node = descriptor.Create();
             node.Id = nodeDocument.Id; // internal setter: only Core may restore identities
             RestoreState(node, descriptor, nodeDocument.State, projectDirectory, warnings);
+            // Set BEFORE the wires are connected: Graph.Connect then checks them with the passed-on types, the
+            // same way they were checked when the project was saved.
+            node.IsBypassed = nodeDocument.Bypassed;
 
             graph.AddNode(node);
             positions[node.Id] = new NodePosition(nodeDocument.X, nodeDocument.Y);

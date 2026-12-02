@@ -42,10 +42,10 @@ public sealed class EvaluationCache : IDisposable
 
     /// <summary>
     /// How long the node took when it was last COMPUTED - also when this evaluation reused the result, because
-    /// that is the node's cost. Null when the node did not run (skipped) or is unknown.
+    /// that is the node's cost. Null when the node did not run (skipped, bypassed) or is unknown.
     /// </summary>
     public TimeSpan? GetDuration(Guid nodeId) =>
-        _entries.GetValueOrDefault(nodeId) is { } entry && entry.Outcome.Status != NodeStatus.Skipped
+        _entries.GetValueOrDefault(nodeId) is { } entry && entry.Outcome.Status is not (NodeStatus.Skipped or NodeStatus.Bypassed)
             ? entry.Duration
             : null;
 

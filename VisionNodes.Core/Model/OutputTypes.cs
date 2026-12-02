@@ -15,6 +15,11 @@ internal static class OutputTypes
         PortDefinition output = node.FindOutput(outputPortId)
             ?? throw new ArgumentException($"Node '{node.GetType().Name}' has no output '{outputPortId}'.");
 
+        if (node.IsBypassed)
+        {
+            return ResolveBypassed(findNode, feeding, node, output);
+        }
+
         // Fixed output: the loop does not run and the declared type is the answer.
         PortType result = output.Type;
         foreach (string inputId in output.TypeSources)
@@ -37,5 +42,28 @@ internal static class OutputTypes
             result = result.Widen(incoming);
         }
         return result;
+    }
+
+    /// <summary>
+    /// A bypassed node's output carries what arrives at its pass-through input, unchanged - so its type is the
+    /// type coming from upstream, not the node's declared one (a bypassed Grayscale passes colour on).
+    /// </summary>
+    private static PortType ResolveBypassed(Func<Guid, Node> findNode, Func<Guid, string, Connection?> feeding,
+        Node node, PortDefinition output)
+    {
+        PortDefinition? input = node.GetBypassInput(output);
+        if (input is null)
+        {
+            // Nothing ever comes out of this output; the declared type keeps every wire on it valid.
+            return output.Type;
+        }
+        Connection? source = feeding(node.Id, input.Id);
+        if (source is null)
+        {
+            // Unconnected: nothing comes out yet. OPTIMISTIC as above - the most specific type the input can
+            // carry, so that connecting it later can only WIDEN the type (and Graph.Connect checks widening).
+            return input.Type.IsImageChain() ? PortType.BinaryMask : input.Type;
+        }
+        return Resolve(findNode, feeding, source.SourceNodeId, source.SourcePortId);
     }
 }

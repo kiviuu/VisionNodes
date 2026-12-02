@@ -65,6 +65,13 @@ public sealed class NodeDocument
     public double Y { get; init; }
 
     /// <summary>
+    /// Switched off by the user (Node.IsBypassed). Left out of the file when false, so projects without
+    /// bypassed nodes look exactly as before - and older files simply read as "not bypassed".
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Bypassed { get; init; }
+
+    /// <summary>
     /// Node-specific parameters. Kept as raw JSON so each node type owns its own
     /// state shape and the document does not need to know about it.
     /// </summary>

@@ -52,6 +52,7 @@ public static class GraphFragments
                 TypeId = n.TypeId,
                 X = n.X + dx,
                 Y = n.Y + dy,
+                Bypassed = n.Bypassed,
                 State = n.State
             }).ToList(),
             Connections = fragment.Connections.Select(c => new ConnectionDocument

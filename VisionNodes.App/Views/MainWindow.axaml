@@ -91,6 +91,8 @@
                 <MenuItem Header="D_uplicate" Command="{Binding Editor.DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
                 <MenuItem Header="Copy preview _image" Command="{Binding Editor.CopyPreviewImageCommand}" InputGesture="Ctrl+Shift+C" />
                 <Separator />
+                <!-- InputGesture only SHOWS "M"; the key itself is bound on the canvas (EditorView), not here. -->
+                <MenuItem Header="_Bypass selected" Command="{Binding Editor.ToggleBypassCommand}" InputGesture="M" />
                 <MenuItem Header="_Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" InputGesture="Delete" />
             </MenuItem>
             <MenuItem Header="_Templates">

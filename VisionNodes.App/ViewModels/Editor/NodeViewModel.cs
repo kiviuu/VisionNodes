@@ -45,6 +45,7 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Title = descriptor.DisplayName;
         Description = descriptor.Description;
         Location = location;
+        IsBypassed = node.IsBypassed; // a node restored by undo or loaded from a file may already be bypassed
 
         // Ports never change after the node is created, so plain lists are enough (no ObservableCollection).
         Inputs = node.Inputs.Select(p => new ConnectorViewModel(this, p, isInput: true)).ToList();
@@ -108,8 +109,15 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     public partial Bitmap? Thumbnail { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSucceeded), nameof(IsFailed), nameof(IsSkipped))]
+    [NotifyPropertyChangedFor(nameof(IsSucceeded), nameof(IsFailed), nameof(IsSkipped), nameof(IsBypassStatus))]
     public partial NodeStatus? Status { get; set; }
+
+    /// <summary>
+    /// Switched off by the user (a copy of Node.IsBypassed, which the editor changes through the graph): the
+    /// node is drawn faded. Separate from <see cref="Status"/>, which arrives only after the next evaluation.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsBypassed { get; set; }
 
     [ObservableProperty]
     public partial string? Message { get; set; }
@@ -130,6 +138,7 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     public bool IsSucceeded => Status == NodeStatus.Succeeded;
     public bool IsFailed => Status == NodeStatus.Failed;
     public bool IsSkipped => Status == NodeStatus.Skipped;
+    public bool IsBypassStatus => Status == NodeStatus.Bypassed;
 
     /// <summary>Refreshes all parameter editors after the node was changed from code.</summary>
     public void ReloadParameters()
@@ -163,7 +172,8 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Thumbnail = thumbnail is null ? null : MatBitmapConverter.ToBitmap(thumbnail);
 
         TimeSpan? duration = report.GetDuration(Node.Id);
-        DurationText = duration is { } d ? FormatDuration(d) : null;
+        // A bypassed node did not compute: its corner says so instead of showing a time.
+        DurationText = Status == NodeStatus.Bypassed ? "bypassed" : duration is { } d ? FormatDuration(d) : null;
         IsSlow = duration?.TotalMilliseconds >= 100;
     }
 

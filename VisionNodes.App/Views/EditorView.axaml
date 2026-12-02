@@ -39,6 +39,14 @@
             <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
             <MenuItem Header="Save as template..." Command="{Binding SaveSelectionAsTemplateCommand}" />
             <Separator />
+            <!--
+              ToggleType="CheckBox": a menu item with a check mark. IsChecked is only SHOWN (one-way, from the
+              ViewModel); the click runs the command, which switches the bypass - the mark follows next time.
+            -->
+            <MenuItem Header="Bypass" ToggleType="CheckBox" IsChecked="{Binding ContextBypassed, Mode=OneWay}"
+                      Command="{Binding ToggleBypassCommand}" InputGesture="M" IsVisible="{Binding HasContextBypass}"
+                      ToolTip.Tip="Switch the node off: it passes its input on unchanged" />
+            <Separator />
             <MenuItem Header="Delete" Command="{Binding DeleteSelectionCommand}" InputGesture="Delete" />
         </ContextMenu>
 
@@ -189,6 +197,14 @@
             <Setter Property="BorderThickness" Value="2" />
         </Style>
 
+        <!--
+          A bypassed node is faded: it is still there and wired, but does nothing. Opacity applies to the
+          whole node, thumbnail included (which shows what passes through it).
+        -->
+        <Style Selector="nodes|Node.bypassed">
+            <Setter Property="Opacity" Value="0.5" />
+        </Style>
+
         <!-- Status dot. -->
         <Style Selector="Ellipse.status">
             <Setter Property="Width" Value="9" />
@@ -203,6 +219,9 @@
         </Style>
         <Style Selector="Ellipse.status.failed">
             <Setter Property="Fill" Value="#F85149" />
+        </Style>
+        <Style Selector="Ellipse.status.bypassed">
+            <Setter Property="Fill" Value="#8B949E" />
         </Style>
 
         <!-- Computation time in the node header: quiet, unless the node is slow. -->
@@ -240,6 +259,11 @@
         <!-- Delete key removes the selected nodes (only while the canvas has keyboard focus). -->
         <nodify:NodifyEditor.KeyBindings>
             <KeyBinding Gesture="Delete" Command="{Binding DeleteSelectionCommand}" />
+            <!--
+              M (as in "mute") switches the bypass of the selected nodes. On the canvas only, like Delete: a
+              window-wide binding would also fire while typing an "m" into a parameter field.
+            -->
+            <KeyBinding Gesture="M" Command="{Binding ToggleBypassCommand}" />
         </nodify:NodifyEditor.KeyBindings>
 
         <!--
@@ -284,6 +308,7 @@
             <DataTemplate DataType="editor:NodeViewModel">
                 <nodes:Node Input="{Binding Inputs}" Output="{Binding Outputs}"
                             Classes.output="{Binding IsOutput}"
+                            Classes.bypassed="{Binding IsBypassed}"
                             ToolTip.Tip="{Binding Description}">
                     <nodes:Node.Header>
                         <!--
@@ -299,6 +324,7 @@
                                          Classes.succeeded="{Binding IsSucceeded}"
                                          Classes.skipped="{Binding IsSkipped}"
                                          Classes.failed="{Binding IsFailed}"
+                                         Classes.bypassed="{Binding IsBypassStatus}"
                                          VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
                             </StackPanel>

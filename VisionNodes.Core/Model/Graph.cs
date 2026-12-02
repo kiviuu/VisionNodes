@@ -214,6 +214,34 @@ public sealed class Graph
         OutputTypes.Resolve(id => GetNode(id, nameof(nodeId)), GetInputConnection, nodeId, outputPortId);
 
     /// <summary>
+    /// Bypasses a node (or turns its bypass off) - unless that would break a wire further down: a bypassed node
+    /// passes its INPUT data on, which may be of another type than its normal result (a bypassed Grayscale
+    /// passes colour into an Otsu threshold that needs gray). Then nothing changes and
+    /// <paramref name="problem"/> says why. The same rule as for connecting: the graph never becomes invalid.
+    /// </summary>
+    /// <returns>True when the node now has the wanted state.</returns>
+    public bool TrySetBypassed(Guid nodeId, bool bypassed, out string? problem)
+    {
+        Node node = GetNode(nodeId, nameof(nodeId));
+        problem = null;
+        if (node.IsBypassed == bypassed)
+        {
+            return true;
+        }
+
+        // Check on a COPY with the new state ("what if"): the real node changes only when everything fits.
+        Node changed = node.WithBypass(bypassed);
+        string? broken = FindBrokenWire(id => id == nodeId ? changed : _nodesById[id], GetInputConnection, ignore: null);
+        if (broken is not null)
+        {
+            problem = $"{(bypassed ? "Cannot bypass" : "Cannot turn off the bypass of")} '{node.GetType().Name}'. {broken}";
+            return false;
+        }
+        node.IsBypassed = bypassed;
+        return true;
+    }
+
+    /// <summary>
     /// Re-checks every existing wire AS IF <paramref name="added"/> were connected (and
     /// <paramref name="replaced"/> removed). Returns a description of the first wire that would become
     /// invalid, or null if all stay valid.
@@ -224,13 +252,24 @@ public sealed class Graph
         Connection? Feeding(Guid nodeId, string portId) =>
             nodeId == added.TargetNodeId && portId == added.TargetPortId ? added : GetInputConnection(nodeId, portId);
 
+        return FindBrokenWire(id => _nodesById[id], Feeding, ignore: replaced);
+    }
+
+    /// <summary>
+    /// The first existing wire whose source type no longer fits its target in a "what if" view of the graph
+    /// (nodes from <paramref name="findNode"/>, wires from <paramref name="feeding"/>), described for the user;
+    /// null when all of them fit.
+    /// </summary>
+    /// <param name="ignore">A wire that will be removed anyway (not checked).</param>
+    private string? FindBrokenWire(Func<Guid, Node> findNode, Func<Guid, string, Connection?> feeding, Connection? ignore)
+    {
         foreach (Connection wire in _connections)
         {
-            if (wire == replaced)
+            if (wire == ignore)
             {
                 continue; // will be removed anyway
             }
-            PortType type = OutputTypes.Resolve(id => _nodesById[id], Feeding, wire.SourceNodeId, wire.SourcePortId);
+            PortType type = OutputTypes.Resolve(findNode, feeding, wire.SourceNodeId, wire.SourcePortId);
             Node target = _nodesById[wire.TargetNodeId];
             PortDefinition input = target.FindInput(wire.TargetPortId)!;
             if (!type.CanConnectTo(input.Type))

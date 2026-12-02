@@ -62,6 +62,54 @@ public abstract class Node
     public void Invalidate() => Version = NextVersion();
 
     /// <summary>
+    /// Bypassed ("muted"): the node does not compute; each output passes on the data of one of its inputs
+    /// unchanged (see <see cref="GetBypassInput"/>), outputs without such an input carry nothing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>internal set</c>: switching it can change the types further down the graph (a bypassed Grayscale
+    /// passes COLOUR on), so outside Core it goes only through <see cref="Graph.TrySetBypassed"/>, which checks
+    /// the wires first - the same rule as for connecting.
+    /// </para>
+    /// <para>
+    /// Changing it bumps <see cref="Version"/> like a parameter: the cache then recomputes the node and
+    /// everything downstream.
+    /// </para>
+    /// </remarks>
+    public bool IsBypassed
+    {
+        get => _isBypassed;
+        internal set => SetParameter(ref _isBypassed, value);
+    }
+    private bool _isBypassed;
+
+    /// <summary>
+    /// The input whose data <paramref name="output"/> passes on while the node is bypassed, or null when no
+    /// input carries the same KIND of data (the Objects count of Connected components: nothing to pass).
+    /// </summary>
+    /// <remarks>
+    /// The inputs the output follows (<see cref="PortDefinition.TypeSources"/>) come first - "Result follows
+    /// Image" is exactly the input that should come out - then the other inputs in declaration order. Same kind:
+    /// any image type for an image output (Image / GrayImage / BinaryMask), otherwise the very same type.
+    /// Whether the passed data really FITS the wires further down is checked by the graph, not here.
+    /// </remarks>
+    public PortDefinition? GetBypassInput(PortDefinition output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        IEnumerable<PortDefinition> candidates = output.TypeSources.Select(id => FindInput(id)!).Concat(_inputs);
+        return candidates.FirstOrDefault(input =>
+            input.Type == output.Type || (input.Type.IsImageChain() && output.Type.IsImageChain()));
+    }
+
+    /// <summary>A copy with another bypass state and the SAME version - for "what if" type checks only.</summary>
+    internal Node WithBypass(bool bypassed)
+    {
+        var copy = (Node)MemberwiseClone();
+        copy._isBypassed = bypassed;
+        return copy;
+    }
+
+    /// <summary>
     /// Setter helper for parameters. Usage in a derived class:
     /// <code>
     /// private double _sigma = 1.0;
