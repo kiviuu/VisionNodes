@@ -13,8 +13,12 @@ public partial class EditorViewModel
     /// <summary>At most ~30 frames per second: more is rarely what a camera delivers, and it only heats the CPU.</summary>
     private const int MinFrameMilliseconds = 33;
 
+    /// <summary>How often the thumbnails and the profile follow a live camera (the preview follows every frame).</summary>
+    private const int LiveDetailsMilliseconds = 250;
+
     private bool _liveFramePending;
     private long _lastLiveFrame;
+    private long _lastLiveDetails;
 
     /// <summary>
     /// Called when an evaluation was DELIVERED: asks the live cameras for their next frame (and so the next
@@ -67,7 +71,7 @@ public partial class EditorViewModel
             }
             if (still.Count > 0)
             {
-                RequestRefresh();
+                RequestLiveFrameRefresh();
             }
         }, TimeSpan.FromMilliseconds(wait));
     }

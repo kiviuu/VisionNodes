@@ -204,7 +204,8 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// Whose image to show as the thumbnail. Usually <see cref="PreviewOutput"/>; for the Output node
     /// the editor passes the output wired INTO it (it has no image of its own).
     /// </param>
-    public void Apply(EvaluationReport report, OutputRef? previewSource)
+    /// <param name="thumbnail">False: keep the current thumbnail (live camera frames update it only a few times a second).</param>
+    public void Apply(EvaluationReport report, OutputRef? previewSource, bool thumbnail = true)
     {
         NodeOutcome? outcome = report.GetOutcome(Node.Id);
         Status = outcome?.Status;
@@ -218,8 +219,11 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         string joined = string.Join(Environment.NewLine, numbers);
         Values = joined.Length > 0 ? joined : null;
 
-        Mat? thumbnail = previewSource is { } source ? report.GetThumbnail(source.NodeId, source.PortId) : null;
-        Thumbnail = thumbnail is null ? null : MatBitmapConverter.ToBitmap(thumbnail);
+        if (thumbnail)
+        {
+            Mat? image = previewSource is { } source ? report.GetThumbnail(source.NodeId, source.PortId) : null;
+            Thumbnail = image is null ? null : MatBitmapConverter.ToBitmap(image);
+        }
 
         TimeSpan? duration = report.GetDuration(Node.Id);
         // A bypassed node did not compute: its corner says so instead of showing a time.

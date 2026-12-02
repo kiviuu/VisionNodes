@@ -17,13 +17,30 @@ namespace VisionNodes.App.Imaging;
 /// </remarks>
 public static class MatBitmapConverter
 {
-    public static WriteableBitmap ToBitmap(Mat source)
+    public static WriteableBitmap ToBitmap(Mat source) => ToBitmap(source, reuse: null);
+
+    /// <summary>
+    /// Like <see cref="ToBitmap(Mat)"/>, but writes into <paramref name="reuse"/> when it has the same size: no new
+    /// bitmap at all. Returns <paramref name="reuse"/> then, otherwise a new bitmap (the caller disposes the unused one).
+    /// </summary>
+    /// <remarks>
+    /// For the live camera preview: a new 1280 x 720 bitmap 30 times per second is 110 MB/s of native memory taken
+    /// and given back - the process grows and the garbage collector keeps running to finalize what it can. Writing
+    /// into a bitmap that is not on screen any more costs only the copy.
+    /// </remarks>
+    public static WriteableBitmap ToBitmap(Mat source, WriteableBitmap? reuse)
     {
         ArgumentNullException.ThrowIfNull(source);
 
         // Avalonia draws 32-bit BGRA. OpenCV images may be gray, BGR, BGRA or non-8-bit
         // (e.g. a label map), so first bring every input to one well-known layout.
         using Mat bgra = ToBgra8(source);
+        if (reuse is not null && reuse.PixelSize == new PixelSize(bgra.Width, bgra.Height)
+            && reuse.Format == PixelFormat.Bgra8888 && reuse.AlphaFormat == AlphaFormat.Opaque)
+        {
+            Fill(reuse, bgra);
+            return reuse;
+        }
         return CreateBitmap(bgra, AlphaFormat.Opaque);
     }
 
@@ -128,15 +145,7 @@ public static class MatBitmapConverter
             alphaFormat);
         try
         {
-            // Lock() gives direct access to the bitmap's memory until the "using" ends.
-            using ILockedFramebuffer framebuffer = bitmap.Lock();
-
-            // Trick: instead of copying row by row with unsafe code, wrap Avalonia's memory in
-            // a Mat HEADER (no allocation, no copy) and let OpenCV copy into it. The header gets
-            // Avalonia's row length (RowBytes), which may be larger than width * 4 because of
-            // padding; OpenCV handles such "strided" memory correctly.
-            using Mat target = Mat.FromPixelData(bgra.Rows, bgra.Cols, MatType.CV_8UC4, framebuffer.Address, framebuffer.RowBytes);
-            bgra.CopyTo(target);
+            Fill(bitmap, bgra);
             return bitmap;
         }
         catch
@@ -144,6 +153,21 @@ public static class MatBitmapConverter
             bitmap.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Copies a BGRA image of the bitmap's size into the bitmap's own memory.</summary>
+    private static void Fill(WriteableBitmap bitmap, Mat bgra)
+    {
+        // Lock() gives direct access to the bitmap's memory until the "using" ends (and tells the renderer that
+        // the pixels changed, so a reused bitmap is drawn anew).
+        using ILockedFramebuffer framebuffer = bitmap.Lock();
+
+        // Trick: instead of copying row by row with unsafe code, wrap Avalonia's memory in
+        // a Mat HEADER (no allocation, no copy) and let OpenCV copy into it. The header gets
+        // Avalonia's row length (RowBytes), which may be larger than width * 4 because of
+        // padding; OpenCV handles such "strided" memory correctly.
+        using Mat target = Mat.FromPixelData(bgra.Rows, bgra.Cols, MatType.CV_8UC4, framebuffer.Address, framebuffer.RowBytes);
+        bgra.CopyTo(target);
     }
 
     /// <summary>Returns a NEW 8-bit BGRA Mat (the caller disposes it).</summary>

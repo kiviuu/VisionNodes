@@ -63,11 +63,16 @@ public partial class EditorViewModel : ViewModelBase
     // nothing selected, the preview still shows the pipeline's result.
     private NodeViewModel _outputNode = null!; // set by ReplaceGraph in the constructor
     private bool _refreshQueued;
+    private bool _queuedIsLiveFrame; // the queued refresh only brings a new camera frame (see QueueRefresh)
 
     // The full-resolution image behind Preview (owned, disposed when replaced) and the type of the port
     // it came from: the bitmap is always BGRA, the real pixel values are only here.
     private Mat? _previewImage;
     private PortType? _previewType;
+
+    // The preview bitmap shown BEFORE the current one: no longer on screen, so the next preview of the same size is
+    // written into it instead of into a new bitmap (two bitmaps take turns - see MatBitmapConverter.ToBitmap).
+    private WriteableBitmap? _sparePreview;
 
     // Our own copy of the image last put on the system clipboard (see CopyPreviewImageAsync).
     private Bitmap? _clipboardImage;
@@ -1092,7 +1097,19 @@ public partial class EditorViewModel : ViewModelBase
         NotifyPickChanged();
     }
 
-    partial void OnPreviewChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
+    partial void OnPreviewChanged(Bitmap? oldValue, Bitmap? newValue)
+    {
+        // The replaced bitmap is kept for the next preview (one spare is enough); anything else is disposed.
+        if (oldValue is WriteableBitmap spare && !ReferenceEquals(oldValue, newValue))
+        {
+            _sparePreview?.Dispose();
+            _sparePreview = spare;
+        }
+        else if (!ReferenceEquals(oldValue, newValue))
+        {
+            oldValue?.Dispose();
+        }
+    }
 
     partial void OnPreviewOverlayChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
 
@@ -1165,16 +1182,24 @@ public partial class EditorViewModel : ViewModelBase
     /// Thread-pool part of a refresh: both bitmaps, or neither - if the second conversion fails, the first
     /// bitmap is disposed here instead of leaking (nobody else would ever get it).
     /// </summary>
-    private static (Bitmap? Image, Bitmap? Overlay) CreatePreviewBitmaps(Mat? image, Mat? overlay)
+    /// <param name="reuse">A bitmap that is not on screen (the spare): written into when the size fits; this method owns it.</param>
+    private static (Bitmap? Image, Bitmap? Overlay) CreatePreviewBitmaps(Mat? image, Mat? overlay, WriteableBitmap? reuse)
     {
-        Bitmap? bitmap = image is null ? null : MatBitmapConverter.ToBitmap(image);
+        Bitmap? bitmap = null;
         try
         {
+            bitmap = image is null ? null : MatBitmapConverter.ToBitmap(image, reuse);
+            if (!ReferenceEquals(bitmap, reuse))
+            {
+                reuse?.Dispose(); // another size: the spare is of no use any more
+            }
+            reuse = null; // from here on it is "bitmap" (or gone)
             return (bitmap, overlay is null ? null : MatBitmapConverter.ToMaskOverlay(overlay));
         }
         catch
         {
             bitmap?.Dispose();
+            reuse?.Dispose();
             throw;
         }
     }
@@ -1182,21 +1207,32 @@ public partial class EditorViewModel : ViewModelBase
     // ---- evaluation ----
 
     /// <summary>Schedules ONE evaluation after the current UI work, however many times it is called.</summary>
-    private void RequestRefresh()
+    private void RequestRefresh() => QueueRefresh(liveFrame: false);
+
+    /// <summary>Like <see cref="RequestRefresh"/>, for a new camera frame only (thumbnails and profile may wait).</summary>
+    private void RequestLiveFrameRefresh() => QueueRefresh(liveFrame: true);
+
+    private void QueueRefresh(bool liveFrame)
     {
         if (_refreshQueued)
         {
+            // Already queued: it stays a live-frame refresh only if every request was one. An edit made at the
+            // same moment needs the full update.
+            _queuedIsLiveFrame &= liveFrame;
             return;
         }
         _refreshQueued = true;
+        _queuedIsLiveFrame = liveFrame;
         Dispatcher.UIThread.Post(() =>
         {
             _refreshQueued = false;
-            _ = RefreshAsync();
+            _ = RefreshAsync(_queuedIsLiveFrame);
         }, DispatcherPriority.Background);
     }
 
-    private async Task RefreshAsync()
+    /// <param name="liveFrame">Only a new camera frame: the preview follows it, the thumbnails and the profile are
+    /// updated a few times a second (see <see cref="LiveDetailsMilliseconds"/>).</param>
+    private async Task RefreshAsync(bool liveFrame = false)
     {
         int generation = ++_refreshGeneration;
         try
@@ -1230,12 +1266,21 @@ public partial class EditorViewModel : ViewModelBase
                 return; // replaced by a newer request
             }
 
+            // A live camera: every node's thumbnail and the profile's table at 30 frames per second would create
+            // controls and bitmaps faster than anybody can look at them. A few times a second is still "live".
+            bool details = !liveFrame || Environment.TickCount64 - _lastLiveDetails >= LiveDetailsMilliseconds;
+            if (details)
+            {
+                _lastLiveDetails = Environment.TickCount64;
+            }
             foreach (NodeViewModel node in Nodes)
             {
-                node.Apply(report, PreviewSourceOf(node));
+                node.Apply(report, PreviewSourceOf(node), thumbnail: details);
             }
-            UpdateProfile(report); // the Profile tab follows every evaluation
-            ScheduleLiveFrame(report); // a live camera: the next frame, now that this one is shown
+            if (details)
+            {
+                UpdateProfile(report); // the Profile tab follows every evaluation (live frames: a few per second)
+            }
             EvaluationInfo = $"{report.Stats.Computed} computed, {report.Stats.Reused} reused in "
                              + $"{NodeViewModel.FormatDuration(report.Elapsed)} · Preview: {previewName}";
 
@@ -1262,7 +1307,14 @@ public partial class EditorViewModel : ViewModelBase
                 // UI thread, when NEWER ones replace them.
                 if (image is not null || overlay is not null)
                 {
-                    (bitmap, overlayBitmap) = await Task.Run(() => CreatePreviewBitmaps(image, overlay));
+                    // The spare bitmap is handed over (taken out of the field): two refreshes running at once can
+                    // never write into the same one.
+                    WriteableBitmap? reuse = image is null ? null : _sparePreview;
+                    if (reuse is not null)
+                    {
+                        _sparePreview = null;
+                    }
+                    (bitmap, overlayBitmap) = await Task.Run(() => CreatePreviewBitmaps(image, overlay, reuse));
                 }
             }
             catch
@@ -1287,6 +1339,9 @@ public partial class EditorViewModel : ViewModelBase
             Mat? previousMask = _overlayMask;
             _overlayMask = overlay;
             previousMask?.Dispose();
+            // A live camera: the next frame only now that this one is ON SCREEN. Asked earlier, the next refresh
+            // would start while this one still converts its bitmap - and replace it before it was ever shown.
+            ScheduleLiveFrame(report);
         }
         catch (Exception ex)
         {
