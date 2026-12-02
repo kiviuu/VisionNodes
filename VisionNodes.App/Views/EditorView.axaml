@@ -33,6 +33,7 @@
             <MenuItem Header="Copy" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
             <MenuItem Header="Cut" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
             <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
+            <MenuItem Header="Save as template..." Command="{Binding SaveSelectionAsTemplateCommand}" />
             <Separator />
             <MenuItem Header="Delete" Command="{Binding DeleteSelectionCommand}" InputGesture="Delete" />
         </ContextMenu>
@@ -102,6 +103,7 @@
             <MenuItem Header="Copy (with its nodes)" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
             <MenuItem Header="Cut (with its nodes)" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
             <MenuItem Header="Duplicate (with its nodes)" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
+            <MenuItem Header="Save as template (its nodes)..." Command="{Binding SaveSelectionAsTemplateCommand}" />
             <Separator />
             <MenuItem Header="Delete frame (keep the nodes)" Click="OnDeleteFrameClick" />
         </ContextMenu>
@@ -246,6 +248,8 @@
                         <Setter Property="ItemsSource" Value="{Binding Items}" />
                         <Setter Property="Command" Value="{Binding Command}" />
                         <Setter Property="CommandParameter" Value="{Binding CommandParameter}" />
+                        <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+                        <Setter Property="ToolTip.Tip" Value="{Binding ToolTip}" />
                     </Style>
                 </ContextMenu.Styles>
             </ContextMenu>

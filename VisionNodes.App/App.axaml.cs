@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -5,6 +7,7 @@ using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.App.Views;
 using VisionNodes.Core.Registry;
+using VisionNodes.Core.Templates;
 
 namespace VisionNodes.App;
 
@@ -30,7 +33,12 @@ public partial class App : Application
             NodeRegistry registry = NodeRegistry.CreateDefault();
             window.DataContext = new MainViewModel(registry, new FileDialogService(window),
                 new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry),
-                new RecentProjectsStore(), new ClipboardService(window));
+                new RecentProjectsStore(), new ClipboardService(window),
+                // The user's own templates: in the per-user settings folder (next to the recent projects list),
+                // NOT with the program - built-in templates are part of the program, own ones are the user's data.
+                new UserTemplateStore(Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
+                new TemplateDialogService(window));
             desktop.MainWindow = window;
         }
 

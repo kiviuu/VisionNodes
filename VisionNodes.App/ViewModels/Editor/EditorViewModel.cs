@@ -20,6 +20,7 @@ using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Serialization;
+using VisionNodes.Core.Templates;
 // Alias instead of "using OpenCvSharp": OpenCvSharp also has Point, Size, Rect... which would clash
 // with Avalonia's types of the same names used in this file.
 using Mat = OpenCvSharp.Mat;
@@ -69,14 +70,18 @@ public partial class EditorViewModel : ViewModelBase
     // Incremented by every refresh: lets a refresh notice that a newer one has started meanwhile.
     private int _refreshGeneration;
 
-    public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard)
+    public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
+        UserTemplateStore userTemplates, ITemplateDialogService templateDialogs)
     {
         _registry = registry;
         _dialogs = dialogs;
         _systemClipboard = clipboard;
+        _userTemplates = userTemplates;
+        _templateDialogs = templateDialogs;
+        _builtInTemplates = BuiltInTemplates.Create(registry);
         PendingConnection = new PendingConnectionViewModel(this);
         SelectedItems.CollectionChanged += OnSelectedItemsChanged;
-        CanvasMenu = BuildCanvasMenu(registry);
+        ReloadTemplates(); // reads the user's templates and builds the menus that list them (CanvasMenu too)
 
         ReplaceGraph(CreateDefaultGraph());
 
@@ -110,8 +115,16 @@ public partial class EditorViewModel : ViewModelBase
 
     public PendingConnectionViewModel PendingConnection { get; }
 
-    /// <summary>Right-click menu on empty canvas: Add frame, Paste, then node types grouped by category.</summary>
-    public IReadOnlyList<MenuItemViewModel> CanvasMenu { get; }
+    /// <summary>
+    /// Right-click menu on empty canvas: Add frame, Paste, Insert template, then node types grouped by category.
+    /// Rebuilt when the user's templates change (SetProperty raises PropertyChanged, the menu follows).
+    /// </summary>
+    public IReadOnlyList<MenuItemViewModel> CanvasMenu
+    {
+        get => _canvasMenu;
+        private set => SetProperty(ref _canvasMenu, value);
+    }
+    private IReadOnlyList<MenuItemViewModel> _canvasMenu = [];
 
     /// <summary>Canvas position where the context menu was opened (set by the view).</summary>
     public Point MenuLocation { get; set; }
@@ -652,6 +665,7 @@ public partial class EditorViewModel : ViewModelBase
         {
             new MenuItemViewModel("Add frame (around the selected nodes)", command: AddFrameCommand),
             new MenuItemViewModel("Paste", command: PasteAtMenuLocationCommand),
+            new MenuItemViewModel("Insert template", BuildTemplateItems(InsertTemplateAtMenuLocationCommand)),
             new MenuItemViewModel("-") // Avalonia shows a MenuItem whose Header is "-" as a separator
         }
         .Concat(registry.Nodes
@@ -801,7 +815,8 @@ public partial class EditorViewModel : ViewModelBase
     {
         // Padding: free space between the nodes and every edge of the frame, so the nodes can still be
         // moved a little without sticking out. Header: room for the title bar ABOVE the top padding.
-        const double Padding = 40, Header = 32;
+        // (Shared with inserted templates: EditorViewModel.Templates.cs.)
+        const double Padding = FramePadding, Header = FrameHeader;
         var frame = new FrameViewModel(Guid.NewGuid(), FrameResizedCommand);
         if (SelectionBounds is { } bounds && SelectedNodes.Any())
         {
@@ -978,6 +993,7 @@ public partial class EditorViewModel : ViewModelBase
         CutSelectionCommand.NotifyCanExecuteChanged();
         DuplicateSelectionCommand.NotifyCanExecuteChanged();
         DeleteSelectionCommand.NotifyCanExecuteChanged();
+        SaveSelectionAsTemplateCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedNodeChanged(NodeViewModel? value)

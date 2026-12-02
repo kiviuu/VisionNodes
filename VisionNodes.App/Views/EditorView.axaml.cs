@@ -27,6 +27,9 @@ public partial class EditorView : UserControl
 
     private readonly TouchpadScrollDetector _touchpad = new();
 
+    // The editor ViewModel this view measures nodes for (see OnDataContextChanged).
+    private EditorViewModel? _measuredEditor;
+
     private Point? _rightPressPosition;
 
     /// <summary>Runs once, before the first EditorView is created: settings for Nodify as a whole.</summary>
@@ -218,18 +221,44 @@ public partial class EditorView : UserControl
     /// "Add frame". ItemContainer.Location and Bounds are in canvas units: zoom and pan are a transform
     /// applied on top, so they do not matter here.
     /// </summary>
-    private Rect? SelectedNodesBounds()
+    private Rect? SelectedNodesBounds() =>
+        NodesBounds(container => container is { IsSelected: true, DataContext: NodeViewModel });
+
+    /// <summary>The bounding box of the given nodes - what EditorViewModel.MeasureNodes asks for (templates).</summary>
+    private Rect? NodesBounds(IReadOnlyCollection<NodeViewModel> nodes) =>
+        NodesBounds(container => container.DataContext is NodeViewModel node && nodes.Contains(node));
+
+    /// <summary>The union of the drawn rectangles of every node container that <paramref name="include"/> accepts.</summary>
+    private Rect? NodesBounds(Func<ItemContainer, bool> include)
     {
         Rect? bounds = null;
         foreach (ItemContainer container in Editor.GetVisualDescendants().OfType<ItemContainer>())
         {
-            if (container is { IsSelected: true, DataContext: NodeViewModel })
+            if (include(container))
             {
                 var rect = new Rect(container.Location, container.Bounds.Size);
                 bounds = bounds is { } union ? union.Union(rect) : rect;
             }
         }
         return bounds;
+    }
+
+    /// <summary>
+    /// A new DataContext (the editor ViewModel): give it the way to measure nodes. A ViewModel cannot look into
+    /// the view, so the view hands it a function - and takes it back from a ViewModel it no longer shows.
+    /// </summary>
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_measuredEditor is not null)
+        {
+            _measuredEditor.MeasureNodes = null;
+        }
+        _measuredEditor = DataContext as EditorViewModel;
+        if (_measuredEditor is not null)
+        {
+            _measuredEditor.MeasureNodes = NodesBounds;
+        }
     }
 
     private void OnAnyDoubleTapped(object? sender, TappedEventArgs e)

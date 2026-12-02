@@ -93,6 +93,26 @@
                 <Separator />
                 <MenuItem Header="_Delete selected" Command="{Binding Editor.DeleteSelectionCommand}" InputGesture="Delete" />
             </MenuItem>
+            <MenuItem Header="_Templates">
+                <!--
+                  Built from data like "Open recent": EditorViewModel.TemplateMenu - built-in templates, a separator
+                  (an item whose Header is "-" is drawn as one), then the user's own. The description is the tooltip.
+                -->
+                <MenuItem Header="_Insert" ItemsSource="{Binding Editor.TemplateMenu}">
+                    <MenuItem.ItemContainerTheme>
+                        <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}"
+                                      x:DataType="editor:MenuItemViewModel">
+                            <Setter Property="Header" Value="{Binding Header}" />
+                            <Setter Property="Command" Value="{Binding Command}" />
+                            <Setter Property="CommandParameter" Value="{Binding CommandParameter}" />
+                            <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+                            <Setter Property="ToolTip.Tip" Value="{Binding ToolTip}" />
+                        </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
+                </MenuItem>
+                <MenuItem Header="_Save selection as template..." Command="{Binding Editor.SaveSelectionAsTemplateCommand}" />
+                <MenuItem Header="_Manage my templates..." Command="{Binding Editor.ManageTemplatesCommand}" />
+            </MenuItem>
             <MenuItem Header="_Batch">
                 <MenuItem Header="_Run on image folder..." Command="{Binding RunBatchCommand}" InputGesture="Ctrl+B" />
             </MenuItem>

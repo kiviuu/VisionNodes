@@ -22,6 +22,13 @@ Build an image processing pipeline from nodes: every node takes data from its in
 
 Frames are saved with the project and only organise the canvas: they do not change what the pipeline computes.
 
+## Templates
+Reusable pieces of pipeline - nodes with their parameters and the wires between them.
+- **Insert**: Templates > Insert, or right-click the canvas > Insert template. The nodes are ADDED to the project (nothing is replaced), inside a new frame named after the template. Connect its first input to your image.
+- **Save your own**: select nodes (or a frame) and choose Templates > Save selection as template (or right-click a node / frame). Give it a name and a description. Paths of images and folders are NOT stored - a template is a recipe, not data; all other parameters are.
+- **Manage**: Templates > Manage my templates - insert, rename, replace with the current selection, delete, open the folder.
+- Built-in templates come with the program and cannot be changed. Your own are files (*.vntemplate) in your settings folder (Windows: %APPDATA%\VisionNodes\Templates) - copy them to share them.
+
 ## Data types (port colours)
 - **Image** (blue): any image, colour or gray.
 - **Gray image** (gray): one channel, values 0..255.

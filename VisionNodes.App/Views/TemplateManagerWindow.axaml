@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        xmlns:templates="using:VisionNodes.Core.Templates"
+        x:Class="VisionNodes.App.Views.TemplateManagerWindow"
+        x:DataType="vm:TemplateManagerViewModel"
+        Title="My templates"
+        Width="640" Height="440" MinWidth="480" MinHeight="300"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <DockPanel Margin="16">
+        <!-- Bottom: what happened last, where the files are, Close. -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Click="OnClose" Margin="8,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="Open folder" Click="OnOpenFolder"
+                    ToolTip.Tip="{Binding Folder}" />
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center" Opacity="0.8" />
+        </DockPanel>
+
+        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Opacity="0.7" FontSize="12"
+                   Text="Your own templates. Built-in templates (Templates > Insert) cannot be changed." />
+
+        <!-- Right: actions on the selected template. -->
+        <StackPanel DockPanel.Dock="Right" Spacing="8" Margin="12,0,0,0" MinWidth="170">
+            <Button Content="Insert into project" HorizontalAlignment="Stretch" Command="{Binding InsertCommand}" />
+            <Button Content="Edit name..." HorizontalAlignment="Stretch" Command="{Binding EditCommand}"
+                    ToolTip.Tip="Rename it, or change its description" />
+            <Button Content="Replace with selection" HorizontalAlignment="Stretch"
+                    Command="{Binding ReplaceWithSelectionCommand}" ToolTip.Tip="{Binding ReplaceHint}" />
+            <Separator />
+            <Button Content="Delete" HorizontalAlignment="Stretch" Command="{Binding DeleteCommand}" />
+        </StackPanel>
+
+        <Grid>
+            <!-- The list, or - with nothing saved yet - how to create the first one. -->
+            <ListBox ItemsSource="{Binding Templates}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                     IsVisible="{Binding !IsEmpty}" DoubleTapped="OnTemplateDoubleTapped">
+                <ListBox.ItemTemplate>
+                    <!-- A Core type shown directly: the record's properties are all the view needs. -->
+                    <DataTemplate x:DataType="templates:PipelineTemplate">
+                        <StackPanel Spacing="2" Margin="0,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Opacity="0.6" FontSize="12"
+                                           Text="{Binding NodeCount, StringFormat={}{0} nodes}" />
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Opacity="0.7" VerticalAlignment="Center"
+                       HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="340"
+                       Text="No templates of your own yet. Select some nodes on the canvas and choose Templates > Save selection as template (or right-click a node)." />
+        </Grid>
+    </DockPanel>
+</Window>
