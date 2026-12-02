@@ -10,6 +10,7 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - **Disconnect**: Alt+click a connector.
 - **Delete**: select nodes and press Delete. The Output node cannot be deleted.
 - **Bypass (mute)**: select nodes and press M (or right-click > Bypass). A bypassed node is faded and does not compute: each output passes on the data of its input unchanged - a quick "what does this step actually do?". Outputs of another kind (a count, a label map from a mask) give nothing, so the nodes behind them are skipped. If the passed-on data would not fit a node further down (a bypassed Grayscale would send colour into Otsu), the bypass is refused and the status bar says why. Press M again to switch it back.
+- **Arrange nodes**: Ctrl+L (or Edit > Arrange nodes, or right-click the canvas) lays out the selected nodes - or the whole graph when fewer than two are selected - in columns along the data flow, with straight wires and few crossings. A frame whose nodes are all arranged stays one block and is fitted around them. Only when you ask for it; Ctrl+Z undoes it.
 - **Move around the canvas**: the mouse wheel zooms, a right drag pans. On a touchpad two fingers pan and a pinch zooms (Ctrl+wheel zooms too).
 - **Load an image into a node**: right-click a Load image node > Load image... (an Image folder node: Choose image folder...).
 - **Drop files**: drag images or folders from Explorer / Finder onto the canvas - each image becomes a Load image node, each folder an Image folder node. Dropped onto an existing Load image node, an image replaces its file.
@@ -60,6 +61,7 @@ Use **Image folder** instead of Load image, set **Batch: folder** on the Output 
 - Ctrl+Z, Ctrl+Y: undo, redo
 - Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D: copy, cut, paste, duplicate nodes
 - Ctrl+E: export the previewed image
+- Ctrl+L: arrange nodes (the selection, or everything)
 - Ctrl+Shift+C: copy the previewed image to the clipboard
 - Ctrl+B: batch run
 - F1: help for the selected node

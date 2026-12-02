@@ -668,6 +668,8 @@ public partial class EditorViewModel : ViewModelBase
         {
             new MenuItemViewModel("Search nodes...  (Space)", command: OpenQuickAddAtMenuLocationCommand,
                 toolTip: "Type a few letters of a node's name, its initials (\"cc\") or its category; Enter adds it here"),
+            new MenuItemViewModel("Arrange nodes  (Ctrl+L)", command: ArrangeNodesCommand,
+                toolTip: "Lays out the selected nodes - or all of them when fewer than two are selected - in columns along the data flow"),
             new MenuItemViewModel("Add frame (around the selected nodes)", command: AddFrameCommand),
             new MenuItemViewModel("Paste", command: PasteAtMenuLocationCommand),
             new MenuItemViewModel("Insert template", BuildTemplateItems(InsertTemplateAtMenuLocationCommand)),
