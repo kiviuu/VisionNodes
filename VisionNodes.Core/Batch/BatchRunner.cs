@@ -88,6 +88,7 @@ public static class BatchRunner
         // Fail fast, before any work: a locked CSV or a read-only folder is found now, not after an hour.
         Directory.CreateDirectory(plan.OutputFolder);
         await using CsvFiles csv = await CsvFiles.OpenAsync(plan).ConfigureAwait(false);
+        DatasetWriter? dataset = plan.Dataset is null ? null : DatasetWriter.Open(plan.Dataset);
 
         // Cancelled by the caller OR by us, when the consumer fails (e.g. the disk is full): the workers
         // must stop then too, otherwise they would wait forever on a full channel nobody reads.
@@ -98,7 +99,7 @@ public static class BatchRunner
 
         // Task.Run: the consumer loop runs on the thread pool, never on the caller's (UI) thread.
         Task<(int Completed, List<BatchFailure> Failures)> consumer =
-            Task.Run(() => ConsumeAsync(results.Reader, csv, plan.Items.Count, progress, stop));
+            Task.Run(() => ConsumeAsync(results.Reader, csv, dataset, plan.Items.Count, progress, stop));
 
         var caches = new ConcurrentBag<EvaluationCache>();
         bool cancelled = false;
@@ -135,6 +136,8 @@ public static class BatchRunner
         }
 
         (int completed, List<BatchFailure> failures) = await consumer.ConfigureAwait(false);
+        // Also after a cancellation: the data set's shared files then describe the items that were finished.
+        dataset?.Finish();
         return new BatchSummary(plan.Items.Count, completed, cancelled, stopwatch.Elapsed, failures);
     }
 
@@ -297,7 +300,20 @@ public static class BatchRunner
                     measurements, tables);
             }
             ImageFile.Save(image, item.OutputPath, options.JpegQuality);
-            return new BatchItemResult(item, null, measurements, tables);
+
+            DatasetEntry? entry = null;
+            if (plan.Dataset is { } dataset)
+            {
+                // The node itself checked its inputs (size); if it failed, its message is the item's error.
+                if (cache.GetOutcome(dataset.NodeId)?.Status != NodeStatus.Succeeded)
+                {
+                    return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Dataset node received no objects.",
+                        measurements, tables);
+                }
+                entry = DatasetWriter.WriteItem(dataset, item, cache.GetImage(dataset.Image.NodeId, dataset.Image.PortId)!,
+                    cache.GetImage(dataset.Objects.NodeId, dataset.Objects.PortId)!, options.JpegQuality);
+            }
+            return new BatchItemResult(item, null, measurements, tables) { Dataset = entry };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -318,9 +334,9 @@ public static class BatchRunner
             .Select(node => $"{BatchPlan.DisplayNameOf(node)}: {cache.GetOutcome(node.Id)!.Message}")
             .FirstOrDefault();
 
-    /// <summary>The single consumer: CSV rows and progress, one result at a time.</summary>
+    /// <summary>The single consumer: CSV rows, the data set's shared part and progress, one result at a time.</summary>
     private static async Task<(int, List<BatchFailure>)> ConsumeAsync(ChannelReader<BatchItemResult> reader,
-        CsvFiles csv, int total, IProgress<BatchProgress>? progress, CancellationTokenSource stop)
+        CsvFiles csv, DatasetWriter? dataset, int total, IProgress<BatchProgress>? progress, CancellationTokenSource stop)
     {
         int completed = 0;
         var failures = new List<BatchFailure>();
@@ -336,6 +352,10 @@ public static class BatchRunner
                     failures.Add(new BatchFailure(result.Item.SourcePath, result.Error) { Label = result.Item.Label });
                 }
                 await csv.AddAsync(result).ConfigureAwait(false);
+                if (result.Dataset is not null)
+                {
+                    dataset!.Add(result.Dataset);
+                }
                 progress?.Report(new BatchProgress(completed, total, failures.Count, result.Item.Label));
             }
             return (completed, failures);

@@ -76,6 +76,8 @@ Use **Image folder** instead of Load image, set **Batch: folder** on the Output 
 
 A **Video** node works the same way: a batch run processes every n-th frame of the video (between its First and Last frame) - the video is read once, in order, and the frames are processed in parallel. Each result is named after the video and the frame number (clip_0120.png), and measurements.csv gets the frame number and time as columns.
 
+To build a **training data set** (e.g. for YOLO), add a **Dataset** node: it gets the image and the objects (labels), and the batch run saves the images split into train and val together with YOLO or COCO annotations.
+
 ## Export to Python
 Turns nodes into a ready-to-run Python script - e.g. to prepare training data with exactly the processing you tuned here.
 - **Export**: select nodes and press Ctrl+Shift+E (or right-click > Export to Python..., or File > Export to Python...). With nothing selected: the whole graph - or, inside a group, the whole group.

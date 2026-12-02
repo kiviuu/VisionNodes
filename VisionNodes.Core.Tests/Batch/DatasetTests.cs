@@ -1,0 +1,220 @@
+using System.Text.Json.Nodes;
+using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
+using VisionNodes.Core.Batch;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Conversion;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Segmentation;
+using VisionNodes.Core.Nodes.Thresholding;
+
+namespace VisionNodes.Core.Tests.Batch;
+
+/// <summary>The Dataset node: the train / val split, the YOLO and COCO files, and runs into an existing data set.</summary>
+public sealed class DatasetTests : IDisposable
+{
+    private const int ImageCount = 10;
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "visionnodes-dataset", Guid.NewGuid().ToString("N"));
+    private readonly string _images;
+    private string DatasetFolder => Path.Combine(_folder, "dataset");
+
+    public DatasetTests()
+    {
+        _images = Path.Combine(_folder, "in");
+        Directory.CreateDirectory(_images);
+        // Every image: two bright squares on a dark background; image i has them i pixels further right.
+        for (int i = 0; i < ImageCount; i++)
+        {
+            using var image = new Mat(40, 60, MatType.CV_8UC3, new Scalar(20, 20, 20));
+            Cv2.Rectangle(image, new Rect(2 + i, 4, 10, 8), Scalar.All(230), -1);
+            Cv2.Rectangle(image, new Rect(30 + i, 20, 6, 12), Scalar.All(230), -1);
+            Cv2.ImWrite(Path.Combine(_images, $"img{i:00}.png"), image);
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Temporary files: left for the system's cleanup.
+        }
+    }
+
+    /// <summary>Image folder -> gray -> Otsu -> connected components -> Dataset (+ the mask into Output).</summary>
+    private Graph Pipeline(Action<DatasetNode> settings)
+    {
+        var graph = new Graph();
+        var folder = graph.AddNode(new ImageFolderNode { Folder = _images });
+        var gray = graph.AddNode(new GrayscaleNode());
+        var otsu = graph.AddNode(new OtsuThresholdNode());
+        var components = graph.AddNode(new ConnectedComponentsNode());
+        var dataset = graph.AddNode(new DatasetNode { Folder = DatasetFolder, ClassName = "fire" });
+        settings(dataset);
+        var output = graph.AddNode(new OutputNode { Folder = Path.Combine(_folder, "out") });
+        Assert.True(graph.Connect(folder.Id, ImageFolderNode.OutputPort, gray.Id, GrayscaleNode.InputPort).IsSuccess);
+        Assert.True(graph.Connect(gray.Id, GrayscaleNode.OutputPort, otsu.Id, ThresholdNodeBase.InputPort).IsSuccess);
+        Assert.True(graph.Connect(otsu.Id, ThresholdNodeBase.MaskPort, components.Id, ConnectedComponentsNode.InputPort).IsSuccess);
+        Assert.True(graph.Connect(folder.Id, ImageFolderNode.OutputPort, dataset.Id, DatasetNode.ImagePort).IsSuccess);
+        Assert.True(graph.Connect(components.Id, ConnectedComponentsNode.LabelsPort, dataset.Id, DatasetNode.ObjectsPort).IsSuccess);
+        Assert.True(graph.Connect(otsu.Id, ThresholdNodeBase.MaskPort, output.Id, OutputNode.InputPort).IsSuccess);
+        return graph;
+    }
+
+    private static async Task<BatchSummary> Run(Graph graph)
+    {
+        BatchPlan? plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error);
+        Assert.True(plan is not null, error);
+        BatchSummary summary = await BatchRunner.RunAsync(plan, new BatchOptions { MaxParallelism = 3 });
+        Assert.Empty(summary.Failures);
+        return summary;
+    }
+
+    private string[] Files(params string[] parts) =>
+        Directory.GetFiles(Path.Combine([DatasetFolder, .. parts])).Select(Path.GetFileName).Order().ToArray()!;
+
+    [Fact]
+    public void Split_IsExact_Reproducible_AndKeepsGroupsTogether()
+    {
+        IReadOnlyList<bool> split = BatchPlan.PlanSplit(30, 20, 1, seed: 7);
+        Assert.Equal(6, split.Count(v => v));
+        Assert.Equal(split, BatchPlan.PlanSplit(30, 20, 1, seed: 7));
+        Assert.NotEqual(split, BatchPlan.PlanSplit(30, 20, 1, seed: 8));
+
+        // Groups of 5 consecutive items: 6 groups, 20 % -> 1 group = 5 items, all neighbours.
+        IReadOnlyList<bool> grouped = BatchPlan.PlanSplit(30, 20, 5, seed: 3);
+        Assert.Equal(5, grouped.Count(v => v));
+        for (int group = 0; group < 6; group++)
+        {
+            Assert.Single(grouped.Skip(group * 5).Take(5).Distinct());
+        }
+
+        // Never an empty side: a small share still gives one val group, a large one leaves one train group.
+        Assert.Equal(1, BatchPlan.PlanSplit(3, 5, 1, 1).Count(v => v));
+        Assert.Equal(1, BatchPlan.PlanSplit(2, 90, 1, 1).Count(v => !v));
+        Assert.All(BatchPlan.PlanSplit(1, 50, 1, 1), v => Assert.False(v));
+        Assert.All(BatchPlan.PlanSplit(10, 0, 1, 1), v => Assert.False(v));
+    }
+
+    [Fact]
+    public void Polygons_FollowTheOutline_InImageCoordinates()
+    {
+        using var labels = new Mat(40, 60, MatType.CV_32SC1, Scalar.All(0));
+        labels[new Rect(10, 5, 20, 10)].SetTo(Scalar.All(3));
+        labels.Set(30, 50, 4); // a single pixel: no area as a polygon -> its box
+
+        IReadOnlyList<AnnotatedObject> objects = Annotations.Extract(labels, polygons: true);
+
+        Assert.Equal(2, objects.Count);
+        Point[] rectangle = objects[0].Polygons[0];
+        Assert.Equal(4, rectangle.Length); // the staircase-free outline of a rectangle: its 4 corners
+        Assert.Contains(new Point(10, 5), rectangle);
+        Assert.Contains(new Point(29, 14), rectangle);
+        Assert.Equal(4, objects[1].Polygons[0].Length);
+        Assert.Equal(200, objects[0].Area);
+    }
+
+    [Fact]
+    public async Task Yolo_WritesImagesLabelsAndDataYaml_IntoTheSplits()
+    {
+        await Run(Pipeline(d => { d.ValidationPercent = 30; d.Seed = 5; }));
+
+        string[] train = Files("images", "train"), val = Files("images", "val");
+        Assert.Equal(7, train.Length);
+        Assert.Equal(3, val.Length);
+        Assert.All(train.Concat(val), name => Assert.EndsWith(".jpg", name));
+        Assert.Equal(train.Select(Path.GetFileNameWithoutExtension), Files("labels", "train").Select(Path.GetFileNameWithoutExtension));
+
+        // img00: squares (2, 4) 10 x 8 and (30, 20) 6 x 12 in 60 x 40 -> class 0, center and size relative to the image.
+        string split = train.Contains("img00.jpg") ? "train" : "val";
+        string[] lines = File.ReadAllLines(Path.Combine(DatasetFolder, "labels", split, "img00.txt"));
+        Assert.Equal(["0 0.116667 0.2 0.166667 0.2", "0 0.55 0.65 0.1 0.3"], lines);
+
+        string yaml = File.ReadAllText(Path.Combine(DatasetFolder, "data.yaml"));
+        Assert.Contains("train: images/train", yaml);
+        Assert.Contains("  0: 'fire'", yaml);
+        Assert.DoesNotContain("path:", yaml);
+    }
+
+    [Fact]
+    public async Task Coco_WritesOneJsonPerSplit_WithBoxesAndPolygons()
+    {
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Coco; d.Shapes = AnnotationShape.Polygons; d.ImageFormat = OutputFormat.Png; }));
+
+        JsonObject train = Coco("train"), val = Coco("val");
+        Assert.Equal(8, train["images"]!.AsArray().Count);
+        Assert.Equal(2, val["images"]!.AsArray().Count);
+        Assert.Equal(16, train["annotations"]!.AsArray().Count);
+        Assert.Equal("fire", train["categories"]![0]!["name"]!.GetValue<string>());
+
+        // img00: the first square is at (2, 4), 10 x 8.
+        JsonNode? image = train["images"]!.AsArray().Concat(val["images"]!.AsArray())
+            .First(i => i!["file_name"]!.GetValue<string>() == "img00.png");
+        JsonObject coco = train["images"]!.AsArray().Contains(image) ? train : val;
+        long id = image!["id"]!.GetValue<long>();
+        JsonNode first = coco["annotations"]!.AsArray().First(a => a!["image_id"]!.GetValue<long>() == id)!;
+        Assert.Equal([2, 4, 10, 8], first["bbox"]!.AsArray().Select(v => v!.GetValue<int>()));
+        Assert.Equal(80, first["area"]!.GetValue<int>());
+        Assert.Equal(8, first["segmentation"]![0]!.AsArray().Count); // 4 corners, x and y
+    }
+
+    private JsonObject Coco(string split) =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(DatasetFolder, "annotations", $"instances_{split}.json")))!.AsObject();
+
+    [Fact]
+    public async Task ARunWithAnotherSplit_MovesItems_WithoutDuplicates()
+    {
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Coco; d.Seed = 1; }));
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Coco; d.Seed = 2; d.ValidationPercent = 50; }));
+
+        string[] train = Files("images", "train"), val = Files("images", "val");
+        Assert.Equal(5, val.Length);
+        Assert.Equal(ImageCount, train.Concat(val).Distinct().Count());
+        Assert.Empty(train.Intersect(val));
+        // The JSON files say the same as the folders - nothing left over from the first run.
+        Assert.Equal(train, Coco("train")["images"]!.AsArray().Select(i => i!["file_name"]!.GetValue<string>()).Order());
+        Assert.Equal(val, Coco("val")["images"]!.AsArray().Select(i => i!["file_name"]!.GetValue<string>()).Order());
+        Assert.Equal(2 * val.Length, Coco("val")["annotations"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task ASecondSource_IsAddedToTheDataSet()
+    {
+        await Run(Pipeline(d => d.Format = DatasetFormat.Coco));
+        // Another "video": the same images under other names, into the same data set.
+        foreach (string file in Directory.GetFiles(_images))
+        {
+            File.Move(file, Path.Combine(_images, "b_" + Path.GetFileName(file)));
+        }
+        await Run(Pipeline(d => d.Format = DatasetFormat.Coco));
+
+        Assert.Equal(2 * ImageCount, Files("images", "train").Length + Files("images", "val").Length);
+        JsonArray images = Coco("train")["images"]!.AsArray();
+        Assert.Equal(images.Count, images.Select(i => i!["id"]!.GetValue<long>()).Distinct().Count()); // ids stay unique
+    }
+
+    [Fact]
+    public void Plan_ReportsMissingSettings()
+    {
+        Assert.Contains("Folder", PlanError(Pipeline(d => d.Folder = null)));
+        Assert.Contains("Class", PlanError(Pipeline(d => d.ClassName = " ")));
+
+        Graph two = Pipeline(_ => { });
+        two.AddNode(new DatasetNode { Folder = DatasetFolder });
+        Assert.Contains("2 Dataset nodes", PlanError(two));
+
+        // A bypassed Dataset node is switched off: the run only writes the Output node's results.
+        Graph off = Pipeline(_ => { });
+        Assert.True(off.TrySetBypassed(off.Nodes.OfType<DatasetNode>().Single().Id, true, out _));
+        Assert.Null(BatchPlan.TryCreate(off.CreateSnapshot(), out _)!.Dataset);
+    }
+
+    private static string PlanError(Graph graph)
+    {
+        Assert.Null(BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error));
+        return error!;
+    }
+}

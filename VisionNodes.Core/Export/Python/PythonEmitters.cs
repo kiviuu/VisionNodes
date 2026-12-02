@@ -10,6 +10,7 @@ using VisionNodes.Core.Nodes.Edges;
 using VisionNodes.Core.Nodes.Filters;
 using VisionNodes.Core.Nodes.Geometry;
 using VisionNodes.Core.Nodes.Histogram;
+using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Intensity;
 using VisionNodes.Core.Nodes.Morphology;
 using VisionNodes.Core.Nodes.Noise;
@@ -62,7 +63,24 @@ internal static class PythonEmitters
         RegisterSegmentation();
         RegisterAnalysisAndDetection();
         RegisterGeometry();
+        RegisterDataset();
     }
+
+    // ---- data set ----
+
+    /// <summary>
+    /// The script only counts the objects (and checks the sizes, like the node): writing a data set needs the whole
+    /// run - split, file layout, merged COCO files - which is the app's batch runner, not a node's step.
+    /// </summary>
+    private static void RegisterDataset() =>
+        Register<DatasetNode>((e, _) =>
+        {
+            string image = e.In(DatasetNode.ImagePort), labels = e.In(DatasetNode.ObjectsPort);
+            e.Line($"if {image}.shape[:2] != {labels}.shape[:2]:");
+            e.Line("    raise ValueError(\"Dataset: the objects must have the size of the image.\")");
+            e.Line("# The data set itself (YOLO / COCO files) is written by the app's batch run, not by this script.");
+            Assign(e, DatasetNode.CountPort, $"float(np.count_nonzero(np.unique({labels}) > 0))");
+        });
 
     // ---- conversion, filters ----
 

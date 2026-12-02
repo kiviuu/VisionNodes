@@ -23,6 +23,28 @@ public sealed record MeasurementColumn(OutputRef Output, string Header);
 public sealed record TableExport(OutputRef Output, string FilePath, IReadOnlyList<string> Columns);
 
 /// <summary>
+/// The training data set a run writes (a <see cref="DatasetNode"/> in the graph): where its inputs come from, the
+/// settings, and the split of every item - decided before the run, so it does not depend on the workers' order.
+/// </summary>
+/// <param name="IsValidation">Per item (by <see cref="BatchItem.Index"/>): true = val, false = train.</param>
+public sealed record DatasetExport(Guid NodeId, OutputRef Image, OutputRef Objects, string Folder, DatasetFormat Format,
+    AnnotationShape Shapes, string ClassName, OutputFormat ImageFormat, IReadOnlyList<bool> IsValidation)
+{
+    public const string Train = "train";
+    public const string Val = "val";
+
+    public string SplitOf(BatchItem item) => IsValidation[item.Index] ? Val : Train;
+
+    public int ValidationCount => IsValidation.Count(v => v);
+
+    /// <summary>The file name of an item in the data set (no extension): the same name the Output node gives it.</summary>
+    public static string StemOf(BatchItem item) => Path.GetFileNameWithoutExtension(item.OutputPath);
+
+    public string ImagePath(BatchItem item) =>
+        Path.Combine(Folder, "images", SplitOf(item), StemOf(item) + BatchPlan.ExtensionOf(ImageFormat));
+}
+
+/// <summary>
 /// Everything a batch run needs, worked out and CHECKED before the first image is touched:
 /// the source node, the list of files, the output path of every file, the CSV columns.
 /// </summary>
@@ -82,6 +104,9 @@ public sealed class BatchPlan
 
     /// <summary>The source is a Video node: the items are its frames, read in order by one reader.</summary>
     public bool IsVideo { get; private init; }
+
+    /// <summary>The training data set the run writes; null when the graph has no (active) Dataset node.</summary>
+    public DatasetExport? Dataset { get; private init; }
 
     /// <summary>
     /// Checks the graph and prepares the run. A configuration problem is a USER error, so it is returned
@@ -158,14 +183,102 @@ public sealed class BatchPlan
             return problem;
         }
 
+        problem = PlanDataset(snapshot, items, out DatasetExport? dataset);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
         plan = new BatchPlan(snapshot, source.Id, new OutputRef(feeding.SourceNodeId, feeding.SourcePortId),
             sourceFolder, outputFolder, output.Format, items,
             output.WriteCsv ? Path.Combine(outputFolder, CsvFileName) : null, MeasurementColumns(snapshot),
             output.WriteCsv ? TableExports(snapshot, outputFolder) : [])
         {
-            IsVideo = source is VideoNode
+            IsVideo = source is VideoNode,
+            Dataset = dataset
         };
         return null;
+    }
+
+    /// <summary>The Dataset node's settings, checked, with the split of every item; none when there is no active node.</summary>
+    private static string? PlanDataset(GraphSnapshot snapshot, IReadOnlyList<BatchItem> items, out DatasetExport? dataset)
+    {
+        dataset = null;
+        // A bypassed Dataset node is switched off: the run then only writes the Output node's results.
+        List<DatasetNode> nodes = snapshot.Nodes.OfType<DatasetNode>().Where(n => !n.IsBypassed).ToList();
+        if (nodes.Count == 0)
+        {
+            return null;
+        }
+        if (nodes.Count > 1)
+        {
+            return $"The graph has {nodes.Count} Dataset nodes; a batch run writes one data set (bypass the others).";
+        }
+        DatasetNode node = nodes[0];
+        if (string.IsNullOrWhiteSpace(node.Folder))
+        {
+            return "Select the Dataset node and set its 'Folder' - where the data set is written.";
+        }
+        if (string.IsNullOrWhiteSpace(node.ClassName) || node.ClassName.IndexOfAny(['\r', '\n']) >= 0)
+        {
+            return "Dataset node: 'Class' must be a name on one line, e.g. fire.";
+        }
+        if (snapshot.GetInputConnection(node.Id, DatasetNode.ImagePort) is not { } image
+            || snapshot.GetInputConnection(node.Id, DatasetNode.ObjectsPort) is not { } objects)
+        {
+            return "Dataset node: connect both inputs - the image to save and the objects (labels) to annotate.";
+        }
+
+        var export = new DatasetExport(node.Id, new OutputRef(image.SourceNodeId, image.SourcePortId),
+            new OutputRef(objects.SourceNodeId, objects.SourcePortId), Path.GetFullPath(node.Folder), node.Format,
+            node.Shapes, node.ClassName.Trim(), node.ImageFormat,
+            PlanSplit(items.Count, node.ValidationPercent, node.KeepTogether, node.Seed));
+
+        // The data set's images must not overwrite a source image (a data set folder inside the source folder).
+        var sources = new HashSet<string>(items.Select(i => Path.GetFullPath(i.SourcePath)), StringComparer.OrdinalIgnoreCase);
+        if (items.FirstOrDefault(item => sources.Contains(export.ImagePath(item))) is { } clash)
+        {
+            return $"Dataset node: saving '{clash.Label}' as '{export.ImagePath(clash)}' would overwrite a source image. Use another folder.";
+        }
+        dataset = export;
+        return null;
+    }
+
+    /// <summary>
+    /// Which items go to validation: the items are cut into groups of <paramref name="keepTogether"/> consecutive
+    /// ones, and a seeded shuffle picks the validation groups - exactly round(groups * percent / 100) of them.
+    /// </summary>
+    /// <remarks>
+    /// An exact count instead of a coin flip per group: with 30 frames and 20 %, coin flips could easily give 2 or 11
+    /// validation frames. At least one group stays in train, and a non-zero share gives at least one val group
+    /// (when there are two or more groups) - a split with an empty side is never what was asked for.
+    /// </remarks>
+    public static IReadOnlyList<bool> PlanSplit(int count, int percent, int keepTogether, int seed)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(keepTogether, 1);
+        int groups = (count + keepTogether - 1) / keepTogether;
+        int validation = (int)Math.Round(groups * Math.Clamp(percent, 0, 100) / 100.0, MidpointRounding.AwayFromZero);
+        if (percent > 0 && validation == 0 && groups > 1)
+        {
+            validation = 1;
+        }
+        validation = Math.Min(validation, Math.Max(groups - 1, 0));
+
+        // Fisher-Yates with a seeded Random: System.Random with a seed gives the same sequence on every machine
+        // and .NET version (the seeded algorithm is kept unchanged for compatibility).
+        int[] order = Enumerable.Range(0, groups).ToArray();
+        var random = new Random(seed);
+        for (int i = order.Length - 1; i > 0; i--)
+        {
+            int j = random.Next(i + 1);
+            (order[i], order[j]) = (order[j], order[i]);
+        }
+        var isValidationGroup = new bool[groups];
+        foreach (int group in order.Take(validation))
+        {
+            isValidationGroup[group] = true;
+        }
+        return Enumerable.Range(0, count).Select(i => isValidationGroup[i / keepTogether]).ToList();
     }
 
     /// <summary>

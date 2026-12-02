@@ -372,6 +372,12 @@ public static class PythonExporter
             {
                 _notes.Add(new PendingNote(PythonNoteKind.MayDiffer, $"{title}: {why}", code, code.Count - context.Lines.Count + 1, code.Count));
             }
+            if (node is DatasetNode)
+            {
+                _notes.Add(new PendingNote(PythonNoteKind.Warning,
+                    $"{title}: the script only counts the objects - the data set (YOLO / COCO files) is written by the app's batch run.",
+                    code, code.Count - context.Lines.Count + 1, code.Count));
+            }
         }
 
         // ---- groups ----

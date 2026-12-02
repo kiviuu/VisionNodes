@@ -8,7 +8,11 @@ namespace VisionNodes.Core.Batch;
 /// <param name="Error">Null when the image was processed and saved.</param>
 /// <param name="Measurements">One value per <see cref="BatchPlan.Columns"/> entry; null = no value.</param>
 /// <param name="Tables">One table per <see cref="BatchPlan.Tables"/> entry; null = not produced.</param>
-internal sealed record BatchItemResult(BatchItem Item, string? Error, double?[] Measurements, MeasurementTable?[] Tables);
+internal sealed record BatchItemResult(BatchItem Item, string? Error, double?[] Measurements, MeasurementTable?[] Tables)
+{
+    /// <summary>What the item added to the training data set (null: no Dataset node, or the item failed).</summary>
+    public DatasetEntry? Dataset { get; init; }
+}
 
 /// <summary>
 /// A CSV file whose rows are grouped by item (image) and written IN THE ORDER OF THE ITEMS, although the

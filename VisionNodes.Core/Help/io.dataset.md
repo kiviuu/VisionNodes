@@ -1,0 +1,37 @@
+# Dataset
+
+Turns the pipeline into a training data set for object detection or segmentation (e.g. YOLO). A batch run saves the image of every item into images/train or images/val and writes the objects as YOLO or COCO annotations of one class. The editor only counts the objects.
+
+## Inputs
+- **Image**: what is saved as the training image - usually the original image or video frame, not the mask.
+- **Objects**: a label map - one label = one annotated object. A mask goes through **Connected components** first; **Filter objects** removes what should not be annotated (tiny specks, wrong shapes).
+
+## Parameters
+- **Folder**: the data set's folder. Created if missing.
+- **Format**: **YOLO** (Ultralytics: one .txt per image plus data.yaml) or **COCO** (one JSON file per split).
+- **Shapes**: **Boxes** for object detection, **Polygons** (outlines) for instance segmentation. A polygon may leave the pixel outline by at most 1 px; holes are not written.
+- **Class**: the name of the objects' class, e.g. fire. One class per data set.
+- **Image format**: JPEG (quality 95) is the usual choice for photos and video frames.
+- **Validation (%)**: the share of the images for images/val; the rest is for training. The split is exact (20 % of 30 images = 6) and never leaves a side empty.
+- **Keep together**: consecutive images that always land in the same split. For video frames, set it to the frames of a few seconds: neighbouring frames are nearly identical, and one frame in train with its neighbour in val makes the validation results too optimistic.
+- **Seed**: the same seed gives the same split; change it for a different random split.
+
+## Files
+```
+folder/images/train/clip_0010.jpg      folder/images/val/...
+YOLO: folder/labels/train/clip_0010.txt   (class x_center y_center width height, 0..1)
+      folder/data.yaml                    (train with: yolo detect train data=data.yaml)
+COCO: folder/annotations/instances_train.json, instances_val.json
+```
+- The file names are the Output node's file names, so for a video they contain the frame number.
+- An image without objects is saved too, with an empty .txt: a background example (it teaches the model what is NOT the class).
+
+## Batch run
+- Several runs into the same folder add to the data set - e.g. one run per video. An image of the same name is replaced, also when it moves to the other split (it is never left in both); COCO files are merged.
+- The batch window shows how many images go to train and val before the run starts.
+- A bypassed Dataset node is switched off: the run then only writes the Output node's results.
+
+## Tips
+- Check the annotations before a long run: **Label overlay** with the same image and labels shows exactly the objects that will be written - one colour per object.
+- The Python export only counts the objects; the data set files are written by the app's batch run.
+- [Ultralytics: dataset format](https://docs.ultralytics.com/datasets/detect/) - [COCO: data format](https://cocodataset.org/#format-data)
