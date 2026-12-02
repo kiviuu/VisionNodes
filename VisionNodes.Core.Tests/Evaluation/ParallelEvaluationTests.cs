@@ -77,6 +77,31 @@ public class ParallelEvaluationTests
         }
     }
 
+    /// <summary>
+    /// Cancels the run itself, from inside Evaluate, then still takes a moment - like a user pressing "cancel" while
+    /// a node is computing. Deterministic, unlike a CancellationTokenSource timer: the timer's callback runs on the
+    /// thread pool, and on a busy CI runner (2 cores, Thread.Sleep blocking pool threads) it fired only after the
+    /// whole run had finished - the test then saw no cancellation at all.
+    /// </summary>
+    private sealed class CancellingNode : Node
+    {
+        private readonly CancellationTokenSource _cancel;
+
+        public CancellingNode(CancellationTokenSource cancel)
+        {
+            _cancel = cancel;
+            AddInput("in", "Image", PortType.Image);
+            AddOutput("out", "Image", PortType.Image);
+        }
+
+        protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+        {
+            _cancel.Cancel();
+            Thread.Sleep(50);
+            inputs.GetImage("in").CopyTo(outputs.CreateImage("out"));
+        }
+    }
+
     private sealed class ThrowingNode : Node
     {
         public ThrowingNode()
@@ -203,16 +228,16 @@ public class ParallelEvaluationTests
     [Fact]
     public void Cancellation_StopsTheRun_AndNoNodeIsStillRunningAfterwards()
     {
+        using var cts = new CancellationTokenSource();
         var graph = new Graph();
         var source = graph.AddNode(new ImageSourceNode());
-        var a = graph.AddNode(new SlowNode(200));
+        var a = graph.AddNode(new CancellingNode(cts)); // cancels while b is (probably) still computing
         var b = graph.AddNode(new SlowNode(200));
         var after = graph.AddNode(new SlowNode(200));
         Connect(graph, source, "out", a, "in");
         Connect(graph, source, "out", b, "in");
         Connect(graph, a, "out", after, "in");
         using var cache = new EvaluationCache();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
 
         Assert.ThrowsAny<OperationCanceledException>(
             () => GraphEvaluator.Evaluate(graph.CreateSnapshot(), cache, cts.Token, maxParallelism: 2));
