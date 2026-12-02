@@ -33,7 +33,16 @@ public class ArithmeticNodesTests
         using Mat a = Row(100, 200, 0);
         using Mat b = Row(50, 100, 100);
 
-        Assert.Equal(expected, RunArithmetic(operation, a, b));
+        byte[] actual = RunArithmetic(operation, a, b);
+
+        // Multiply and Blend scale by a fraction (1/255, 0.5). OpenCV does that in float, with SIMD code that
+        // differs per CPU - SSE/AVX on x64, NEON on ARM - and the rounding is not identical: 19.6 became 20
+        // on Windows and Linux but 19 on Apple Silicon (seen in CI). One gray level is not an error, so these
+        // two operations get a tolerance of 1; the integer operations must stay exact everywhere.
+        int tolerance = operation is ArithmeticOperation.Multiply or ArithmeticOperation.Blend ? 1 : 0;
+        Assert.Equal(expected.Length, actual.Length);
+        Assert.True(expected.Zip(actual).All(pair => Math.Abs(pair.First - pair.Second) <= tolerance),
+            $"Expected [{string.Join(", ", expected)}] (±{tolerance}), got [{string.Join(", ", actual)}]");
     }
 
     [Fact]
