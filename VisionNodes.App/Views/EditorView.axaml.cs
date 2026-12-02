@@ -7,10 +7,12 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nodify.Avalonia;
 using Nodify.Avalonia.Connections;
 using VisionNodes.App.Controls;
+using VisionNodes.App.ViewModels;
 using VisionNodes.App.ViewModels.Editor;
 
 namespace VisionNodes.App.Views;
@@ -75,6 +77,113 @@ public partial class EditorView : UserControl
         // (Explorer, Finder). DragOver decides what the mouse cursor shows while hovering; Drop does the work.
         AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Bubble, handledEventsToo: true);
+
+        // Space / Tab on the canvas opens quick add. Tunnel again: Nodify and Avalonia's Tab navigation
+        // (focus to the next control) must not get the key first.
+        Editor.AddHandler(KeyDownEvent, OnCanvasKeyDown, RoutingStrategies.Tunnel);
+
+        // Inside the search box: the arrows move the highlight in the list, Enter adds, Escape closes. Tunnel
+        // on the TextBox itself = before the TextBox's own key handling (which would move the caret instead).
+        QuickAddSearch.AddHandler(KeyDownEvent, OnQuickAddKeyDown, RoutingStrategies.Tunnel);
+        QuickAddList.AddHandler(KeyDownEvent, OnQuickAddKeyDown, RoutingStrategies.Tunnel);
+        Editor.SizeChanged += OnEditorSizeChanged;
+    }
+
+    // The search box's tallest size when the canvas has room for it (see EditorView.axaml).
+    private const double QuickAddMaxHeight = 460;
+
+    /// <summary>
+    /// A small canvas (small window, big preview): the search box may not be taller than the canvas, otherwise
+    /// it could not fit inside it. 16 = the margin PopupInsideConverter keeps on both sides; 200 = still usable.
+    /// </summary>
+    private void OnEditorSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        QuickAddBox.MaxHeight = Math.Max(200, Math.Min(QuickAddMaxHeight, e.NewSize.Height - 16));
+
+    /// <summary>
+    /// True for events that really come from the canvas. A Popup's content lives in its own layer, but its
+    /// events still BUBBLE up to the control that holds the Popup (this view) - a right click in the search
+    /// box must not open the canvas menu, a double click there must not edit the frame under it.
+    /// </summary>
+    private bool IsFromCanvas(RoutedEventArgs e) =>
+        e.Source is Visual source && (source == Editor || Editor.IsVisualAncestorOf(source));
+
+    /// <summary>Space or Tab (no modifier) on the canvas: open the node search at the mouse.</summary>
+    private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Space or Key.Tab) || e.KeyModifiers != KeyModifiers.None
+            || DataContext is not EditorViewModel editor)
+        {
+            return;
+        }
+        // The key belongs to a button or text field inside a node (Space presses a focused button).
+        if (e.Source is TextBox or Button)
+        {
+            return;
+        }
+        // Mouse over the canvas: open the box there. Otherwise (keyboard user, mouse elsewhere) in the upper
+        // middle of the visible part. Bounds are view units; divided by the zoom they become canvas units.
+        Point location = Editor.IsPointerOver
+            ? editor.PointerLocation
+            : Editor.ViewportLocation + new Vector(Editor.Bounds.Width / 2, Editor.Bounds.Height / 3) / Editor.ViewportZoom;
+        editor.OpenQuickAdd(location);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// The popup is open: put the keyboard focus into its search field. Posted, not done right away: the
+    /// popup's content is attached and laid out only after Opened, and an element that is not yet in the
+    /// visual tree cannot take focus.
+    /// </summary>
+    private void OnQuickAddOpened(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() => QuickAddSearch.Focus(), DispatcherPriority.Loaded);
+
+    /// <summary>Back to the canvas, so the next Space / Delete / Ctrl+V reaches it again.</summary>
+    private void OnQuickAddClosed(object? sender, EventArgs e) => Editor.Focus();
+
+    private void OnQuickAddKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not EditorViewModel { QuickAdd: var quickAdd })
+        {
+            return;
+        }
+        switch (e.Key)
+        {
+            case Key.Down:
+                quickAdd.MoveSelection(1);
+                break;
+            case Key.Up:
+                quickAdd.MoveSelection(-1);
+                break;
+            case Key.PageDown:
+                quickAdd.MoveSelection(8);
+                break;
+            case Key.PageUp:
+                quickAdd.MoveSelection(-8);
+                break;
+            // Tab / Shift+Tab move through the list too (instead of moving the focus out of the box).
+            case Key.Tab:
+                quickAdd.MoveSelection(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+                break;
+            case Key.Enter:
+                quickAdd.ConfirmCommand.Execute(null);
+                break;
+            case Key.Escape:
+                quickAdd.Close();
+                break;
+            default:
+                return; // a letter: the TextBox types it
+        }
+        e.Handled = true;
+    }
+
+    /// <summary>A click on a row adds that node (a click selects it first, so Tapped finds it selected).</summary>
+    private void OnQuickAddListTapped(object? sender, TappedEventArgs e)
+    {
+        if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is PaletteItemViewModel item
+            && DataContext is EditorViewModel editor)
+        {
+            editor.QuickAdd.ConfirmCommand.Execute(item);
+        }
     }
 
     /// <summary>
@@ -146,12 +255,16 @@ public partial class EditorView : UserControl
 
     private void OnAnyPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (!IsFromCanvas(e))
+        {
+            return;
+        }
         _rightPressPosition = e.GetCurrentPoint(this).Properties.IsRightButtonPressed ? e.GetPosition(this) : null;
     }
 
     private void OnAnyPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (e.InitialPressMouseButton != MouseButton.Right || _rightPressPosition is not { } pressedAt)
+        if (e.InitialPressMouseButton != MouseButton.Right || _rightPressPosition is not { } pressedAt || !IsFromCanvas(e))
         {
             return;
         }
@@ -277,7 +390,7 @@ public partial class EditorView : UserControl
 
     private void OnAnyDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (ItemAt(e.GetPosition(Editor)) is FrameViewModel frame)
+        if (IsFromCanvas(e) && ItemAt(e.GetPosition(Editor)) is FrameViewModel frame)
         {
             e.Handled = true;
             _ = EditFrameAsync(frame); // an event handler cannot await; EditFrameAsync handles its own errors
@@ -328,7 +441,7 @@ public partial class EditorView : UserControl
     /// <summary>Remembers where the mouse is on the canvas, so Ctrl+V pastes under the cursor.</summary>
     private void OnAnyPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (DataContext is EditorViewModel editor)
+        if (IsFromCanvas(e) && DataContext is EditorViewModel editor)
         {
             editor.PointerLocation = Editor.MouseLocation;
         }

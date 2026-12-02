@@ -5,6 +5,7 @@
              xmlns:nodes="using:Nodify.Avalonia.Nodes"
              xmlns:connections="using:Nodify.Avalonia.Connections"
              xmlns:controls="using:VisionNodes.App.Controls"
+             xmlns:vm="using:VisionNodes.App.ViewModels"
              x:Class="VisionNodes.App.Views.EditorView"
              x:DataType="editor:EditorViewModel">
 
@@ -215,6 +216,11 @@
         </Style>
     </UserControl.Styles>
 
+    <!--
+      A Panel stacks its children on top of each other. The canvas fills it; the Popup takes no room at all
+      (a Popup draws its content in a separate layer above the window), it only needs a place in the tree.
+    -->
+    <Panel>
     <nodify:NodifyEditor x:Name="Editor"
                          ItemsSource="{Binding CanvasItems}"
                          SelectedItems="{Binding SelectedItems}"
@@ -322,4 +328,105 @@
             </DataTemplate>
         </nodify:NodifyEditor.DataTemplates>
     </nodify:NodifyEditor>
+
+    <!--
+      Quick add (QuickAddViewModel): Space / Tab on the canvas, "Search nodes..." in the canvas menu, or a wire
+      released on empty canvas.
+      - IsOpen is TWO-WAY: the ViewModel opens it, and a click outside closes it (IsLightDismissEnabled)
+        and writes false back.
+      - PlacementTarget + PlacementRect: the anchor is a 1 x 1 px rectangle at the mouse, inside the canvas;
+        BottomEdgeAlignedLeft puts the box's top-left corner right below it.
+      - Avalonia by itself only keeps a popup on the SCREEN (near its bottom edge it FLIPS the box above the
+        mouse - possibly out of the main window). So the anchor goes through PopupInsideConverter first: it is
+        moved so that the whole box (Width x MaxHeight of QuickAddBox) fits into the canvas, sticking to the
+        nearest edge. PlacementConstraintAdjustment without Flip: should the canvas itself be partly off the
+        screen, the box only slides, it never jumps to the other side of the mouse.
+      - The keys (arrows, Enter, Escape) are handled in code-behind (OnQuickAddKeyDown).
+      DynamicResource FlyoutPresenter*: the theme's own colours for flyouts, so the box follows light / dark.
+    -->
+    <Popup x:Name="QuickAddPopup"
+           IsOpen="{Binding QuickAdd.IsOpen, Mode=TwoWay}"
+           PlacementTarget="{Binding #Editor}"
+           Placement="BottomEdgeAlignedLeft"
+           PlacementConstraintAdjustment="SlideX, SlideY"
+           IsLightDismissEnabled="True"
+           Opened="OnQuickAddOpened"
+           Closed="OnQuickAddClosed">
+        <Popup.PlacementRect>
+            <!-- MultiBinding: several values -> one, by the converter. "#Editor.Bounds" = property of a named element. -->
+            <MultiBinding Converter="{x:Static controls:PopupInsideConverter.Instance}">
+                <Binding Path="QuickAdd.Anchor" />
+                <Binding Path="#Editor.Bounds" />
+                <Binding Path="#QuickAddBox.Width" />
+                <Binding Path="#QuickAddBox.MaxHeight" />
+            </MultiBinding>
+        </Popup.PlacementRect>
+        <!--
+          MaxHeight (not Height): with few results the box is shorter. The code-behind lowers MaxHeight when the
+          canvas is small (OnEditorSizeChanged); the list then scrolls instead of the box sticking out.
+        -->
+        <Border x:Name="QuickAddBox" Width="360" MaxHeight="460" Padding="8" CornerRadius="8" BorderThickness="1"
+                Background="{DynamicResource FlyoutPresenterBackground}"
+                BorderBrush="{DynamicResource FlyoutPresenterBorderBrush}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="{Binding QuickAdd.Header}" FontSize="12" Opacity="0.75"
+                           Margin="2,0,2,6" TextTrimming="CharacterEllipsis" />
+                <!-- Text binds on every key stroke (Avalonia's default for TextBox.Text): the list follows as you type. -->
+                <TextBox x:Name="QuickAddSearch" DockPanel.Dock="Top" Text="{Binding QuickAdd.Query}"
+                         PlaceholderText="Name, initials (cc) or category..." />
+                <TextBlock DockPanel.Dock="Bottom" Text="Up / Down choose  -  Enter adds  -  Esc closes" FontSize="11"
+                           Opacity="0.55" Margin="2,6,2,0" />
+                <TextBlock DockPanel.Dock="Top" Text="{Binding QuickAdd.EmptyText}" TextWrapping="Wrap" Opacity="0.75"
+                           Margin="2,8,2,0"
+                           IsVisible="{Binding QuickAdd.EmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <!--
+                  The same row as in the palette: input dots | name | output dots - plus the category, dimmed.
+                  A click adds the node (Tapped in code-behind); the highlighted row follows the arrow keys,
+                  and ListBox scrolls it into view by itself (AutoScrollToSelectedItem).
+                -->
+                <!-- The last child of a DockPanel takes the remaining height: the list scrolls within the box's MaxHeight. -->
+                <ListBox x:Name="QuickAddList" Margin="0,6,0,0"
+                         ItemsSource="{Binding QuickAdd.Results}"
+                         SelectedItem="{Binding QuickAdd.Selected, Mode=TwoWay}"
+                         Tapped="OnQuickAddListTapped">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PaletteItemViewModel">
+                            <Grid ColumnDefinitions="30,*,Auto,Auto" ToolTip.Tip="{Binding Description}">
+                                <ItemsControl Grid.Column="0" ItemsSource="{Binding Inputs}" HorizontalAlignment="Right"
+                                              VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="3" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PalettePortViewModel">
+                                            <controls:PortDot Width="12" Height="12" IsFilled="True" Types="{Binding Types}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Grid.Column="1" Text="{Binding DisplayName}" Margin="6,0" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{Binding Category}" FontSize="11" Opacity="0.55"
+                                           Margin="0,0,8,0" VerticalAlignment="Center" />
+                                <ItemsControl Grid.Column="3" ItemsSource="{Binding Outputs}" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="3" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PalettePortViewModel">
+                                            <controls:PortDot Width="12" Height="12" IsFilled="True" Types="{Binding Types}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+    </Popup>
+    </Panel>
 </UserControl>

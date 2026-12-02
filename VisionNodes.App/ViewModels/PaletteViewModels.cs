@@ -19,6 +19,7 @@ public sealed class PaletteItemViewModel
         // Ports belong to node INSTANCES (declared in the constructor), not to the descriptor,
         // so one throwaway instance is created to look at them. Done once, at startup.
         Node sample = descriptor.Create();
+        Sample = sample;
 
         // Inputs: every type they ACCEPT - the same split circles as on the canvas.
         Inputs = sample.Inputs
@@ -45,6 +46,14 @@ public sealed class PaletteItemViewModel
     public NodeDescriptor Descriptor { get; }
 
     public string DisplayName => Descriptor.DisplayName;
+
+    public string Category => Descriptor.Category;
+
+    /// <summary>
+    /// The throwaway instance the dots were made from - its ports tell quick add whether a dragged wire fits
+    /// this node. Never added to a graph, never evaluated.
+    /// </summary>
+    public Node Sample { get; }
 
     public string? Description => Descriptor.Description;
 

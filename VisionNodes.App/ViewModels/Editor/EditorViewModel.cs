@@ -81,6 +81,7 @@ public partial class EditorViewModel : ViewModelBase
         _templateDialogs = templateDialogs;
         _builtInTemplates = BuiltInTemplates.Create(registry);
         PendingConnection = new PendingConnectionViewModel(this);
+        QuickAdd = new QuickAddViewModel(registry, AddFromQuickAdd);
         SelectedItems.CollectionChanged += OnSelectedItemsChanged;
         ReloadTemplates(); // reads the user's templates and builds the menus that list them (CanvasMenu too)
 
@@ -665,6 +666,8 @@ public partial class EditorViewModel : ViewModelBase
     private IReadOnlyList<MenuItemViewModel> BuildCanvasMenu(NodeRegistry registry) =>
         new[]
         {
+            new MenuItemViewModel("Search nodes...  (Space)", command: OpenQuickAddAtMenuLocationCommand,
+                toolTip: "Type a few letters of a node's name, its initials (\"cc\") or its category; Enter adds it here"),
             new MenuItemViewModel("Add frame (around the selected nodes)", command: AddFrameCommand),
             new MenuItemViewModel("Paste", command: PasteAtMenuLocationCommand),
             new MenuItemViewModel("Insert template", BuildTemplateItems(InsertTemplateAtMenuLocationCommand)),

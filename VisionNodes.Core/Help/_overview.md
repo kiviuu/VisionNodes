@@ -4,6 +4,8 @@ Build an image processing pipeline from nodes: every node takes data from its in
 
 ## Basics
 - **Add a node**: drag it from the palette, double-click it, or right-click the canvas.
+- **Search for a node**: press Space (or Tab) on the canvas and type a few letters of its name, its initials ("cc" = Connected components) or its category; Up / Down choose, Enter adds the node under the mouse, Esc closes.
+- **Add a connected node**: drag a wire from a port and release it on empty canvas - the search opens with only the nodes that fit the wire, and the chosen one is connected to it.
 - **Connect**: drag from an output to an input. While dragging, the inputs that accept the wire get a halo; the others are greyed out.
 - **Disconnect**: Alt+click a connector.
 - **Delete**: select nodes and press Delete. The Output node cannot be deleted.
@@ -51,6 +53,7 @@ A more specific type fits where a more general one is expected: a mask can go in
 Use **Image folder** instead of Load image, set **Batch: folder** on the Output node, then choose **Batch > Run on image folder** (Ctrl+B). Every image of the folder goes through the pipeline; the results and measurements.csv (one row per image) are written to the output folder, plus objects.csv (one row per object) when the graph contains Object features.
 
 ## Keyboard
+- Space or Tab (on the canvas): search for a node and add it
 - Ctrl+N, Ctrl+O, Ctrl+S: new, open, save project
 - Ctrl+Z, Ctrl+Y: undo, redo
 - Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D: copy, cut, paste, duplicate nodes

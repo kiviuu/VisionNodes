@@ -37,9 +37,18 @@ public partial class PendingConnectionViewModel(EditorViewModel editor) : ViewMo
     [RelayCommand]
     private void Complete(ConnectorViewModel? target)
     {
-        if (Source is not null && target is not null)
+        if (Source is null)
+        {
+            return;
+        }
+        if (target is not null)
         {
             editor.Connect(Source, target);
+        }
+        else
+        {
+            // Released over empty canvas: offer the node types that fit this wire (quick add).
+            editor.WireDroppedOnCanvas(Source);
         }
     }
 
