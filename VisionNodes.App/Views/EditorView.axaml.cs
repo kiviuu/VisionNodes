@@ -391,6 +391,59 @@ public partial class EditorView : UserControl
     /// A new DataContext (the editor ViewModel): give it the way to measure nodes. A ViewModel cannot look into
     /// the view, so the view hands it a function - and takes it back from a ViewModel it no longer shows.
     /// </summary>
+    // ---- keys Nodify believes are still held ----
+
+    private Window? _window;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _window = TopLevel.GetTopLevel(this) as Window;
+        if (_window is not null)
+        {
+            _window.Activated += OnWindowActivated;
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (_window is not null)
+        {
+            _window.Activated -= OnWindowActivated;
+            _window = null;
+        }
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>
+    /// The main window has the keyboard again (another window closed, or the user came back with Alt+Tab).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Nodify remembers which keys are held - per window, from the KeyDown / KeyUp events that window received
+    /// (KeyboardState) - and ignores mouse gestures while an ordinary key is held (it could be part of a key + mouse
+    /// gesture). Ctrl+Shift+E opens the Python window ON KEY DOWN; that window takes the focus, so the release of E
+    /// goes to it, never to the main window. For Nodify, E then stays pressed for good: dragging nodes, wires and
+    /// panning stop working, the wheel and menus do not (they are not gestures). A race - it depended on whether the
+    /// key was released before the new window appeared. The same could happen after F1, Ctrl+B, or Alt+Tab.
+    /// </para>
+    /// <para>
+    /// Fix: when the window is activated again, every key Nodify still counts as held gets the KeyUp it missed
+    /// (raised on the editor; it bubbles up to the window, where Nodify listens). A key that IS still physically held
+    /// comes back at once with the keyboard's auto-repeat.
+    /// </para>
+    /// </remarks>
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        foreach (Key key in AllKeys.Where(key => Nodify.Avalonia.Helpers.Gestures.KeyboardState.IsKeyDown(key, Editor)))
+        {
+            Editor.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, Key = key, Source = Editor });
+        }
+    }
+
+    // Distinct: some keys have two names with the same value (e.g. Enter = Return).
+    private static readonly Key[] AllKeys = Enum.GetValues<Key>().Where(k => k != Key.None).Distinct().ToArray();
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
