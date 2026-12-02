@@ -44,6 +44,39 @@ public class ParallelEvaluationTests
         }
     }
 
+    /// <summary>
+    /// Waits inside Evaluate until every node sharing its <see cref="CountdownEvent"/> has arrived there too. Two of
+    /// them can only both get through when they run AT THE SAME TIME - one after another, the first one waits in vain.
+    /// </summary>
+    /// <remarks>
+    /// Proof by meeting, not by the clock: a test that compares start and end times fails on a busy machine (a CI
+    /// runner with 3 cores running other tests) whenever the thread pool is slow to hand out the second thread. A
+    /// meeting only needs the two to overlap at SOME point - the generous timeout covers any delay of the pool.
+    /// </remarks>
+    private sealed class MeetingNode : Node
+    {
+        private readonly CountdownEvent _meeting;
+        private readonly int[] _met; // shared with the evaluator's copies of the node (MemberwiseClone keeps references)
+
+        public MeetingNode(CountdownEvent meeting, int[] met)
+        {
+            _meeting = meeting;
+            _met = met;
+            AddInput("in", "Image", PortType.Image);
+            AddOutput("out", "Image", PortType.Image);
+        }
+
+        protected override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
+        {
+            _meeting.Signal();
+            if (_meeting.Wait(TimeSpan.FromSeconds(20), cancellationToken))
+            {
+                Interlocked.Increment(ref _met[0]);
+            }
+            inputs.GetImage("in").CopyTo(outputs.CreateImage("out"));
+        }
+    }
+
     private sealed class ThrowingNode : Node
     {
         public ThrowingNode()
@@ -64,18 +97,19 @@ public class ParallelEvaluationTests
     {
         var graph = new Graph();
         var source = graph.AddNode(new ImageSourceNode());
-        var a = graph.AddNode(new SlowNode());
-        var b = graph.AddNode(new SlowNode());
+        using var meeting = new CountdownEvent(2);
+        int[] met = [0];
+        var a = graph.AddNode(new MeetingNode(meeting, met));
+        var b = graph.AddNode(new MeetingNode(meeting, met));
         Connect(graph, source, "out", a, "in");
         Connect(graph, source, "out", b, "in");
         await using var session = new EvaluationSession(thumbnailSize: 16) { MaxParallelism = 2 };
 
         using EvaluationReport? report = await session.EvaluateAsync(graph);
 
+        // Both got through the meeting: they were inside Evaluate at the same time.
+        Assert.Equal(2, met[0]);
         NodeTiming ta = report!.Timings.Single(t => t.NodeId == a.Id), tb = report.Timings.Single(t => t.NodeId == b.Id);
-        // The two intervals overlap: each started before the other ended.
-        Assert.True(ta.Start < tb.Start + tb.Duration && tb.Start < ta.Start + ta.Duration,
-            $"a: {ta.Start}+{ta.Duration}, b: {tb.Start}+{tb.Duration}");
         Assert.NotEqual(ta.ThreadId, tb.ThreadId);
         Assert.Equal(2, report.MaxParallelism);
     }
