@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.App.Views;
@@ -20,6 +22,9 @@ public partial class App : Application
         AvaloniaXamlLoader.Load(this);
     }
 
+    /// <summary>The splash screen stays at least this long - like SmartExchanger's (SplashMinimumDisplayMilliseconds).</summary>
+    private static readonly TimeSpan SplashMinimum = TimeSpan.FromMilliseconds(1500);
+
     // Called once Avalonia is ready: the place to create the main window.
     public override void OnFrameworkInitializationCompleted()
     {
@@ -27,21 +32,60 @@ public partial class App : Application
         // when the main window closes. (Mobile/browser have a single view instead.)
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // Composition root: the one place where concrete classes are created and wired.
-            // The window comes first because the dialog service needs it (dialogs need an owner).
-            var window = new MainWindow();
-            NodeRegistry registry = NodeRegistry.CreateDefault();
-            window.DataContext = new MainViewModel(registry, new FileDialogService(window),
-                new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry),
-                new RecentProjectsStore(), new ClipboardService(window),
-                // The user's own templates: in the per-user settings folder (next to the recent projects list),
-                // NOT with the program - built-in templates are part of the program, own ones are the user's data.
-                new UserTemplateStore(Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
-                new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window));
-            desktop.MainWindow = window;
+            var splash = new SplashWindow();
+            splash.Show();
+            // Not awaited: this method must return for Avalonia to start its message loop - which is what draws
+            // the splash at all. The rest continues on the UI thread, step by step (see ShowMainWindowAsync).
+            _ = ShowMainWindowAsync(desktop, splash);
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Builds the main window while the splash is on screen, then swaps them - after <see cref="SplashMinimum"/> at
+    /// the earliest, so a fast start does not just flash the splash.
+    /// </summary>
+    /// <remarks>
+    /// Creating the main window is heavy (node registry, OpenCV's native library, templates) and runs on the UI
+    /// thread, which also draws the splash. So first the dispatcher is given a turn at Background priority - lower
+    /// than layout and rendering, so by then the splash has been drawn - and only then the work starts.
+    /// </remarks>
+    private static async Task ShowMainWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, SplashWindow splash)
+    {
+        try
+        {
+            Task minimum = Task.Delay(SplashMinimum);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            MainWindow window = CreateMainWindow();
+            await minimum;
+            desktop.MainWindow = window;
+            window.Show();
+            splash.Close();
+        }
+        catch (Exception ex)
+        {
+            // Nothing could be shown: say why on the console and end, instead of leaving the splash up forever.
+            Console.Error.WriteLine(ex);
+            splash.Close();
+            desktop.Shutdown(1);
+        }
+    }
+
+    private static MainWindow CreateMainWindow()
+    {
+        // Composition root: the one place where concrete classes are created and wired.
+        // The window comes first because the dialog service needs it (dialogs need an owner).
+        var window = new MainWindow();
+        NodeRegistry registry = NodeRegistry.CreateDefault();
+        window.DataContext = new MainViewModel(registry, new FileDialogService(window),
+            new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry),
+            new RecentProjectsStore(), new ClipboardService(window),
+            // The user's own templates: in the per-user settings folder (next to the recent projects list),
+            // NOT with the program - built-in templates are part of the program, own ones are the user's data.
+            new UserTemplateStore(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
+            new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window));
+        return window;
     }
 }

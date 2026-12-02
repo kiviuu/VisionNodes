@@ -7,7 +7,7 @@
         xmlns:controls="using:VisionNodes.App.Controls"
         x:Class="VisionNodes.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/Branding/visionnodes.ico"
         Title="{Binding WindowTitle}"
         Width="1400" Height="850">
 

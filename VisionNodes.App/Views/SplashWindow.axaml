@@ -1,0 +1,55 @@
+<!--
+  The splash screen: shown while the main window is being built (the node registry, OpenCV's native library, the
+  templates...). Modelled on SmartExchanger's SplashWindow (WPF) - what changes in Avalonia:
+  - WindowDecorations="None" instead of WindowStyle="None" (no title bar, no frame),
+  - TransparencyLevelHint="Transparent" + Background="Transparent" instead of AllowsTransparency: the window itself is
+    see-through, so the rounded panel's corners and its shadow show the desktop behind them,
+  - BoxShadow on the Border instead of a DropShadowEffect; the shadow needs room, hence the 16 px margin around the
+    panel (the window is 32 px larger than the 480 x 270 panel).
+  On a Linux desktop without a compositor the window cannot be transparent: the corners are then filled - harmless.
+-->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:VisionNodes.App"
+        x:Class="VisionNodes.App.Views.SplashWindow"
+        Title="VisionNodes"
+        Width="512" Height="302"
+        CanResize="False"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterScreen"
+        Topmost="True"
+        Icon="/Assets/Branding/visionnodes.ico">
+
+    <Border Margin="16"
+            Background="#F5232323"
+            BorderBrush="#454545"
+            BorderThickness="1"
+            CornerRadius="12"
+            BoxShadow="0 5 24 0 #8C000000">
+        <Grid RowDefinitions="*,Auto" Margin="12,8,20,10">
+            <Grid ColumnDefinitions="Auto,*">
+                <!-- HighQuality: the 1024 px logo scaled down to 220 px stays smooth. -->
+                <Image Width="220" Height="220"
+                       Source="/Assets/Branding/visionnodes-logo.png"
+                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+
+                <!-- x:Static: the texts are constants of AppInfo - no ViewModel needed for a window that shows facts. -->
+                <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="{x:Static app:AppInfo.Name}" Foreground="White" FontSize="27" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Margin="0,4,0,0" Text="{x:Static app:AppInfo.Subtitle}" Foreground="#AAAAAA" FontSize="13"
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,14,0,0" x:Name="AuthorText" Foreground="#CCCCCC" FontSize="12"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Margin="0,4,0,0" x:Name="VersionText" Foreground="#777777" FontSize="10"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock Grid.Row="1" x:Name="CopyrightText" Foreground="#777777" FontSize="10" HorizontalAlignment="Center" />
+        </Grid>
+    </Border>
+</Window>
