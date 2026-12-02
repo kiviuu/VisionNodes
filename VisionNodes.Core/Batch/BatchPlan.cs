@@ -132,6 +132,11 @@ public sealed class BatchPlan
                 : $"The graph has {sources.Count} 'Image folder' / 'Video' nodes; a batch run needs exactly one.";
         }
         Node source = sources[0];
+        // A camera has no list of images to go through, and every worker would just get "the current picture".
+        if (snapshot.Nodes.Any(n => n is CameraNode && !n.IsBypassed))
+        {
+            return "A batch run cannot read a Camera node. Record a video and use a Video node, or bypass the Camera node.";
+        }
 
         List<OutputNode> outputNodes = snapshot.Nodes.OfType<OutputNode>().ToList();
         if (outputNodes.Count != 1)

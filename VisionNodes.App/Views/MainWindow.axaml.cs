@@ -200,4 +200,11 @@ public partial class MainWindow : Window
             viewModel.Editor.StatusText = $"Error: {ex.Message}";
         }
     }
+
+    /// <summary>The window is gone: release the cameras (their lights go off at once, not after the idle timeout).</summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        VisionNodes.Core.IO.CameraFeeds.CloseAll();
+    }
 }

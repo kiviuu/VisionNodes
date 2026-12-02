@@ -148,7 +148,7 @@ public class PythonExporterTests
     [Fact]
     public void EveryAddableNode_HasAPythonTranslation()
     {
-        Type[] handledByTheExporter = [typeof(LoadImageNode), typeof(ImageFolderNode), typeof(VideoNode), typeof(OutputNode)];
+        Type[] handledByTheExporter = [typeof(LoadImageNode), typeof(ImageFolderNode), typeof(VideoNode), typeof(CameraNode), typeof(OutputNode)];
         IEnumerable<string> missing = Registry.Nodes
             .Where(d => !d.IsHidden && !handledByTheExporter.Contains(d.NodeType))
             .Where(d => !PythonExporter.TranslatedNodeTypes.Contains(d.NodeType))

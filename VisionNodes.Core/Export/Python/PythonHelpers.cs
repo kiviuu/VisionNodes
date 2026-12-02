@@ -715,6 +715,31 @@ internal static class PythonHelpers
                     capture.release()
             """", imports: ["from pathlib import Path"]);
 
+        Add("_read_camera_frame", """"
+            def _read_camera_frame(device, width, height):
+                """One frame of a camera (opened and closed again - slow; the command line keeps it open)."""
+                capture = _open_camera(device, width, height)
+                try:
+                    ok, image = capture.read()
+                    if not ok or image is None:
+                        raise ValueError(f"Camera {device} delivered no picture.")
+                    return image
+                finally:
+                    capture.release()
+            """", requires: ["_open_camera"]);
+
+        Add("_open_camera", """"
+            def _open_camera(device, width, height):
+                """Opens a camera, with the wished resolution when given (0 = the camera's default)."""
+                capture = cv2.VideoCapture(device)
+                if not capture.isOpened():
+                    raise SystemExit(f"Camera {device} cannot be opened: is it connected, and not used by another application?")
+                if width > 0 and height > 0:
+                    capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+                    capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+                return capture
+            """");
+
         // ---- files (the command line part) ----
 
         Add("_read_image", """"

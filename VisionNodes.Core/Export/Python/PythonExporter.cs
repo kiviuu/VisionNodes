@@ -87,10 +87,13 @@ public static class PythonExporter
         {
             /// <summary>Set when the parameter comes from a Video node (its image, frame or time output).</summary>
             public VideoNode? Video { get; init; }
+
+            /// <summary>Set when the parameter is a Camera node's picture: the command line then runs live.</summary>
+            public CameraNode? Camera { get; init; }
         }
 
         // Nodes that READ the data the pipeline works on: in pipeline() they become its parameters.
-        private static bool IsSource(Node node) => node is LoadImageNode or ImageFolderNode or VideoNode;
+        private static bool IsSource(Node node) => node is LoadImageNode or ImageFolderNode or VideoNode or CameraNode;
 
         private sealed record Result(string Name, string Expression, PortType Type, OutputNode? Output);
 
@@ -112,7 +115,7 @@ public static class PythonExporter
                 }
                 string wanted = sourceNode switch
                 {
-                    LoadImageNode or ImageFolderNode => "image",
+                    LoadImageNode or ImageFolderNode or CameraNode => "image",
                     VideoNode => source.PortId switch { VideoNode.FramePort => "frame", VideoNode.TimePort => "time", _ => "image" },
                     GroupInputNode => sourceNode.FindOutput(source.PortId)!.DisplayName,
                     _ => OutputName(sourceNode, source.PortId)
@@ -127,7 +130,7 @@ public static class PythonExporter
                         VideoNode video => video.FilePath,
                         _ => null
                     },
-                    (sourceNode as ImageFolderNode)?.Filter) { Video = sourceNode as VideoNode });
+                    (sourceNode as ImageFolderNode)?.Filter) { Video = sourceNode as VideoNode, Camera = sourceNode as CameraNode });
                 return name;
             }
 
@@ -296,6 +299,13 @@ public static class PythonExporter
                     code.Line($"{outputs[VideoNode.OutputPort]}, {outputs[VideoNode.TimePort]} = " +
                               $"_read_video_frame({String(video.FilePath)}, {Int(video.PreviewFrame)})");
                     code.Line($"{outputs[VideoNode.FramePort]} = {Float(video.PreviewFrame)}");
+                    SetAll("read");
+                    return;
+
+                case CameraNode camera:
+                    code.Line($"# {CommentText(title)} (inside a group: one frame of the camera)");
+                    _parts.UseHelper("_read_camera_frame");
+                    code.Line($"{outputs[CameraNode.OutputPort]} = _read_camera_frame({Int(camera.Device)}, {Int(camera.Width)}, {Int(camera.Height)})");
                     SetAll("read");
                     return;
 
@@ -484,6 +494,11 @@ public static class PythonExporter
                 return code;
             }
             _parts.Import("import argparse");
+            if (images.FirstOrDefault()?.Camera is { } camera)
+            {
+                WriteLiveMain(code, pipeline, images, camera);
+                return code;
+            }
             _parts.Import("from pathlib import Path");
             _parts.UseHelper("_write_image");
 
@@ -608,6 +623,51 @@ public static class PythonExporter
             code.Line("        writer.writeheader()");
             code.Line("        writer.writerows(measurements)");
             return code;
+        }
+
+        /// <summary>
+        /// A camera source: the command line shows the result live in a window (Esc or q quits) - the counterpart of
+        /// the editor's live preview. Nothing is saved: a camera has no "every image" to run a batch over.
+        /// </summary>
+        private void WriteLiveMain(CodeWriter code, Pipeline pipeline, List<Parameter> images, CameraNode camera)
+        {
+            Parameter live = images[0];
+            code.Line("parser = argparse.ArgumentParser(description=\"Runs the exported VisionNodes pipeline live on a camera \"");
+            code.Line("                                              \"and shows the result (Esc or q quits).\")");
+            code.Line($"parser.add_argument(\"--camera\", type=int, default={Int(camera.Device)}, help=\"camera index (0 = the first)\")");
+            code.Line($"parser.add_argument(\"--width\", type=int, default={Int(camera.Width)}, help=\"wished width (0 = default)\")");
+            code.Line($"parser.add_argument(\"--height\", type=int, default={Int(camera.Height)}, help=\"wished height (0 = default)\")");
+            foreach (Parameter extra in images.Skip(1))
+            {
+                code.Line($"parser.add_argument(\"--{extra.Name}\", default={String(extra.DefaultPath)},");
+                code.Line($"                    help=\"image file for '{extra.Name}' (the same for every frame)\")");
+            }
+            code.Line("args = parser.parse_args()");
+            foreach (Parameter extra in images.Skip(1))
+            {
+                _parts.UseHelper("_read_image");
+                code.Line($"if args.{extra.Name} is None:");
+                code.Line($"    parser.error(\"give an image for '{extra.Name}'\")");
+                code.Line($"{extra.Name} = _read_image(args.{extra.Name})");
+            }
+            _parts.UseHelper("_open_camera");
+            code.Line("capture = _open_camera(args.camera, args.width, args.height)");
+            code.Line("try:");
+            code.Line("    while True:");
+            code.Line("        ok, image = capture.read()");
+            code.Line("        if not ok or image is None:");
+            code.Line("            raise SystemExit(\"The camera stopped delivering pictures.\")");
+            code.Line($"        results = pipeline({string.Join(", ", pipeline.Parameters.Select(p => p == live ? "image" : p.Name))})");
+            // What to show: the Output node's image, else the first image result (a label map is not displayable).
+            code.Line("        shown = results.get(\"output\")");
+            code.Line("        if shown is None:");
+            code.Line("            shown = next((v for v in results.values() if isinstance(v, np.ndarray) and v.dtype == np.uint8), image)");
+            code.Line("        cv2.imshow(\"VisionNodes\", shown)");
+            code.Line("        if (cv2.waitKey(1) & 0xFF) in (27, ord(\"q\")):");
+            code.Line("            break");
+            code.Line("finally:");
+            code.Line("    capture.release()");
+            code.Line("    cv2.destroyAllWindows()");
         }
 
         // ---- putting the script together ----
