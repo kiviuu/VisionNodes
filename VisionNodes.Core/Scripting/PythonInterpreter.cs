@@ -23,8 +23,14 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
 
     /// <summary>What to tell the user when something is missing (null = ready for Python nodes).</summary>
     public string? Problem => Numpy is null
-        ? $"numpy is not installed in this Python. Install it with: \"{Path}\" -m pip install numpy scikit-image"
+        ? $"numpy is not installed in this Python. Install it with: {PipInstallCommand}"
         : null;
+
+    /// <summary>
+    /// The command that installs the packages of Python nodes into THIS interpreter - in PowerShell's syntax on Windows
+    /// (a quoted program needs the call operator &amp; there), in the shell's elsewhere.
+    /// </summary>
+    public string PipInstallCommand => (OperatingSystem.IsWindows() ? "& " : "") + $"\"{Path}\" -m pip install numpy scikit-image";
 
     /// <summary>Runs the interpreter once to find out what it is (a few seconds: it imports numpy and scikit-image).</summary>
     /// <exception cref="InvalidOperationException">Not a working Python 3.8+ (the audit hooks need 3.8).</exception>

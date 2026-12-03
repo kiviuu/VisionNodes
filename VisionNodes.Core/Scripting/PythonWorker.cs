@@ -140,7 +140,9 @@ public sealed class PythonWorker : IDisposable
     public bool IsAlive => !_broken && !_process.HasExited;
 
     /// <summary>Starts a worker and waits until Python reports it is ready (numpy imported, guard installed).</summary>
-    public static PythonWorker Start(PythonInterpreter interpreter, PythonWorkerOptions? options = null)
+    /// <exception cref="OperationCanceledException">Cancelled while Python started; the process was killed.</exception>
+    public static PythonWorker Start(PythonInterpreter interpreter, PythonWorkerOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         options ??= new PythonWorkerOptions();
         string work = Path.Combine(Path.GetTempPath(), "VisionNodes", "python", Guid.NewGuid().ToString("N"));
@@ -211,7 +213,7 @@ public sealed class PythonWorker : IDisposable
             worker._input.Write(length);
             worker._input.Write(script);
             worker._input.Flush();
-            JsonObject ready = worker.ReadHeader(options.StartTimeout, CancellationToken.None, out _);
+            JsonObject ready = worker.ReadHeader(options.StartTimeout, cancellationToken, out _);
             worker.PythonVersion = ready["python"]?.GetValue<string>() ?? "";
             worker.NumpyVersion = ready["numpy"]?.GetValue<string>();
             worker.ScikitImageVersion = ready["skimage"]?.GetValue<string>();
@@ -224,14 +226,32 @@ public sealed class PythonWorker : IDisposable
         }
     }
 
-    /// <summary>
-    /// The strongest system sandbox available here, with the worker's folder prepared for it - and, when it is weaker
-    /// than possible, why (for the warning in the app).
-    /// </summary>
+    /// <summary>The system sandbox, with the worker's folder prepared for it (its permissions or its label).</summary>
     private static (PythonSandboxKind Kind, string? Warning) ChooseSandbox(PythonInterpreter interpreter, PythonWorkerOptions options,
         string work)
     {
-        if (!options.UseSandbox)
+        (PythonSandboxKind kind, string? warning) = SandboxFor(interpreter, options);
+        if (OperatingSystem.IsWindows())
+        {
+            if (kind == PythonSandboxKind.AppContainer)
+            {
+                WindowsAppContainer.GrantWorkDirectory(work);
+            }
+            else if (kind == PythonSandboxKind.LowIntegrity)
+            {
+                WindowsSandbox.LabelLowIntegrity(work);
+            }
+        }
+        return (kind, warning);
+    }
+
+    /// <summary>
+    /// The strongest system sandbox a worker of this interpreter gets here - and, when it is weaker than possible, why
+    /// (for the warning in the app). Changes nothing: the settings window shows it before any worker runs.
+    /// </summary>
+    public static (PythonSandboxKind Kind, string? Warning) SandboxFor(PythonInterpreter interpreter, PythonWorkerOptions? options = null)
+    {
+        if (options is { UseSandbox: false })
         {
             return (PythonSandboxKind.None, "The system sandbox is switched off.");
         }
@@ -239,10 +259,8 @@ public sealed class PythonWorker : IDisposable
         {
             if (WindowsAppContainer.IsGranted(interpreter))
             {
-                WindowsAppContainer.GrantWorkDirectory(work);
                 return (PythonSandboxKind.AppContainer, null);
             }
-            WindowsSandbox.LabelLowIntegrity(work);
             return (PythonSandboxKind.LowIntegrity,
                 "Windows blocks writes to your files, but not reading them or the network (only the Python guard does): " +
                 "allow the AppContainer sandbox for this Python to close that too.");

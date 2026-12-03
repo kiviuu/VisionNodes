@@ -308,6 +308,19 @@ public sealed class PythonCodeTrustTests : IDisposable
     }
 
     [Fact]
+    public void Clear_WithdrawsEveryApproval_AlsoAfterARestart()
+    {
+        var trust = new PythonCodeTrust(_file);
+        trust.Trust("a = 1\n");
+        trust.Trust("b = 2\n");
+
+        trust.Clear();
+
+        Assert.Equal(0, trust.Count);
+        Assert.False(new PythonCodeTrust(_file).IsTrusted("a = 1\n"));
+    }
+
+    [Fact]
     public void ADamagedList_TrustsNothing_AndSaysWhy()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_file)!);

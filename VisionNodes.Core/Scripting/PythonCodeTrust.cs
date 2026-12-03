@@ -87,6 +87,16 @@ public sealed class PythonCodeTrust
         }
     }
 
+    /// <summary>Every approval is withdrawn: no Python code runs until it is approved again.</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _trusted.Clear();
+            Save();
+        }
+    }
+
     private sealed record StoredEntry(string Sha256, DateTime TrustedAt);
 
     private sealed record StoredList(int Version, List<StoredEntry> Trusted);
