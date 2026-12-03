@@ -148,6 +148,54 @@ public sealed class PythonNodeTests
     }
 
     [Fact]
+    public void TheDefaultCode_ShowsOneVariableOfEachKind()
+    {
+        // A new node teaches the variables at once: a slider, a drop-down and a check box in its parameters.
+        IReadOnlyList<PythonVariable> variables = new PythonNode().Variables;
+
+        Assert.Equal(["amount", "channel", "enabled"], variables.Select(v => v.Name));
+        Assert.Equal(PythonVariableType.Float, variables[0].Type);
+        Assert.Equal((0.0, 1.0), (variables[0].Min, variables[0].Max));
+        Assert.Equal(["all", "red", "green", "blue"], variables[1].Choices);
+        Assert.Equal(PythonVariableType.Bool, variables[2].Type);
+    }
+
+    [Fact]
+    public void AnEarlierDefaultCode_IsStillApproved()
+    {
+        // Projects saved before the default changed: their untouched default code must not ask for a review.
+        const string earlier = "import numpy as np\n# scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure\n\n" +
+                               "def process(image):\n    # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.\n" +
+                               "    # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.\n    return 255 - image"; // (a C# raw string ends without the last line break)
+
+        Assert.True(PythonNode.IsDefaultCode(earlier));
+        Assert.True(PythonNode.IsApproved(earlier, runtime: null));
+    }
+
+    [PythonNodeFact]
+    public void TheDefaultCode_Computes_WithItsVariables()
+    {
+        PythonNodeTestRuntime.Install();
+        var node = new PythonNode(); // the default code: approved as part of the app
+        using var colour = new Mat(4, 5, MatType.CV_8UC3, new Scalar(10, 20, 30)); // B, G, R
+
+        Assert.Equal(new Vec3b(245, 235, 225), Compute(node, colour)); // all channels inverted
+        node.SetVariable("channel", "red");
+        Assert.Equal(new Vec3b(10, 20, 225), Compute(node, colour)); // only red (RGB in the code, BGR here)
+        node.SetVariable("amount", 0.5);
+        Assert.Equal(new Vec3b(10, 20, 127), Compute(node, colour)); // half way: (30 + 225) / 2, truncated
+        node.SetVariable("enabled", false);
+        Assert.Equal(new Vec3b(10, 20, 30), Compute(node, colour)); // switched off: unchanged
+
+        static Vec3b Compute(PythonNode node, Mat image)
+        {
+            using EvaluationCache cache = Evaluate(node, out _, image);
+            Assert.Equal(NodeStatus.Succeeded, cache.GetOutcome(node.Id)!.Status);
+            return cache.GetImage(node.Id, "result.image")!.At<Vec3b>(1, 1);
+        }
+    }
+
+    [Fact]
     public void SignatureCodeAndWires_SurviveSavingAndLoading()
     {
         var graph = new Graph();

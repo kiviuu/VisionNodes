@@ -27,7 +27,7 @@ Python code can do anything your user account can. It runs isolated and only aft
 ## The code editor
 - **Open editor...** under the code (or a double-click on the node) opens a large editor: line numbers, colours, Python's indentation (Tab = 4 spaces, Shift+Tab back, a new block after a line ending with `:`), search with Ctrl+F.
 - Brackets and quotes close themselves: `(` gives `()` with the cursor inside, typing `)` steps over the one already there, Backspace removes an empty pair, and a bracket typed over selected text puts it in brackets. Inside existing code (something follows the cursor) nothing is added.
-- **Ctrl+Enter** (or Ctrl+S) applies the code: the node computes again, and its result appears below the code - what it printed, or its error. **Go to line** jumps to the line of your code the error points at.
+- **Ctrl+Enter** (or Ctrl+S) applies the code: the node computes again, and its result appears below the code - what it printed, or its error. The line the error points at is marked in red in the editor, and **Go to line** jumps to it. The mark follows that line while you edit (lines added above it move it down) and is replaced by the next result - Apply computes the node again, so its error, if any, is marked anew; a successful computation removes it.
 - Closing the editor applies what was not applied yet - like leaving the code box in the parameters.
 - **Examples** (top right): ready-made scikit-image steps - Otsu's threshold with clean-up, superpixels (SLIC), splitting touching objects (watershed), skeleton, local contrast (CLAHE), measuring objects. An example replaces the node's ports and code (it asks first when the code is your own; Ctrl+Z in the main window brings it back); its variables are in the parameters, ready to tune. The examples are part of the app: approved, they run at once.
 - Code that is not approved shows the review at the top: the editor is the best place to read all of it.
@@ -49,7 +49,7 @@ image: Image, mask: Mask -> result: Image, count: Number
 - Several outputs: return a tuple in the order of the signature, or a dict by name.
 
 ## Variables in the parameters (like public fields in Unity)
-A variable at the top of the code - not indented - with a type is shown in the node's parameters, and you can change it there without touching the code:
+A variable at the top of the code - not indented - with a type is shown in the node's parameters, and you can change it there without touching the code. A new Python node starts with three of them (amount, channel, enabled - a slider, a drop-down and a check box), so the parameters show it at once:
 
 ```
 sigma: float = 2.0        # 0..10 how strongly to blur
@@ -85,6 +85,32 @@ def process(image):
     return mask, filters.sobel(smooth)
 ```
 
+## Libraries
+Any library installed in the chosen interpreter can be imported. The node runs it under the guard (no network, no new processes, no writing outside its temporary folder - see Python nodes: security and risks), so what a library does on the side matters, not what it computes. These were checked by the app's automatic tests, each imported and used under the guard and the Windows AppContainer sandbox (Windows 11, Python 3.12 and 3.13):
+
+| Library | Works | Checked with |
+|---|---|---|
+| numpy | yes | 2.3, 2.5 |
+| scikit-image (`skimage`) | yes | 0.26 |
+| SciPy (`scipy.ndimage`...) | yes | 1.16, 1.18 |
+| Pillow (`PIL`) | yes | 12, 13 |
+| imageio | yes | 2.38 |
+| tifffile | yes - files only in the current (temporary) folder | 2026.11 |
+| OpenCV (`cv2`, opencv-python / opencv-contrib-python) | yes - set Colour order to BGR | 4.14 |
+| matplotlib | yes, drawing into an array: `matplotlib.use("Agg")` before `pyplot`; no windows | 3.10 |
+| pandas | yes | 2.3 |
+| networkx | yes | 3.7 |
+| scikit-learn | partly: PCA, StandardScaler, DBSCAN, RandomForest with `n_jobs=1` work; **KMeans, MiniBatchKMeans and GaussianMixture do not** - they call threadpoolctl, which looks at the process's native libraries (refused); `n_jobs` other than 1 is refused (several processes) | 1.9 |
+
+Not checked, and what to expect from them:
+- **PyTorch, TensorFlow**: most likely refused while importing - they load their native libraries with operating-system functions, which the guard does not allow. A worker also has at most 2 GB of memory.
+- **Anything that downloads** (pretrained weights, sample data on first use): there is no network. Download in advance, outside the app, and load from a file the code can read.
+- **Anything with `n_jobs`, `multiprocessing`, joblib, dask**: use one process (`n_jobs=1`).
+
+On Linux and macOS the guard is the same; the system sandbox there (bubblewrap, sandbox-exec) is checked by the tests with numpy and scikit-image.
+
+When a library is refused, the error says what was refused and which file of which package did it - see "When something does not work" below.
+
 ## Approving code
 - Code you type into the node is approved by typing it (and stays approved after your edits).
 - Code that came with a project, a template or the clipboard does NOT run: the node shows an error and the parameters show **Not approved**. Read the whole code - scroll to its end - and approve it only if you understand it or trust its author. Editing unapproved code does not approve it.
@@ -98,6 +124,7 @@ def process(image):
 ## When something does not work
 - **"Python nodes are not set up" / "No Python interpreter is chosen"**: open Tools > Python nodes, confirm the notice and choose an interpreter (Find interpreters).
 - **"The code is not approved"**: the code came from a project, a template or the clipboard. Read it in the parameters and approve it - see Approving code above.
+- **"Not installed: scikit-image"** on the node (amber, before the code even runs): the code imports a module the chosen interpreter does not have. VisionNodes reads the `import` lines of the code - without running it - and asks the interpreter whether it can find each module (Python only looks it up; no package's code runs). **Install...** opens Tools > Python nodes with the packages filled in; pip runs only after you confirm its command. The code editor shows the same line. Not seen in advance: a module that a package the code uses needs (pandas needs `python-dateutil`), or one imported at run time (`importlib.import_module("x")`) - these appear in the same line, with Install..., once a run stops on "No module named ...". A package installed only for your user (`pip install --user`) is installed again into the interpreter itself (`--ignore-installed`), as Python nodes do not see your user's packages. After a successful install, nodes that stopped on a missing module compute again by themselves. A module whose pip package has another name is known for the usual ones (skimage = scikit-image, sklearn = scikit-learn, PIL = pillow, cv2 = opencv-python, yaml = pyyaml); for others check the command before you confirm it.
 - **ModuleNotFoundError: No module named 'x'**: the package is not in the chosen interpreter. The node's error says which package and gives the pip command that installs it - or type the package in Tools > Python nodes and press Install; afterwards the next computation uses a fresh Python process.
 - **A package that works in your own Python is "missing" here**: it is most likely installed only for your user (`pip install --user`, or pip chose it by itself when it could not write into the Python installation - "Defaulting to user installation"). Such packages live in a separate folder (on Windows `%APPDATA%\Python\Python3xx\site-packages`) that Python nodes do NOT see: they run Python in isolated mode, so that only the packages of the environment you chose can run - not everything you ever installed. The same happens to a dependency of scikit-image (e.g. `packaging`): scikit-image is installed, but fails when it is used. Tools > Python nodes warns about it and shows the fix.
 - **The fix, best**: a separate venv for VisionNodes - nothing from other projects or your user folder in it. Windows (PowerShell):
@@ -116,6 +143,8 @@ python3 -m venv ~/venvs/visionnodes
 
 - Then Find interpreters lists it (~/venvs is searched); choose it - and on Windows allow the AppContainer again, the permission belongs to the folders of each interpreter. Ubuntu / Debian: if "ensurepip is not available", install the package `python3-venv` first (`sudo apt install python3-venv`).
 - **The fix, quick**: install the package into the interpreter itself, also when it exists for your user: `python -m pip install --ignore-installed <package>`. The exact command - with the full path, in the syntax of your system's terminal - is in the node's error and in Tools > Python nodes.
+- **"SecurityBlocked: ... is not allowed in a Python node (in package/file.py, line N)"**: a library did something the guard refuses (see Python nodes: security and risks), and the part in brackets says which file of which package did it - your own line (often just the `import`) is in the traceback. The usual causes: running work in several processes (`n_jobs=-1`, `multiprocessing`, joblib) - use `n_jobs=1`; downloading data or models on first use - not possible, there is no network; a cache written to your home folder - point it to the current (temporary) folder if the library allows it. The worker is restarted after such an error, so a half-imported library does not linger.
+- **"partially initialized module 'x' has no attribute ..." (most likely due to a circular import)**: almost never a circular import in your code. An earlier import of `x` failed half-way (a missing dependency, e.g. pandas without python-dateutil), and Python kept the half that was loaded. VisionNodes therefore ends a worker after any failed import and starts a fresh Python; when this error still comes, the node tries once more in a fresh Python by itself. If it stays, the package itself is broken - reinstall it.
 - **"externally-managed-environment"** from pip (Ubuntu / Debian's system Python, Homebrew's Python): the system manages that Python and pip may not install into it (PEP 668). Do not force it (`--break-system-packages`); create a venv as above. VisionNodes recognises such a Python and offers the venv command instead of pip.
 - **"did not finish within N s"**: the code took longer than the Time limit - raise it, or work on a smaller image (Resize before the node). The first computation after a start or a cancel also starts Python (about a second).
 - **"The Python worker stopped unexpectedly"**: usually memory - the process may use up to 2 GB. Its last messages are in the error.

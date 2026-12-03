@@ -121,7 +121,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] The code's variables in the parameters, like public fields in Unity: `sigma: float = 2.0  # 0..10` becomes a slider (also int, bool, str with choices)
 * [x] What the code prints (and Python's warnings) is shown on the node, also next to an error - print debugging works
 * [x] Built-in scikit-image examples in the editor: Otsu + clean-up, SLIC, watershed, skeleton, CLAHE, measuring objects
-* [x] A large code editor (Open editor..., double-click or right-click > Edit code...): line numbers, colours, Python indentation, brackets that close themselves, search, the node's result live, a jump to the line of an error
+* [x] A large code editor (Open editor..., double-click or right-click > Edit code...): line numbers, colours, Python indentation, brackets that close themselves, search, the node's result live, the line of an error marked in red, with a jump to it
 * [x] The Python logo on every Python node; a name of its own (F2 / Rename...) for its header
 * [x] My Python nodes: Save as Python node... keeps a node (ports, code, variables) for later - in the palette under Scripting > My Python nodes, managed in Tools > My Python nodes (rename, update, delete)
 * [x] Isolated execution: a separate worker process with time, memory and output limits, no network, a guard inside Python
@@ -130,6 +130,8 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Code from projects, templates or the clipboard runs only after it is reviewed and approved (by its SHA-256)
 * [x] Tools > Python nodes: the notice about the risks, interpreters found automatically (without running them), the sandbox
 * [x] Installing missing packages from the app (pip, after confirming the exact command; plain package names only)
+* [x] Popular libraries checked under the guard by the tests (scipy, scikit-image, Pillow, imageio, tifffile, OpenCV, matplotlib, pandas, networkx, parts of scikit-learn) - the help page lists what works
+* [x] Missing packages found before the code runs (the node reads its imports) or after a run stops on one (also a dependency, e.g. pandas -> python-dateutil): "Not installed: ...", with Install...
 * [x] Exported to Python with the same conversions as in the app (golden-tested); the code is a readable block at the top of the script
 
 ### Quality

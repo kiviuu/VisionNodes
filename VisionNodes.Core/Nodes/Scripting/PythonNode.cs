@@ -47,8 +47,40 @@ public sealed partial class PythonNode : Node
 {
     public const string DefaultSignature = "image: Image -> result: Image";
 
-    /// <summary>The code of a new node: approved by being part of the app.</summary>
+    /// <summary>
+    /// The code of a new node: approved by being part of the app. It shows the three things to know at once - the
+    /// variables that appear in the parameters (one of each kind: a slider, a drop-down, a check box), process() and
+    /// what it gets and returns.
+    /// </summary>
     public const string DefaultCode = """
+        import numpy as np
+        # scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure
+
+        # Variables at the top (not indented, with a type) appear in the node's parameters - change them there.
+        # The comment gives a range ("0..1" -> a slider) or choices ("a | b" -> a drop-down); the rest is the tooltip.
+        amount: float = 1.0    # 0..1 how much of the inverted image is mixed in
+        channel: str = "all"   # all | red | green | blue
+        enabled: bool = True   # off: the image passes unchanged
+
+        def process(image):
+            # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.
+            # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.
+            if not enabled:
+                return image
+            out = image.astype(np.float32)
+            # Which channels to invert: all of them (also for a grey image), or one of R, G, B.
+            part = (...,) if channel == "all" or image.ndim == 2 else (..., ["red", "green", "blue"].index(channel))
+            out[part] = (1 - amount) * out[part] + amount * (255 - out[part])
+            return out.astype(np.uint8)
+        """;
+
+    /// <summary>
+    /// Default codes of earlier versions: a node saved with one of them is still the app's own code (approved) - a
+    /// project must not ask for a review only because the app's default changed.
+    /// </summary>
+    private static readonly string[] EarlierDefaultCodes =
+    [
+        """
         import numpy as np
         # scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure
 
@@ -56,7 +88,8 @@ public sealed partial class PythonNode : Node
             # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.
             # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.
             return 255 - image
-        """;
+        """
+    ];
 
     /// <summary>The app's (or the command-line run's) setup of Python nodes; null = Python nodes cannot run here.</summary>
     public static PythonRuntime? Runtime { get; set; }
@@ -262,9 +295,13 @@ public sealed partial class PythonNode : Node
 
     /// <summary>The code may run: it is the app's default or one of its examples, or the user approved exactly this text.</summary>
     public static bool IsApproved(string code, PythonRuntime? runtime) =>
-        PythonCodeTrust.Hash(code) == DefaultCodeHash || PythonExamples.IsExample(code) || runtime?.Trust.IsTrusted(code) == true;
+        IsDefaultCode(code) || PythonExamples.IsExample(code) || runtime?.Trust.IsTrusted(code) == true;
 
-    private static readonly string DefaultCodeHash = PythonCodeTrust.Hash(DefaultCode);
+    /// <summary>The app's default code - today's or an earlier version's (line endings do not count).</summary>
+    public static bool IsDefaultCode(string code) => DefaultCodeHashes.Contains(PythonCodeTrust.Hash(code));
+
+    private static readonly HashSet<string> DefaultCodeHashes =
+        [PythonCodeTrust.Hash(DefaultCode), .. EarlierDefaultCodes.Select(PythonCodeTrust.Hash)];
 
     /// <summary>
     /// The line of the code a node's error points at: the last line number of the user's code in it - a traceback
@@ -332,15 +369,29 @@ public sealed partial class PythonNode : Node
             values.Add((port, value));
         }
         PythonCallResult result;
-        using (PythonWorkerPool.Lease lease = runtime.Rent(cancellationToken))
+        for (int attempt = 1; ; attempt++)
         {
+            using PythonWorkerPool.Lease lease = runtime.Rent(cancellationToken);
             try
             {
                 result = lease.Worker.Run(_code, values, signature.Outputs, _colors == ColorOrder.Rgb, cancellationToken,
                     TimeSpan.FromSeconds(_timeLimit), Variables.Select(v => (v.Name, ValueOf(v))).ToList());
+                break;
             }
             catch (PythonCodeException ex)
             {
+                // A failed import (or one the guard stopped half-way) leaves half a package in the worker's Python: it
+                // is ended, not reused (see PythonImports.SpoilsTheWorker). "partially initialized module" means a
+                // reused worker already had such a leftover (e.g. from before the missing package was installed): once
+                // more in a fresh Python - an error that is really in the code comes back the same, and is reported then.
+                if (PythonImports.SpoilsTheWorker(ex.Message))
+                {
+                    lease.Discard();
+                    if (attempt == 1 && PythonImports.IsHalfImported(ex.Message))
+                    {
+                        continue;
+                    }
+                }
                 // The message the node shows: the error and the user's part of the traceback (where in THEIR code).
                 // A missing package is not a mistake in the code: say why it is missing and how to install it - FIRST,
                 // before the traceback, where the node's error box shows it.

@@ -101,29 +101,18 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
     /// <summary>"python -m pip install ..." for this interpreter (PowerShell's syntax on Windows: &amp; before a quoted program).</summary>
     public string PipCommand(string arguments) => (OperatingSystem.IsWindows() ? "& " : "") + $"\"{Path}\" -m pip install {arguments}";
 
-    /// <summary>Import names whose pip package is called differently.</summary>
-    private static readonly Dictionary<string, string> PackageOfModule = new(StringComparer.Ordinal)
-    {
-        ["skimage"] = "scikit-image", ["sklearn"] = "scikit-learn", ["PIL"] = "pillow", ["cv2"] = "opencv-python",
-        ["yaml"] = "pyyaml", ["bs4"] = "beautifulsoup4"
-    };
-
     /// <summary>
     /// For an error "ModuleNotFoundError: No module named 'x'" of a node's code: why, and the command that fixes it -
     /// a package installed only for the user is the usual surprise. Null for any other error.
     /// </summary>
     public string? ExplainMissingModule(string error)
     {
-        Match match = Regex.Match(error, @"No module named '(?<module>[A-Za-z0-9_]+)");
-        if (!match.Success)
+        if (PythonImports.MissingModuleIn(error) is not { } module)
         {
             return null;
         }
-        string module = match.Groups["module"].Value;
-        string package = PackageOfModule.GetValueOrDefault(module, module);
-        bool forTheUser = UserSitePackages.Length > 0
-                          && (Directory.Exists(System.IO.Path.Combine(UserSitePackages, module))
-                              || File.Exists(System.IO.Path.Combine(UserSitePackages, module + ".py")));
+        string package = PythonImports.PackageOf(module);
+        bool forTheUser = IsOnlyForTheUser(module, package);
         return forTheUser
             ? $"'{module}' is installed only for your user ({UserSitePackages}); Python nodes do not see such packages, they run " +
               $"Python isolated. To fix it, {InstallAdvice("--ignore-installed " + package)} - or use a venv " +
@@ -131,6 +120,41 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
             : $"'{module}' is not installed in the interpreter of Python nodes ({Path}). To fix it, {InstallAdvice(package)} " +
               $"- then press Check again in Tools > Python nodes{(ExternallyManaged ? "" : $" (or type {package} there and press Install)")}.";
     }
+
+    /// <summary>
+    /// The module (or its package) is installed only for the user ("pip install --user", or pip falling back to it) -
+    /// in <see cref="UserSitePackages"/>, which Python nodes do not see: they run Python isolated (-I). pip run for this
+    /// interpreter DOES see it and would answer "Requirement already satisfied" - so it must be installed again with
+    /// --ignore-installed.
+    /// </summary>
+    /// <param name="module">The import name (dateutil); may be null when only the package is known.</param>
+    /// <param name="package">The pip package (python-dateutil): its .dist-info folder is looked for.</param>
+    public bool IsOnlyForTheUser(string? module, string package)
+    {
+        if (UserSitePackages.Length == 0 || !Directory.Exists(UserSitePackages))
+        {
+            return false;
+        }
+        if (module is not null && (Directory.Exists(System.IO.Path.Combine(UserSitePackages, module))
+                                   || File.Exists(System.IO.Path.Combine(UserSitePackages, module + ".py"))))
+        {
+            return true;
+        }
+        // "python_dateutil-2.9.0.post0.dist-info": the name up to the first '-' (pip writes '-' in a name as '_'),
+        // compared the way pip compares names (PEP 503: -, _ and . are the same, case does not count).
+        string wanted = NormalName(package);
+        try
+        {
+            return Directory.EnumerateDirectories(UserSitePackages, "*.dist-info")
+                .Any(folder => NormalName(System.IO.Path.GetFileName(folder).Split('-')[0]) == wanted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static string NormalName(string name) => Regex.Replace(name, "[-_.]+", "-").ToLowerInvariant();
 
     /// <summary>Runs the interpreter once to find out what it is (a few seconds: it imports numpy and scikit-image).</summary>
     /// <exception cref="InvalidOperationException">Not a working Python 3.8+ (the audit hooks need 3.8).</exception>
@@ -182,34 +206,7 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
                 "managed": sys.prefix == sys.base_prefix and os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED")),
                 "missing": lacking, "missing_for_user": [n for n in lacking if normal(n) in user], "user_site": user_site}))
             """;
-        var start = new ProcessStartInfo(path)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        foreach (string argument in new[] { "-I", "-B", "-c", Script })
-        {
-            start.ArgumentList.Add(argument);
-        }
-        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"'{path}' could not be started.");
-        Task<string> output = process.StandardOutput.ReadToEndAsync();
-        Task<string> errors = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(60_000))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new InvalidOperationException($"'{path}' did not answer within a minute.");
-        }
-        JsonElement info;
-        try
-        {
-            info = JsonDocument.Parse(output.Result.Trim()).RootElement;
-        }
-        catch (JsonException)
-        {
-            throw new InvalidOperationException($"'{path}' is not a working Python: {errors.Result.Trim()}");
-        }
+        JsonElement info = RunScript(path, Script, [], TimeSpan.FromMinutes(1));
         if (!info.GetProperty("ok").GetBoolean())
         {
             throw new InvalidOperationException($"Python {info.GetProperty("version").GetString()} is too old: Python nodes need 3.8 or newer.");
@@ -233,5 +230,68 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
             UserSitePackages = info.GetProperty("user_site").GetString() ?? "",
             ExternallyManaged = info.GetProperty("managed").GetBoolean()
         };
+    }
+    /// <summary>
+    /// The modules among <paramref name="modules"/> this interpreter cannot find - what a node's code would fail on
+    /// with "No module named ...". importlib.util.find_spec only LOOKS for a top-level module, it does not import it:
+    /// no package's code runs, and none of the node's. Run like <see cref="Probe"/>: -I, so the same packages are seen
+    /// as by the worker (not those installed only for the user). Names that are not plain identifiers are ignored.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The interpreter did not answer.</exception>
+    public IReadOnlyList<string> FindMissingModules(IEnumerable<string> modules)
+    {
+        // Passed as arguments (ArgumentList: no shell), and only identifiers - never text that Python would run.
+        string[] names = modules.Where(PythonImports.IsModuleName).Distinct(StringComparer.Ordinal).ToArray();
+        if (names.Length == 0)
+        {
+            return [];
+        }
+        const string Script = """
+            import importlib.util, json, sys
+            missing = []
+            for name in sys.argv[1:]:
+                try:
+                    found = importlib.util.find_spec(name) is not None
+                except (ImportError, ValueError):
+                    found = False
+                if not found:
+                    missing.append(name)
+            print(json.dumps(missing))
+            """;
+        JsonElement missing = RunScript(Path, Script, names, TimeSpan.FromSeconds(30));
+        return missing.EnumerateArray().Select(e => e.GetString()!).ToList();
+    }
+
+    /// <summary>Runs a short script with the interpreter (isolated mode) and reads the JSON it prints.</summary>
+    /// <exception cref="InvalidOperationException">Python did not start, did not answer in time, or printed no JSON.</exception>
+    private static JsonElement RunScript(string path, string script, IReadOnlyList<string> arguments, TimeSpan timeout)
+    {
+        var start = new ProcessStartInfo(path)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (string argument in new[] { "-I", "-B", "-c", script }.Concat(arguments))
+        {
+            start.ArgumentList.Add(argument);
+        }
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"'{path}' could not be started.");
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> errors = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(timeout))
+        {
+            process.Kill(entireProcessTree: true);
+            throw new InvalidOperationException($"'{path}' did not answer within {timeout.TotalSeconds:0} s.");
+        }
+        try
+        {
+            return JsonDocument.Parse(output.Result.Trim()).RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException($"'{path}' is not a working Python: {errors.Result.Trim()}");
+        }
     }
 }

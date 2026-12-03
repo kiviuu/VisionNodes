@@ -36,6 +36,26 @@ public sealed class PythonWorkerPoolTests
     }
 
     [PythonNodeFact]
+    public void ADiscardedWorker_IsEnded_NotReused()
+    {
+        using var pool = new PythonWorkerPool(Interpreter.Value, Options, maxWorkers: 1);
+        PythonWorker discarded;
+        using (PythonWorkerPool.Lease lease = pool.Rent(CancellationToken.None))
+        {
+            discarded = lease.Worker;
+            Assert.Equal(3, Compute(discarded, "1 + 2"));
+            lease.Discard(); // e.g. after a failed import: its Python's state is not to be trusted
+        } // disposing the lease after Discard gives nothing back
+        Assert.Equal(0, pool.IdleCount);
+
+        using PythonWorkerPool.Lease next = pool.Rent(CancellationToken.None); // the only slot is free again
+
+        Assert.NotSame(discarded, next.Worker);
+        Assert.False(discarded.IsAlive);
+        Assert.Equal(5, Compute(next.Worker, "2 + 3"));
+    }
+
+    [PythonNodeFact]
     public void AStoppedWorker_IsReplaced()
     {
         using var pool = new PythonWorkerPool(Interpreter.Value, Options with { Timeout = TimeSpan.FromSeconds(1) }, maxWorkers: 1);

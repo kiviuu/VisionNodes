@@ -171,6 +171,136 @@ public sealed class PythonWorkerTests : IDisposable
     }
 
     [PythonNodeFact]
+    public void TheRegistry_MayBeRead_NotChanged()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // winreg exists only on Windows
+        }
+        // What python-dateutil does while pandas is imported: the time zones, read from this computer's registry.
+        Assert.NotNull(Run("""
+            import winreg
+            with winreg.ConnectRegistry(None, winreg.HKEY_LOCAL_MACHINE) as hive:
+                with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones") as key:
+                    ZONES = winreg.QueryInfoKey(key)[0]
+                    FIRST = winreg.EnumKey(key, 0)
+            def process(image):
+                assert ZONES > 0 and FIRST
+                return image
+            """).Outputs[0]);
+
+        AssertBlocked("""
+            import winreg
+            def process(image):
+                winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\VisionNodesEscape")
+            """, "changing the registry");
+        AssertBlocked("""
+            import winreg
+            def process(image):
+                winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software", 0, winreg.KEY_SET_VALUE)
+            """, "to change it");
+        AssertBlocked("""
+            import winreg
+            def process(image):
+                winreg.ConnectRegistry(r"\\some-other-computer", winreg.HKEY_LOCAL_MACHINE)
+            """, "another computer");
+        AssertBlocked("""
+            import winreg
+            def process(image):
+                winreg.SaveKey(winreg.HKEY_CURRENT_USER, "hive.dat")
+            """, "changing the registry");
+    }
+
+    [PythonNodeFact]
+    public void NativeCalls_IntoThePythonInstallationsOwnLibraries_AreBlocked()
+    {
+        // On Windows site.getsitepackages() also lists the installation itself; its DLLs (sqlite3.dll can write files
+        // anywhere) are not "a package's own library" whose functions may be called.
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        AssertBlocked("""
+            import ctypes, os, sys
+            def process(image):
+                ctypes.CDLL(os.path.join(sys.base_prefix, "DLLs", "sqlite3.dll")).sqlite3_libversion()
+            """, "native functions");
+    }
+
+    [PythonNodeFact]
+    public void ARefusal_InTheNodesOwnCode_NamesNoLibrary()
+    {
+        // The traceback already shows the user's line; the standard library in between is not "a library to blame".
+        var error = Assert.Throws<PythonCodeException>(() => Run("""
+            import webbrowser
+            def process(image):
+                webbrowser.open("https://example.com")
+            """));
+        Assert.Contains("not allowed in a Python node.", error.Message);
+        Assert.DoesNotContain("(in ", error.Message);
+    }
+
+    [PythonNodeFact]
+    public void ARefusalInsideAnInstalledPackage_NamesThePackagesFile()
+    {
+        if (Interpreter.Value.FindMissingModules(["joblib"]).Count > 0)
+        {
+            return; // joblib (comes with scikit-learn) is not installed in this Python
+        }
+        // Work in several processes: refused - and the message names joblib's file, not multiprocessing's (the
+        // standard library only carries it out) nor the user's line (in the traceback anyway).
+        AssertBlocked("""
+            from joblib import Parallel, delayed
+            def process(image):
+                Parallel(n_jobs=2, backend="loky")(delayed(abs)(i) for i in range(4))
+            """, "(in joblib/");
+    }
+
+    /// <summary>
+    /// Libraries people use for images, imported UNDER THE GUARD and doing one typical small thing - what a library does
+    /// while importing (reading the registry, a cache in the home folder, native helpers) is exactly what a guard may
+    /// refuse by mistake. A library that is not installed in the test's Python is left out.
+    /// </summary>
+    [Theory]
+    [InlineData("scipy", "from scipy import ndimage\nRESULT = ndimage.gaussian_filter(IMAGE, 1)")]
+    [InlineData("skimage", "from skimage import filters, color\nRESULT = filters.threshold_otsu(color.rgb2gray(IMAGE))")]
+    [InlineData("PIL", "from PIL import Image\nRESULT = Image.fromarray(IMAGE).resize((10, 10))")]
+    [InlineData("imageio", "import imageio.v3 as iio\nRESULT = iio.imread(iio.imwrite('<bytes>', IMAGE, extension='.png'))")]
+    [InlineData("tifffile", "import tifffile\ntifffile.imwrite('scratch.tif', IMAGE)\nRESULT = tifffile.imread('scratch.tif')")]
+    [InlineData("matplotlib", "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\nfig = plt.figure()\nplt.imshow(IMAGE)\nfig.canvas.draw()\nRESULT = np.asarray(fig.canvas.buffer_rgba())\nplt.close(fig)")]
+    [InlineData("pandas", "import pandas as pd\nRESULT = pd.DataFrame({'red': IMAGE[:, :, 0].ravel()}).describe()")]
+    [InlineData("sklearn", "from sklearn.decomposition import PCA\nRESULT = PCA(2).fit(IMAGE.reshape(-1, 3).astype(float))")]
+    [InlineData("cv2", "import cv2\nRESULT = cv2.GaussianBlur(IMAGE, (3, 3), 0)")]
+    [InlineData("networkx", "import networkx as nx\nRESULT = nx.grid_2d_graph(3, 3).number_of_nodes()")]
+    public void PopularLibraries_Work_UnderTheGuard(string module, string use)
+    {
+        if (PythonEnvironment.NodeSkipReason is not null || Interpreter.Value.FindMissingModules([module]).Count > 0)
+        {
+            return; // no Python, or the library is not installed in it (xUnit 2 cannot skip from inside a test)
+        }
+        string code = "import numpy as np\nIMAGE = np.zeros((20, 30, 3), np.uint8)\nIMAGE[5:15, 5:20] = 200\n" + use +
+                      "\ndef process(image):\n    return image\n";
+        PythonCallResult result = Run(code);
+        Assert.NotNull(result.Outputs[0]);
+        ((Mat)result.Outputs[0]!).Dispose();
+    }
+
+    [PythonNodeFact]
+    public void Pandas_CanBeImported_UnderTheGuard()
+    {
+        if (Interpreter.Value.FindMissingModules(["pandas"]).Count > 0)
+        {
+            return; // pandas is not installed in this Python (xUnit 2 cannot skip from inside a test)
+        }
+        Assert.NotNull(Run("""
+            import pandas as pd
+            def process(image):
+                assert len(pd.DataFrame({"a": [1, 2]})) == 2
+                return image
+            """).Outputs[0]);
+    }
+
+    [PythonNodeFact]
     public void NativeLibraries_OutsideThePythonInstallation_AreBlocked() =>
         AssertBlocked(OperatingSystem.IsWindows()
             ? "import ctypes\ndef process(image):\n    ctypes.CDLL('kernel32')\n"
