@@ -14,14 +14,23 @@ namespace VisionNodes.Core.Tests.Export;
 /// </summary>
 internal static class PythonEnvironment
 {
-    private static readonly Lazy<(string? Executable, string? Problem)> Found = new(Find);
+    private static readonly Lazy<(string? Executable, string? Problem)> Found =
+        new(() => Find("import cv2, numpy; print(cv2.__version__)", "cv2 / numpy"));
+
+    /// <summary>The Python node's tests need numpy only (scikit-image where it is there): a lighter setup, e.g. in CI.</summary>
+    private static readonly Lazy<(string? Executable, string? Problem)> FoundForNodes =
+        new(() => Find("import numpy; print(numpy.__version__)", "numpy"));
+
+    public static string? NodeExecutable => FoundForNodes.Value.Executable;
+
+    public static string? NodeSkipReason => FoundForNodes.Value.Problem;
 
     public static string? Executable => Found.Value.Executable;
 
     /// <summary>Why the Python tests are skipped; null when Python is ready.</summary>
     public static string? SkipReason => Found.Value.Problem;
 
-    private static (string?, string?) Find()
+    private static (string?, string?) Find(string check, string modules)
     {
         string? python = Environment.GetEnvironmentVariable("VISIONNODES_PYTHON");
         if (string.IsNullOrWhiteSpace(python))
@@ -30,8 +39,8 @@ internal static class PythonEnvironment
         }
         try
         {
-            (int exit, string output) = Run(python, ["-c", "import cv2, numpy; print(cv2.__version__)"], TimeSpan.FromSeconds(60));
-            return exit == 0 ? (python, null) : (null, $"VISIONNODES_PYTHON cannot import cv2 / numpy: {output}");
+            (int exit, string output) = Run(python, ["-c", check], TimeSpan.FromSeconds(60));
+            return exit == 0 ? (python, null) : (null, $"VISIONNODES_PYTHON cannot import {modules}: {output}");
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -71,6 +80,18 @@ public sealed class PythonTheoryAttribute : TheoryAttribute
     public PythonTheoryAttribute()
     {
         if (PythonEnvironment.SkipReason is { } reason)
+        {
+            Skip = reason;
+        }
+    }
+}
+
+/// <summary>A [Fact] for the Python node: skipped when VISIONNODES_PYTHON has no numpy.</summary>
+public sealed class PythonNodeFactAttribute : FactAttribute
+{
+    public PythonNodeFactAttribute()
+    {
+        if (PythonEnvironment.NodeSkipReason is { } reason)
         {
             Skip = reason;
         }

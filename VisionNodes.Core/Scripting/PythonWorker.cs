@@ -16,6 +16,25 @@ public enum PythonPortType
     Number
 }
 
+/// <summary>The operating system's isolation a worker runs in (L6), from strongest to none.</summary>
+public enum PythonSandboxKind
+{
+    /// <summary>No system sandbox: only the process, the limits and the audit hook protect.</summary>
+    None,
+
+    /// <summary>Windows Low Integrity Level: the system refuses writes to the user's files and registry.</summary>
+    LowIntegrity,
+
+    /// <summary>Windows AppContainer: no network, no access to anything not shared with the sandbox.</summary>
+    AppContainer,
+
+    /// <summary>Linux bubblewrap: no network, the user's home hidden, the system read-only.</summary>
+    Bubblewrap,
+
+    /// <summary>macOS sandbox-exec: no network, writes only into the worker's folder.</summary>
+    MacSandbox
+}
+
 /// <summary>A port of a Python node: the parameter (or result) name in the user's code and its kind.</summary>
 public sealed record PythonPort(string Name, PythonPortType Type);
 
@@ -25,6 +44,15 @@ public sealed record PythonWorkerOptions
     /// <summary>One call of the user's code longer than this: the worker is killed.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Use the strongest system sandbox available (L6). False only to diagnose or test the other layers.</summary>
+    public bool UseSandbox { get; init; } = true;
+
+    /// <summary>
+    /// The audit hook in Python (L5). False ONLY in tests that check the system sandbox on its own - set by the app's
+    /// code, never by a project or the user's code.
+    /// </summary>
+    public bool AuditGuard { get; init; } = true;
+
     /// <summary>Starting Python and importing numpy / scikit-image.</summary>
     public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
@@ -33,6 +61,12 @@ public sealed record PythonWorkerOptions
 
     /// <summary>All outputs of one call together - a runaway result must not fill the app's memory.</summary>
     public long MaxOutputBytes { get; init; } = 512L * 1024 * 1024;
+
+    /// <summary>
+    /// The worker's temp folder (the only place it may write) during one call: more, and the worker is killed - code
+    /// must not fill the disk within its time limit. The folder is emptied after every call.
+    /// </summary>
+    public long MaxWorkDirectoryBytes { get; init; } = 1024L * 1024 * 1024;
 }
 
 /// <summary>The user's code failed (an exception in Python) - an ordinary node error, the worker is still fine.</summary>
@@ -74,6 +108,7 @@ public sealed class PythonWorker : IDisposable
     private readonly PythonWorkerOptions _options;
     private readonly StringBuilder _stderr = new();
     private bool _broken;
+    private volatile string? _killReason; // why the app killed the worker, for the error message
 
     private PythonWorker(WorkerProcess process, WindowsJob? job, string workDirectory, PythonWorkerOptions options)
     {
@@ -95,6 +130,12 @@ public sealed class PythonWorker : IDisposable
 
     public string? ScikitImageVersion { get; private set; }
 
+    /// <summary>The system sandbox the worker runs in.</summary>
+    public PythonSandboxKind Sandbox { get; private set; }
+
+    /// <summary>Why the worker runs with weaker (or no) system isolation than possible, or null.</summary>
+    public string? SandboxWarning { get; private set; }
+
     /// <summary>False after a crash, a timeout, a cancellation or a broken answer: the pool throws it away.</summary>
     public bool IsAlive => !_broken && !_process.HasExited;
 
@@ -109,7 +150,22 @@ public sealed class PythonWorker : IDisposable
         // Only a stub is on the command line; it reads the worker script from stdin.
         string[] arguments = ["-I", "-B", "-X", "utf8", "-c", PythonWorkerScript.Stub, "--workdir", work,
             "--parent", Environment.ProcessId.ToString(), "--memory-mb", (options.MemoryBytes / (1024 * 1024)).ToString(),
-            "--site", string.Join(Path.PathSeparator, interpreter.ExtraSitePackages)];
+            "--site", string.Join(Path.PathSeparator, interpreter.ExtraSitePackages), "--guard", options.AuditGuard ? "1" : "0"];
+        (PythonSandboxKind sandbox, string? warning) = ChooseSandbox(interpreter, options, work);
+        string executable = interpreter.Executable;
+        if (sandbox == PythonSandboxKind.Bubblewrap)
+        {
+            // Inside its own PID namespace the worker's parent is bubblewrap's init, never the app: the parent check
+            // of the watchdog is off - --die-with-parent ends the worker with the app instead.
+            arguments[Array.IndexOf(arguments, "--parent") + 1] = "0";
+            (executable, List<string> wrapped) = UnixSandbox.WrapInBubblewrap(UnixSandbox.BubblewrapPath!, executable, arguments, work, interpreter);
+            arguments = [.. wrapped];
+        }
+        else if (sandbox == PythonSandboxKind.MacSandbox)
+        {
+            (executable, List<string> wrapped) = UnixSandbox.WrapInMacSandbox(executable, arguments, work, interpreter);
+            arguments = [.. wrapped];
+        }
 
         // A minimal environment: what Python itself needs, and every "home" / "temp" / "cache" pointing at the
         // worker's folder - libraries that write caches or settings write there, not into the user's profile.
@@ -138,7 +194,7 @@ public sealed class PythonWorker : IDisposable
         WorkerProcess process;
         try
         {
-            process = WorkerProcess.Start(interpreter.Executable, arguments, work, environment, job);
+            process = WorkerProcess.Start(executable, arguments, work, environment, job, sandbox);
         }
         catch
         {
@@ -146,7 +202,7 @@ public sealed class PythonWorker : IDisposable
             TryDelete(work);
             throw;
         }
-        var worker = new PythonWorker(process, job, work, options);
+        var worker = new PythonWorker(process, job, work, options) { Sandbox = sandbox, SandboxWarning = warning };
         try
         {
             byte[] script = Encoding.UTF8.GetBytes(PythonWorkerScript.Code);
@@ -166,6 +222,43 @@ public sealed class PythonWorker : IDisposable
             worker.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The strongest system sandbox available here, with the worker's folder prepared for it - and, when it is weaker
+    /// than possible, why (for the warning in the app).
+    /// </summary>
+    private static (PythonSandboxKind Kind, string? Warning) ChooseSandbox(PythonInterpreter interpreter, PythonWorkerOptions options,
+        string work)
+    {
+        if (!options.UseSandbox)
+        {
+            return (PythonSandboxKind.None, "The system sandbox is switched off.");
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            if (WindowsAppContainer.IsGranted(interpreter))
+            {
+                WindowsAppContainer.GrantWorkDirectory(work);
+                return (PythonSandboxKind.AppContainer, null);
+            }
+            WindowsSandbox.LabelLowIntegrity(work);
+            return (PythonSandboxKind.LowIntegrity,
+                "Windows blocks writes to your files, but not reading them or the network (only the Python guard does): " +
+                "allow the AppContainer sandbox for this Python to close that too.");
+        }
+        if (UnixSandbox.BubblewrapPath is not null)
+        {
+            return (PythonSandboxKind.Bubblewrap, null);
+        }
+        if (UnixSandbox.MacSandboxAvailable)
+        {
+            return (PythonSandboxKind.MacSandbox, null);
+        }
+        return (PythonSandboxKind.None, OperatingSystem.IsLinux()
+            ? "No system sandbox: install bubblewrap (bwrap) - and allow unprivileged user namespaces - to isolate Python nodes. " +
+              "Until then only the worker process, its limits and the Python guard protect."
+            : "No system sandbox is available on this system: only the worker process, its limits and the Python guard protect.");
     }
 
     /// <summary>Runs the code's process() with these inputs and converts its results to the declared outputs.</summary>
@@ -217,6 +310,9 @@ public sealed class PythonWorker : IDisposable
             ["blobs"] = arrays.Count
         };
 
+        // While the code runs: watch the size of the worker's folder (a disk filled within the time limit is as bad as
+        // a call that never ends).
+        using var watch = new Timer(_ => CheckWorkDirectory(), null, 500, 500);
         try
         {
             Send(request, arrays);
@@ -234,6 +330,67 @@ public sealed class PythonWorker : IDisposable
         {
             Kill();
             throw;
+        }
+        finally
+        {
+            watch.Dispose();
+            EmptyWorkDirectory(); // nothing carries over from one call to the next
+        }
+    }
+
+    private void CheckWorkDirectory()
+    {
+        long size;
+        try
+        {
+            // Not FileInfo.Length: Windows updates the size in the folder listing only when a file is closed, so a
+            // file still being written looks empty. The size of an open stream is always current.
+            size = new DirectoryInfo(WorkDirectory).EnumerateFiles("*", SearchOption.AllDirectories).Sum(CurrentSize);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return; // files appearing and disappearing while counting: next round
+        }
+        if (size > _options.MaxWorkDirectoryBytes)
+        {
+            _killReason = $"The Python code wrote more than {_options.MaxWorkDirectoryBytes / (1024 * 1024)} MB into its temporary folder; its worker was stopped.";
+            Kill();
+        }
+    }
+
+    private static long CurrentSize(FileInfo file)
+    {
+        try
+        {
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return stream.Length;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return file.Length; // opened exclusively by the worker: the listed size is the best there is
+        }
+    }
+
+    private void EmptyWorkDirectory()
+    {
+        try
+        {
+            var folder = new DirectoryInfo(WorkDirectory);
+            foreach (FileSystemInfo entry in folder.EnumerateFileSystemInfos())
+            {
+                if (entry is DirectoryInfo directory)
+                {
+                    directory.Delete(recursive: true);
+                }
+                else
+                {
+                    entry.Delete();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A file the code still holds open: it goes with the worker's folder when the worker is disposed.
         }
     }
 
@@ -417,7 +574,7 @@ public sealed class PythonWorker : IDisposable
             if (n == 0)
             {
                 _broken = true;
-                throw new InvalidOperationException($"The Python worker stopped unexpectedly.{StderrTail()}");
+                throw new InvalidOperationException(_killReason ?? $"The Python worker stopped unexpectedly.{StderrTail()}");
             }
             buffer.AsSpan(0, n).CopyTo(target[done..]);
             done += n;

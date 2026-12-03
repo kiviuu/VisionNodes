@@ -13,13 +13,13 @@ public sealed class PythonWorkerTests : IDisposable
 {
     private static readonly PythonPort[] ImageIn = [new("image", PythonPortType.Image)];
     private static readonly PythonPort[] ImageOut = [new("result", PythonPortType.Image)];
-    private static readonly Lazy<PythonInterpreter> Interpreter = new(() => PythonInterpreter.Probe(PythonEnvironment.Executable!));
+    private static readonly Lazy<PythonInterpreter> Interpreter = new(() => PythonInterpreter.Probe(PythonEnvironment.NodeExecutable!));
     private readonly PythonWorker _worker;
     private readonly Mat _image = new(20, 30, MatType.CV_8UC3, new Scalar(10, 20, 30)); // B=10, G=20, R=30
 
     public PythonWorkerTests()
     {
-        _worker = PythonEnvironment.Executable is null
+        _worker = PythonEnvironment.NodeExecutable is null
             ? null!
             : PythonWorker.Start(Interpreter.Value, new PythonWorkerOptions { Timeout = TimeSpan.FromSeconds(5), MemoryBytes = 512L * 1024 * 1024 });
     }
@@ -42,7 +42,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.True(_worker.IsAlive); // a refused action is not a reason to restart
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void Computes_InRgb_AndReturnsBgr()
     {
         // In RGB order the first channel is red (30); the code adds 1 to it only.
@@ -56,7 +56,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.Equal(new Vec3b(10, 20, 31), mat.At<Vec3b>(5, 5)); // back in BGR: red is the third value
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void Converts_ScikitImageStyleResults_ToTheDeclaredOutputs()
     {
         PythonPort[] outputs = [new("gray", PythonPortType.Gray), new("mask", PythonPortType.Mask),
@@ -75,7 +75,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.Equal(600.0, result.Outputs[3]);
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void Prints_DoNotBreakTheProtocol_AndAreReturned()
     {
         using DisposableResult result = Disposing(Run("""
@@ -89,7 +89,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.NotNull(result.Outputs[0]);
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void AnException_IsANodeError_WithTheUsersLine()
     {
         var error = Assert.Throws<PythonCodeException>(() => Run("""
@@ -103,7 +103,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.NotNull(Run("def process(image):\n    return image").Outputs[0]); // the same worker goes on
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void Network_IsBlocked() =>
         AssertBlocked("""
             import socket
@@ -111,7 +111,7 @@ public sealed class PythonWorkerTests : IDisposable
                 socket.create_connection(("example.com", 80), timeout=2)
             """, "network access");
 
-    [PythonFact]
+    [PythonNodeFact]
     public void NewProcesses_AreBlocked()
     {
         AssertBlocked("""
@@ -126,7 +126,7 @@ public sealed class PythonWorkerTests : IDisposable
             """, "os.system");
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void Writing_OutsideTheWorkFolder_IsBlocked_InsideAllowed()
     {
         string outside = Path.Combine(Path.GetTempPath(), $"visionnodes-escape-{Guid.NewGuid():N}.txt");
@@ -150,14 +150,14 @@ public sealed class PythonWorkerTests : IDisposable
             """).Outputs[0]);
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void NativeLibraries_OutsideThePythonInstallation_AreBlocked() =>
         AssertBlocked(OperatingSystem.IsWindows()
             ? "import ctypes\ndef process(image):\n    ctypes.CDLL('kernel32')\n"
             : "import ctypes, ctypes.util\ndef process(image):\n    ctypes.CDLL(ctypes.util.find_library('c') or 'libc.so.6')\n",
             "native library");
 
-    [PythonFact]
+    [PythonNodeFact]
     public void NativeCalls_ThroughCtypes_AreBlocked_AlsoForLibrariesLoadedBeforeTheGuard() =>
         // windll.kernel32 / libc are already loaded (and cached by ctypes) when the guard starts: no dlopen happens,
         // so the call itself must be refused.
@@ -166,7 +166,7 @@ public sealed class PythonWorkerTests : IDisposable
             : "import ctypes\ndef process(image):\n    ctypes.pythonapi.Py_GetVersion()\n",
             "native functions");
 
-    [PythonFact]
+    [PythonNodeFact]
     public void ScikitImage_Works_UnderTheGuard()
     {
         if (_worker.ScikitImageVersion is null)
@@ -182,7 +182,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.NotNull(result.Outputs[0]);
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void AnEndlessLoop_IsStopped_ByTheTimeout()
     {
         Assert.Throws<TimeoutException>(() => Run("""
@@ -193,7 +193,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.False(_worker.IsAlive); // killed - the pool starts a new one
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void Cancellation_KillsTheWorker()
     {
         using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
@@ -202,7 +202,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.False(_worker.IsAlive);
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void TooMuchMemory_FailsTheCall_NotTheComputer()
     {
         // 4 GB with a 512 MB limit: a MemoryError in Python (or the worker dies) - never the app.
@@ -215,7 +215,7 @@ public sealed class PythonWorkerTests : IDisposable
             error.ToString());
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void AHardCrash_IsReported_AndTheWorkerIsDropped()
     {
         Assert.Throws<InvalidOperationException>(() => Run("""
@@ -226,7 +226,7 @@ public sealed class PythonWorkerTests : IDisposable
         Assert.False(_worker.IsAlive);
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void AnOutput_LargerThanTheLimit_IsRefused()
     {
         using PythonWorker small = PythonWorker.Start(Interpreter.Value, new PythonWorkerOptions { MaxOutputBytes = 1000 });
@@ -234,7 +234,7 @@ public sealed class PythonWorkerTests : IDisposable
             [(ImageIn[0], _image)], ImageOut, true, CancellationToken.None));
     }
 
-    [PythonFact]
+    [PythonNodeFact]
     public void TheWorker_InheritsNoHandleOfTheApp()
     {
         if (!OperatingSystem.IsWindows())
@@ -268,7 +268,7 @@ public sealed class PythonWorkerTests : IDisposable
     private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share,
         ref SecurityAttributes attributes, uint creation, uint flags, IntPtr template);
 
-    [PythonFact]
+    [PythonNodeFact]
     public void TheEnvironment_PointsHomeAndTempAtTheWorkFolder()
     {
         PythonPort[] outputs = [new("same", PythonPortType.Number)];

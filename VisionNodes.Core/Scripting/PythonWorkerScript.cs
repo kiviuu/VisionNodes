@@ -65,6 +65,7 @@ _args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
 WORK_DIR = os.path.realpath(_args.get("--workdir", os.getcwd()))
 PARENT = int(_args.get("--parent", "0"))
 MEMORY_MB = int(_args.get("--memory-mb", "0"))
+GUARD = _args.get("--guard", "1") != "0"  # "0" only in the app's own tests of the system sandbox
 # A venv's site-packages when the app started the venv's BASE interpreter directly (on Windows a venv's python.exe is
 # a launcher that starts a second process - which a job limited to one process would refuse).
 EXTRA_SITES = [d for d in _args.get("--site", "").split(os.pathsep) if d]
@@ -188,7 +189,8 @@ def _guard(event, args):
         _deny(f"importing '{args[0]}' (native code)")
 
 sys.dont_write_bytecode = True
-sys.addaudithook(_guard)
+if GUARD:
+    sys.addaudithook(_guard)
 
 # ---- 5. running the user's code ----
 _compiled = {}

@@ -35,10 +35,11 @@ internal abstract class WorkerProcess : IDisposable
 
     public abstract void Dispose();
 
+    /// <param name="sandbox">Windows only: LowIntegrity or AppContainer (anything else: the app's own level).</param>
     public static WorkerProcess Start(string executable, IReadOnlyList<string> arguments, string workDirectory,
-        IReadOnlyDictionary<string, string> environment, WindowsJob? job) =>
+        IReadOnlyDictionary<string, string> environment, WindowsJob? job, PythonSandboxKind sandbox) =>
         OperatingSystem.IsWindows()
-            ? WindowsWorkerProcess.Launch(executable, arguments, workDirectory, environment, job!)
+            ? WindowsWorkerProcess.Launch(executable, arguments, workDirectory, environment, job!, sandbox)
             : UnixWorkerProcess.Launch(executable, arguments, workDirectory, environment);
 }
 
@@ -146,7 +147,7 @@ internal sealed class WindowsWorkerProcess : WorkerProcess
     }
 
     public static WindowsWorkerProcess Launch(string executable, IReadOnlyList<string> arguments, string workDirectory,
-        IReadOnlyDictionary<string, string> environment, WindowsJob job)
+        IReadOnlyDictionary<string, string> environment, WindowsJob job, PythonSandboxKind sandbox)
     {
         // Three pipes. The child's ends are inheritable (they must be, to be in the handle list), the app's are not.
         var inherit = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), bInheritHandle = true };
@@ -155,6 +156,8 @@ internal sealed class WindowsWorkerProcess : WorkerProcess
         CreatePipeOrThrow(out SafeFileHandle appErr, out SafeFileHandle childErr, ref inherit, parentWrites: false);
 
         IntPtr handles = IntPtr.Zero, jobs = IntPtr.Zero, attributes = IntPtr.Zero, environmentBlock = IntPtr.Zero;
+        IntPtr capabilities = IntPtr.Zero, containerSid = IntPtr.Zero;
+        SafeAccessTokenHandle? lowToken = null;
         try
         {
             // The ONLY handles the worker inherits: its stdin, stdout and stderr.
@@ -165,14 +168,27 @@ internal sealed class WindowsWorkerProcess : WorkerProcess
             jobs = Marshal.AllocHGlobal(IntPtr.Size);
             Marshal.WriteIntPtr(jobs, 0, job.Handle);
 
+            int attributeCount = sandbox == PythonSandboxKind.AppContainer ? 3 : 2;
             IntPtr size = IntPtr.Zero;
-            InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
+            InitializeProcThreadAttributeList(IntPtr.Zero, attributeCount, 0, ref size);
             attributes = Marshal.AllocHGlobal(size);
-            Check(InitializeProcThreadAttributeList(attributes, 2, 0, ref size), "InitializeProcThreadAttributeList");
+            Check(InitializeProcThreadAttributeList(attributes, attributeCount, 0, ref size), "InitializeProcThreadAttributeList");
             Check(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles,
                 IntPtr.Size * 3, IntPtr.Zero, IntPtr.Zero), "UpdateProcThreadAttribute (handles)");
             Check(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs,
                 IntPtr.Size, IntPtr.Zero, IntPtr.Zero), "UpdateProcThreadAttribute (job)");
+            if (sandbox == PythonSandboxKind.AppContainer)
+            {
+                // The container's identity and NO capabilities: no network, no libraries, no user folders.
+                byte[] sid = new byte[WindowsAppContainer.Sid.BinaryLength];
+                WindowsAppContainer.Sid.GetBinaryForm(sid, 0);
+                containerSid = Marshal.AllocHGlobal(sid.Length);
+                Marshal.Copy(sid, 0, containerSid, sid.Length);
+                capabilities = Marshal.AllocHGlobal(Marshal.SizeOf<SECURITY_CAPABILITIES>());
+                Marshal.StructureToPtr(new SECURITY_CAPABILITIES { AppContainerSid = containerSid }, capabilities, false);
+                Check(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, capabilities,
+                    Marshal.SizeOf<SECURITY_CAPABILITIES>(), IntPtr.Zero, IntPtr.Zero), "UpdateProcThreadAttribute (AppContainer)");
+            }
 
             var startup = new STARTUPINFOEX();
             startup.StartupInfo.cb = Marshal.SizeOf<STARTUPINFOEX>();
@@ -196,9 +212,20 @@ internal sealed class WindowsWorkerProcess : WorkerProcess
             {
                 commandLine.Append(' ').Append(Quote(argument));
             }
-            Check(CreateProcessW(executable, commandLine, IntPtr.Zero, IntPtr.Zero, true,
-                EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, environmentBlock,
-                workDirectory, ref startup, out PROCESS_INFORMATION info), $"CreateProcess('{executable}')");
+            const uint flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+            PROCESS_INFORMATION info;
+            if (sandbox == PythonSandboxKind.LowIntegrity)
+            {
+                // The same user, but marked "low": Windows refuses its writes to the user's files and registry.
+                lowToken = WindowsSandbox.CreateLowIntegrityToken();
+                Check(CreateProcessAsUserW(lowToken, executable, commandLine, IntPtr.Zero, IntPtr.Zero, true, flags,
+                    environmentBlock, workDirectory, ref startup, out info), $"CreateProcessAsUser('{executable}')");
+            }
+            else
+            {
+                Check(CreateProcessW(executable, commandLine, IntPtr.Zero, IntPtr.Zero, true, flags, environmentBlock,
+                    workDirectory, ref startup, out info), $"CreateProcess('{executable}')");
+            }
             CloseHandle(info.hThread);
             return new WindowsWorkerProcess(new SafeProcessHandle(info.hProcess, ownsHandle: true),
                 new FileStream(appIn, FileAccess.Write, 1, isAsync: false),
@@ -227,6 +254,9 @@ internal sealed class WindowsWorkerProcess : WorkerProcess
             Marshal.FreeHGlobal(handles);
             Marshal.FreeHGlobal(jobs);
             Marshal.FreeHGlobal(environmentBlock);
+            Marshal.FreeHGlobal(capabilities);
+            Marshal.FreeHGlobal(containerSid);
+            lowToken?.Dispose();
         }
     }
 
@@ -279,6 +309,16 @@ internal sealed class WindowsWorkerProcess : WorkerProcess
     private const uint HANDLE_FLAG_INHERIT = 0x00000001;
     private static readonly IntPtr PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002;
     private static readonly IntPtr PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D;
+    private static readonly IntPtr PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SECURITY_CAPABILITIES
+    {
+        public IntPtr AppContainerSid;
+        public IntPtr Capabilities;
+        public uint CapabilityCount;
+        public uint Reserved;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct SECURITY_ATTRIBUTES
@@ -332,6 +372,11 @@ internal sealed class WindowsWorkerProcess : WorkerProcess
     private static extern bool CreateProcessW(string application, StringBuilder commandLine, IntPtr processAttributes,
         IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string currentDirectory,
         ref STARTUPINFOEX startupInfo, out PROCESS_INFORMATION processInformation);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessAsUserW(SafeAccessTokenHandle token, string application, StringBuilder commandLine,
+        IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment,
+        string currentDirectory, ref STARTUPINFOEX startupInfo, out PROCESS_INFORMATION processInformation);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);

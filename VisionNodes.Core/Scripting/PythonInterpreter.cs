@@ -15,6 +15,12 @@ namespace VisionNodes.Core.Scripting;
 public sealed record PythonInterpreter(string Path, string Executable, IReadOnlyList<string> ExtraSitePackages,
     string Version, string? Numpy, string? ScikitImage)
 {
+    /// <summary>sys.prefix: the venv (or the installation itself when there is no venv).</summary>
+    public string Prefix { get; init; } = "";
+
+    /// <summary>sys.base_prefix: the Python installation.</summary>
+    public string BasePrefix { get; init; } = "";
+
     /// <summary>What to tell the user when something is missing (null = ready for Python nodes).</summary>
     public string? Problem => Numpy is null
         ? $"numpy is not installed in this Python. Install it with: \"{Path}\" -m pip install numpy scikit-image"
@@ -39,6 +45,7 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
                 "version": sys.version.split()[0], "ok": sys.version_info >= (3, 8),
                 "base": getattr(sys, "_base_executable", sys.executable),
                 "venv": sys.prefix != sys.base_prefix,
+                "prefix": sys.prefix, "base_prefix": sys.base_prefix,
                 "sites": site.getsitepackages(),
                 "numpy": version("numpy"), "skimage": version("skimage")}))
             """;
@@ -84,6 +91,10 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
                 .Where(s => s.Contains("site-packages", StringComparison.OrdinalIgnoreCase)));
         }
         return new PythonInterpreter(path, executable, extraSites, info.GetProperty("version").GetString()!,
-            info.GetProperty("numpy").GetString(), info.GetProperty("skimage").GetString());
+            info.GetProperty("numpy").GetString(), info.GetProperty("skimage").GetString())
+        {
+            Prefix = info.GetProperty("prefix").GetString() ?? "",
+            BasePrefix = info.GetProperty("base_prefix").GetString() ?? ""
+        };
     }
 }
