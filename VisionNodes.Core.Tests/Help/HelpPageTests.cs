@@ -39,6 +39,16 @@ public class HelpPageTests
     }
 
     [Fact]
+    public void PythonSecurityPageExists_AndSaysTheIsolationIsNotPerfect()
+    {
+        IReadOnlyList<HelpBlock>? page = HelpPage.Find(HelpPage.PythonSecurityId);
+
+        Assert.NotNull(page);
+        Assert.Equal(new HelpHeading(1, "Python nodes: security and risks"), page[0]);
+        Assert.Contains(page, block => block is HelpHeading { Text: "What is not protected" });
+    }
+
+    [Fact]
     public void UnknownPage_IsNull()
     {
         Assert.Null(HelpPage.Find("no.such-node"));

@@ -240,6 +240,9 @@ VisionNodes/
 
 ## Roadmap
 
+* [ ] Python node with the user's own code, mainly for scikit-image - in progress: isolated worker processes
+  (limits, no network, the operating system's sandbox), approval of code before it runs, Tools > Python nodes
+  (the notice about the risks, the interpreter, the sandbox); the node itself comes last
 * [ ] Manual correction of the annotations before they are written (remove / add boxes)
 * [ ] Example projects and screenshots in this README
 * [ ] Live camera source (back once the live preview is fluent)
@@ -248,7 +251,6 @@ VisionNodes/
 ### Under consideration
 
 * Command-line runner for saved projects (batch runs without the UI)
-* A node with the user's own Python code (run in a separate process)
 * A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
 * Measuring a pipeline against ground truth (precision / recall / IoU) and parameter sweeps
 

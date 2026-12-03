@@ -17,7 +17,7 @@ public sealed partial class HelpViewModel : ViewModelBase
 {
     public HelpViewModel(NodeRegistry registry)
     {
-        var topics = new List<HelpTopicViewModel> { HelpTopicViewModel.Overview() };
+        var topics = new List<HelpTopicViewModel> { HelpTopicViewModel.Overview(), HelpTopicViewModel.PythonSecurity() };
         // The registry is already sorted by category; every category gets a header row, then its nodes.
         foreach (IGrouping<string, NodeDescriptor> category in registry.Nodes.GroupBy(node => node.Category))
         {
@@ -37,13 +37,19 @@ public sealed partial class HelpViewModel : ViewModelBase
     /// <summary>Shows the page of <paramref name="node"/>, or "Getting started" for null.</summary>
     public void Show(NodeDescriptor? node) =>
         SelectedTopic = Topics.FirstOrDefault(t => !t.IsHeader && t.Descriptor == node) ?? Topics[0];
+
+    /// <summary>Shows a page that is not a node's (e.g. <see cref="HelpPage.PythonSecurityId"/>).</summary>
+    public void ShowPage(string pageId) =>
+        SelectedTopic = Topics.FirstOrDefault(t => t.PageId == pageId) ?? Topics[0];
 }
 
 /// <summary>One row of the topic list: a category header or a page (a node, or the overview).</summary>
 public sealed class HelpTopicViewModel
 {
-    private HelpTopicViewModel(string title, bool isHeader, NodeDescriptor? descriptor, IReadOnlyList<HelpBlock> blocks)
+    private HelpTopicViewModel(string title, bool isHeader, NodeDescriptor? descriptor, IReadOnlyList<HelpBlock> blocks,
+        string? pageId = null)
     {
+        PageId = pageId ?? descriptor?.TypeId;
         Title = title;
         IsHeader = isHeader;
         Descriptor = descriptor;
@@ -57,7 +63,11 @@ public sealed class HelpTopicViewModel
     }
 
     public static HelpTopicViewModel Overview() =>
-        new("Getting started", isHeader: false, descriptor: null, HelpPage.Find(HelpPage.OverviewId) ?? []);
+        new("Getting started", isHeader: false, descriptor: null, HelpPage.Find(HelpPage.OverviewId) ?? [], HelpPage.OverviewId);
+
+    public static HelpTopicViewModel PythonSecurity() =>
+        new("Python nodes: security", isHeader: false, descriptor: null, HelpPage.Find(HelpPage.PythonSecurityId) ?? [],
+            HelpPage.PythonSecurityId);
 
     public static HelpTopicViewModel Header(string category) => new(category, isHeader: true, null, []);
 
@@ -67,6 +77,9 @@ public sealed class HelpTopicViewModel
             HelpPage.Find(node.TypeId) ?? [new HelpHeading(1, node.DisplayName), new HelpParagraph(node.Description ?? "")]);
 
     public string Title { get; }
+
+    /// <summary>The help page's id (a node's type id, or a general page's); null for headers.</summary>
+    public string? PageId { get; }
 
     public bool IsHeader { get; }
 

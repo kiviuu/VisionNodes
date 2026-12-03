@@ -10,6 +10,9 @@ public interface IHelpService
 {
     /// <summary>Shows the page of <paramref name="node"/> (null = "Getting started").</summary>
     void Show(NodeDescriptor? node);
+
+    /// <summary>Shows a general page by its id (e.g. HelpPage.PythonSecurityId).</summary>
+    void ShowPage(string pageId);
 }
 
 /// <summary>
@@ -26,7 +29,18 @@ public sealed class HelpWindowService(Window owner, NodeRegistry registry) : IHe
         // Pages are parsed once and kept (HelpPage caches them), so keeping the ViewModel is cheap.
         _viewModel ??= new HelpViewModel(registry);
         _viewModel.Show(node);
+        Open();
+    }
 
+    public void ShowPage(string pageId)
+    {
+        _viewModel ??= new HelpViewModel(registry);
+        _viewModel.ShowPage(pageId);
+        Open();
+    }
+
+    private void Open()
+    {
         if (_window is null)
         {
             _window = new HelpWindow { DataContext = _viewModel };

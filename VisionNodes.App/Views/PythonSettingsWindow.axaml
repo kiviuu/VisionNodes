@@ -1,0 +1,114 @@
+<!--
+  Tools > Python nodes. Top to bottom in the order the user has to go through it: the notice about the risks (nothing
+  below works until it is confirmed), the interpreter, the system sandbox, the approved code.
+-->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.PythonSettingsWindow"
+        x:DataType="vm:PythonSettingsViewModel"
+        Title="Python nodes"
+        Width="720" Height="760" MinWidth="520" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Icon="/Assets/Branding/visionnodes.ico">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,12,0,0" />
+        </Style>
+        <Style Selector="TextBlock.warning">
+            <Setter Property="Foreground" Value="#E0A030" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBox.code">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="16">
+        <!-- Bottom: what the last action did (or that it is still running), and Close. -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" MinWidth="90" HorizontalContentAlignment="Center" Content="Close"
+                    IsCancel="True" Click="OnClose" />
+            <StackPanel Spacing="4" Margin="0,0,12,0" VerticalAlignment="Center">
+                <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
+                <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DockPanel>
+
+        <ScrollViewer>
+            <StackPanel Spacing="8" Margin="0,0,12,0">
+                <TextBlock Text="{Binding SettingsProblem}" Classes="warning" IsVisible="{Binding SettingsProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                <!-- 1. The notice. Always shown; the confirmation only until it is given. -->
+                <Border BorderBrush="#E0A030" BorderThickness="1" CornerRadius="6" Padding="12">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Python code can do anything your user account can" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock TextWrapping="Wrap"
+                                   Text="A Python node runs Python code in the interpreter you choose. VisionNodes isolates it - a separate process with limits, no network, a guard inside Python and the operating system's sandbox - but no isolation is perfect. Code you did not approve never runs; approve code from other people only when you understand it or trust its author, like a macro in an office document." />
+                        <TextBlock TextWrapping="Wrap"
+                                   Text="Use a separate Python environment (venv) with only numpy and scikit-image: the code can use everything installed there." />
+                        <Button Content="Read: Python nodes - security and risks" Command="{Binding OpenSecurityHelpCommand}" />
+                        <StackPanel Spacing="8" IsVisible="{Binding NeedsAcknowledgement}">
+                            <CheckBox IsChecked="{Binding Understood}">
+                                <TextBlock TextWrapping="Wrap"
+                                           Text="I have read the notice and understand that Python code can harm my computer and my data." />
+                            </CheckBox>
+                            <Button Content="Confirm and set up Python nodes" Command="{Binding AcknowledgeCommand}" />
+                        </StackPanel>
+                        <TextBlock Text="Confirmed." Opacity="0.7" IsVisible="{Binding RisksAcknowledged}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 2-4: only after the notice is confirmed, and not while a slow step runs. -->
+                <StackPanel Spacing="8" IsVisible="{Binding RisksAcknowledged}" IsEnabled="{Binding IsIdle}">
+                    <TextBlock Text="Interpreter" Classes="section" />
+                    <TextBox Text="{Binding InterpreterPath, Mode=OneWay}" Classes="code" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Choose python..." Command="{Binding ChooseInterpreterCommand}" />
+                        <Button Content="Check again" Command="{Binding RecheckCommand}" IsVisible="{Binding HasInterpreter}" />
+                        <Button Content="Forget" Command="{Binding ForgetInterpreterCommand}" IsVisible="{Binding HasInterpreter}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding InterpreterSummary}" IsVisible="{Binding InterpreterSummary, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <TextBlock Text="{Binding InterpreterProblem}" Classes="warning" IsVisible="{Binding HasInterpreterProblem}" />
+                    <DockPanel IsVisible="{Binding HasPipCommand}">
+                        <Button DockPanel.Dock="Right" Content="Copy" Margin="8,0,0,0" VerticalAlignment="Top"
+                                Command="{Binding CopyPipCommandCommand}" />
+                        <TextBox Text="{Binding PipCommand, Mode=OneWay}" Classes="code" />
+                    </DockPanel>
+
+                    <TextBlock Text="System sandbox" Classes="section" />
+                    <TextBlock Text="{Binding SandboxText}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding SandboxWarning}" Classes="warning" IsVisible="{Binding HasSandboxWarning}" />
+                    <StackPanel Spacing="8" IsVisible="{Binding ShowsAppContainer}">
+                        <TextBlock TextWrapping="Wrap" Opacity="0.85"
+                                   Text="AppContainer (recommended): Windows itself blocks the network and your files. It needs one read-only permission for VisionNodes' own sandbox identity on these folders:" />
+                        <ItemsControl ItemsSource="{Binding AppContainerFolders}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Text="{Binding}" FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                               FontSize="12" Margin="12,0,0,0" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Allow the AppContainer..." Command="{Binding AllowAppContainerCommand}"
+                                IsVisible="{Binding AppContainerNotAllowed}" />
+                        <Button Content="Withdraw the permission" Command="{Binding WithdrawAppContainerCommand}"
+                                IsVisible="{Binding AppContainerAllowed}" />
+                    </StackPanel>
+
+                    <TextBlock Text="Approved code" Classes="section" />
+                    <TextBlock Text="{Binding ApprovalsText}" />
+                    <TextBlock Text="{Binding TrustProblem}" Classes="warning" IsVisible="{Binding TrustProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <Button Content="Withdraw all approvals" Command="{Binding ForgetApprovalsCommand}" IsEnabled="{Binding HasApprovals}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

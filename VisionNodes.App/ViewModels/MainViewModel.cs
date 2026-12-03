@@ -27,6 +27,7 @@ public partial class MainViewModel : ViewModelBase
     private readonly IMessageDialogService _messages;
     private readonly IBatchWindowService _batchWindow;
     private readonly IHelpService _help;
+    private readonly IPythonSettingsWindowService _pythonSettings;
     private readonly IRecentProjectsStore _recentStore;
     private readonly List<string> _recentPaths;
 
@@ -35,8 +36,9 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages,
         IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
-        IPythonExportWindowService pythonExport)
+        IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings)
     {
+        _pythonSettings = pythonSettings;
         _fileDialogs = fileDialogs;
         _messages = messages;
         _batchWindow = batchWindow;
@@ -148,6 +150,10 @@ public partial class MainViewModel : ViewModelBase
 
     [RelayCommand]
     private void ShowGettingStarted() => _help.Show(null);
+
+    /// <summary>Tools > Python nodes: the notice about the risks, the interpreter, the sandbox, the approved code.</summary>
+    [RelayCommand]
+    private void ShowPythonSettings() => _pythonSettings.Show();
 
     // ---- project file ----
 
