@@ -10,8 +10,21 @@ Python code can do anything your user account can. It runs isolated and only aft
 - **Install** there runs pip for you: the box holds what is missing - or type any package your code needs (e.g. `scikit-learn`). You see the exact command and confirm it first, then pip's output. pip runs outside the sandbox (it needs the internet), as if you typed the command in a terminal; only plain package names are accepted. Not offered for a Python the system manages (PEP 668) - use a venv there.
 - Every Python node shows the same as a **shield** with the sandbox's name: green - no network and none of your files (AppContainer, bubblewrap, sandbox-exec); amber - partial (Windows Low Integrity: your files cannot be changed, but they can be read); red - no system sandbox; grey - Python nodes are not set up. Hover over it for what is and is not protected.
 
+## Name, logo and the node's menu
+- A Python node shows the **Python logo** in its header, so it stands out from the app's own nodes. ("Python" and the Python logos are trademarks of the Python Software Foundation; VisionNodes is not affiliated with the PSF.)
+- **Name** (the first parameter, or **F2** / right-click > **Rename...**) gives the node a name of its own for its header, e.g. "Split touching cells". Empty: Python. The name is only a label - changing it does not run the code again. In an exported script it also names the code (`SPLIT_TOUCHING_CELLS_CODE`).
+- **Double-click** the node, or right-click > **Edit code...**, opens the code editor.
+
+## Saving a node for later: My Python nodes
+- Right-click a Python node > **Save as Python node...**: a name and a description, and the node - its ports, code, the values of its variables, colour order and time limit - is kept for good, in your own folder (like your own templates). The node on the canvas takes that name.
+- The palette lists the saved nodes under **Scripting > My Python nodes**: click to select, double-click or drag onto the canvas to insert - like any other node. The description is the tooltip.
+- **Tools > My Python nodes...** manages them: insert, **Edit name...** (name and description), **Update from selected node**, **Delete**, **Open folder** (to back them up or copy them to another computer - one `.vnpython` file per node).
+- To change the code of a saved node: insert it, edit its code (and try it on your images), then Tools > My Python nodes > **Update from selected node** - or Save as Python node again under the same name, which replaces it.
+- An inserted node is a copy: changing the saved node later does not change nodes already in projects.
+- Approval stays: code you approved is approved in every copy (the approval belongs to the code's SHA-256). A `.vnpython` file someone else gave you is just code you have not approved yet - it is reviewed before it runs, as always.
+
 ## The code editor
-- **Open editor...** under the code opens a large editor: line numbers, colours, Python's indentation (Tab = 4 spaces, Shift+Tab back, a new block after a line ending with `:`), search with Ctrl+F.
+- **Open editor...** under the code (or a double-click on the node) opens a large editor: line numbers, colours, Python's indentation (Tab = 4 spaces, Shift+Tab back, a new block after a line ending with `:`), search with Ctrl+F.
 - Brackets and quotes close themselves: `(` gives `()` with the cursor inside, typing `)` steps over the one already there, Backspace removes an empty pair, and a bracket typed over selected text puts it in brackets. Inside existing code (something follows the cursor) nothing is added.
 - **Ctrl+Enter** (or Ctrl+S) applies the code: the node computes again, and its result appears below the code - what it printed, or its error. **Go to line** jumps to the line of your code the error points at.
 - Closing the editor applies what was not applied yet - like leaving the code box in the parameters.
@@ -108,3 +121,5 @@ python3 -m venv ~/venvs/visionnodes
 
 ## Export to Python
 The exported script contains the node's code and runs it with the same conversions - directly, without the app's isolation and approval. Whoever runs the script runs the code. The script needs the packages the code imports.
+
+The code is near the top of the script, as you wrote it - a constant named after the node (`SPLIT_TOUCHING_CELLS_CODE = r'''` ... `'''[1:-1]`), not mixed into `pipeline()`. Why a string and not plain code in the script: the node's code is run the way the app runs it - its own namespace, `process()` called with the inputs converted the same way, the variables from the panel put in - so the script calls it through the helper `_python_node`, which needs the code as text. `r` keeps backslashes as they are; `[1:-1]` removes the line breaks after the opening and before the closing quotes, so the text is exactly your code. Code that itself contains `'''` is written as a list of lines instead (any text is safe there).

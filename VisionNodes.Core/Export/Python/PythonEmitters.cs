@@ -83,15 +83,11 @@ internal static class PythonEmitters
                 return;
             }
             e.Use("_python_node");
-            string code = e.Temp($"{e.Out(PythonNode.PortId(signature.Outputs[0]))}_code");
-            e.Line("# NOTE: the node's own Python code. The script runs it directly - without the app's isolation and approval.");
-            // One string per line: the code stays readable in the script, and any character is escaped safely.
-            e.Line($"{code} = \"\\n\".join([");
-            foreach (string line in n.Code.ReplaceLineEndings("\n").Split('\n'))
-            {
-                e.Line($"    {String(line)},");
-            }
-            e.Line("])");
+            // The code is a module-level constant (named after the node's own name, else its first output), so it
+            // reads like the code in the app's editor - see CodeLiteral.
+            string code = e.Constant($"{(n.Title.Length > 0 ? n.Title : e.Out(PythonNode.PortId(signature.Outputs[0])))}_code",
+                CodeLiteral(n.Code));
+            e.Line($"# NOTE: {code} is the node's own Python code. The script runs it directly - without the app's isolation and approval.");
             string inputs = string.Join(", ", signature.Inputs.Select(p => $"{String(p.Name)}: ({e.In(PythonNode.PortId(p))}, {String(p.Type.ToString())})"));
             string outputs = string.Join(", ", signature.Outputs.Select(p => $"({String(p.Name)}, {String(p.Type.ToString())})"));
             string targets = string.Join(", ", signature.Outputs.Select(p => e.Out(PythonNode.PortId(p))));
@@ -100,6 +96,30 @@ internal static class PythonEmitters
             e.Line($"{targets}{(signature.Outputs.Count == 1 ? "," : "")} = _python_node({code}, {{{inputs}}}, [{outputs}], " +
                    $"{Bool(n.Colors == ColorOrder.Rgb)}{(variables.Length > 0 ? $", {{{variables}}}" : "")})");
         });
+
+    /// <summary>
+    /// A Python node's code as a Python literal, line by line. Normally a raw triple-quoted string with the code as
+    /// it is - the same text as in the app's editor:
+    /// <code>
+    /// THRESHOLD_CODE = r'''
+    /// result = image > limit
+    /// '''[1:-1]
+    /// </code>
+    /// r: backslashes stay as they are (no escaping, "\n" in the code stays the two characters). [1:-1] drops the line
+    /// breaks after the opening and before the closing quotes, so the string is exactly the code - whatever its first
+    /// and last characters (a ' or \ right before the closing quotes would otherwise break the literal).
+    /// Code that cannot be written that way - it contains ''' itself, or control characters - is written as a list
+    /// of lines, each an ordinary escaped string: less pleasant to read, but any text is safe in it.
+    /// </summary>
+    internal static IReadOnlyList<string> CodeLiteral(string code)
+    {
+        string[] lines = code.ReplaceLineEndings("\n").Split('\n');
+        if (!code.Contains("'''", StringComparison.Ordinal) && !code.Any(c => c < ' ' && c is not ('\n' or '\r' or '\t')))
+        {
+            return ["r'''", .. lines, "'''[1:-1]"];
+        }
+        return ["\"\\n\".join([", .. lines.Select(line => $"    {String(line)},"), "])"];
+    }
 
     /// <summary>A code variable's value as a Python literal: 2.5, 50, True, "otsu".</summary>
     private static string VariableLiteral(object value) => value switch
