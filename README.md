@@ -119,7 +119,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Python node: your own code (numpy, scikit-image) as a step - process() gets the inputs as arrays, returns the outputs
 * [x] Configurable ports from a signature, e.g. `image: Gray -> mask: Mask, count: Number` (Image, Gray, Mask, Labels, Number)
 * [x] What the code prints (and Python's warnings) is shown on the node, also next to an error - print debugging works
-* [x] A large code editor (Open editor...): line numbers, colours, Python indentation, search, the node's result live, a jump to the line of an error
+* [x] A large code editor (Open editor...): line numbers, colours, Python indentation, brackets that close themselves, search, the node's result live, a jump to the line of an error
 * [x] Isolated execution: a separate worker process with time, memory and output limits, no network, a guard inside Python
 * [x] The operating system's sandbox: Windows Low Integrity / AppContainer, Linux bubblewrap, macOS sandbox-exec
 * [x] Every Python node shows its isolation: a shield in the colour of the sandbox's strength, with what it protects

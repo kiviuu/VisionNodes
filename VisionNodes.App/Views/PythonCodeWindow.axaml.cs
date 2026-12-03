@@ -30,7 +30,7 @@ public partial class PythonCodeWindow : Window
         Editor.Options.EnableHyperlinks = false; // a click on a URL in a comment must not open a browser
         Editor.Options.EnableEmailHyperlinks = false;
         Editor.TextArea.TextView.LineTransformers.Add(_colorizer);
-        Editor.TextArea.TextEntered += OnTextEntered;
+        PythonTyping.Attach(Editor); // a new block after ":", brackets and quotes that close themselves
         Editor.TextChanged += (_, _) =>
         {
             if (_editor is not null)
@@ -77,31 +77,6 @@ public partial class PythonCodeWindow : Window
         {
             Close();
             e.Handled = true;
-        }
-    }
-
-    /// <summary>
-    /// After Enter: AvaloniaEdit has already copied the previous line's indentation; a line ending with ":" (def, if,
-    /// for, ...) opens a block, so one more level is added - as in every Python editor.
-    /// </summary>
-    private void OnTextEntered(object? sender, TextInputEventArgs e)
-    {
-        if (e.Text is not ("\n" or "\r\n" or "\r"))
-        {
-            return;
-        }
-        TextDocument document = Editor.Document;
-        DocumentLine? previous = document.GetLineByOffset(Editor.CaretOffset).PreviousLine;
-        if (previous is null)
-        {
-            return;
-        }
-        string text = document.GetText(previous).Trim();
-        if (text.EndsWith(':') && !text.StartsWith('#'))
-        {
-            int caret = Editor.CaretOffset;
-            document.Insert(caret, "    ");
-            Editor.CaretOffset = caret + 4; // explicit: where an insertion AT the caret leaves it is not ours to guess
         }
     }
 

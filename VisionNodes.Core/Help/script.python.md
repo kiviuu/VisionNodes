@@ -11,6 +11,7 @@ Python code can do anything your user account can. It runs isolated and only aft
 
 ## The code editor
 - **Open editor...** under the code opens a large editor: line numbers, colours, Python's indentation (Tab = 4 spaces, Shift+Tab back, a new block after a line ending with `:`), search with Ctrl+F.
+- Brackets and quotes close themselves: `(` gives `()` with the cursor inside, typing `)` steps over the one already there, Backspace removes an empty pair, and a bracket typed over selected text puts it in brackets. Inside existing code (something follows the cursor) nothing is added.
 - **Ctrl+Enter** (or Ctrl+S) applies the code: the node computes again, and its result appears below the code - what it printed, or its error. **Go to line** jumps to the line of your code the error points at.
 - Closing the editor applies what was not applied yet - like leaving the code box in the parameters.
 - Code that is not approved shows the review at the top: the editor is the best place to read all of it.
