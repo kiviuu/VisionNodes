@@ -56,7 +56,10 @@ public sealed record PythonWorkerOptions
     /// <summary>Starting Python and importing numpy / scikit-image.</summary>
     public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Memory of the worker process (Windows: Job Object; Linux: setrlimit; macOS: best effort).</summary>
+    /// <summary>
+    /// Memory of the worker process (Windows: Job Object; Linux: setrlimit; macOS, which ignores setrlimit: the app
+    /// watches it every half second during a call and stops the worker above it).
+    /// </summary>
     public long MemoryBytes { get; init; } = 2L * 1024 * 1024 * 1024;
 
     /// <summary>All outputs of one call together - a runaway result must not fill the app's memory.</summary>
@@ -357,6 +360,7 @@ public sealed class PythonWorker : IDisposable
         }
     }
 
+    /// <summary>Every half second during a call: the size of the worker's folder, and on macOS its memory.</summary>
     private void CheckWorkDirectory()
     {
         long size;
@@ -373,6 +377,14 @@ public sealed class PythonWorker : IDisposable
         if (size > _options.MaxWorkDirectoryBytes)
         {
             _killReason = $"The Python code wrote more than {_options.MaxWorkDirectoryBytes / (1024 * 1024)} MB into its temporary folder; its worker was stopped.";
+            Kill();
+            return;
+        }
+        // macOS does not enforce setrlimit's memory limits (Windows has the Job Object, Linux RLIMIT_AS): there the app
+        // watches the worker's memory itself - from outside, where the code cannot switch it off.
+        if (OperatingSystem.IsMacOS() && _process.ResidentBytes is { } used && used > _options.MemoryBytes)
+        {
+            _killReason = $"The Python code used more than {_options.MemoryBytes / (1024 * 1024)} MB of memory; its worker was stopped.";
             Kill();
         }
     }

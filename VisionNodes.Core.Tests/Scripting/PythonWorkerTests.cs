@@ -276,8 +276,10 @@ public sealed class PythonWorkerTests : IDisposable
         using DisposableResult result = Disposing(Run("""
             import os, tempfile
             def process(image):
+                # realpath on every side: on macOS /var is a link to /private/var, and getcwd() gives the resolved path.
+                work = os.path.realpath(os.getcwd())
                 home = os.path.realpath(os.path.expanduser("~"))
-                return float(home == os.path.realpath(os.getcwd()) and tempfile.gettempdir() == os.getcwd())
+                return float(home == work and os.path.realpath(tempfile.gettempdir()) == work)
             """, outputs));
         Assert.Equal(1.0, result.Outputs[0]);
     }

@@ -31,6 +31,9 @@ internal abstract class WorkerProcess : IDisposable
 
     public abstract bool HasExited { get; }
 
+    /// <summary>The memory the process uses now (resident), or null where it cannot be read for the worker itself.</summary>
+    public virtual long? ResidentBytes => null;
+
     public abstract void Kill();
 
     public abstract void Dispose();
@@ -81,6 +84,26 @@ internal sealed class UnixWorkerProcess : WorkerProcess
     public override Stream Error => _process.StandardError.BaseStream;
 
     public override bool HasExited => _process.HasExited;
+
+    /// <summary>
+    /// The started process's own memory. Meaningful when it IS Python: directly, or under sandbox-exec (which replaces
+    /// itself with Python, same process). Under bubblewrap it is bubblewrap's - Linux limits Python itself (setrlimit).
+    /// </summary>
+    public override long? ResidentBytes
+    {
+        get
+        {
+            try
+            {
+                _process.Refresh();
+                return _process.HasExited ? null : _process.WorkingSet64;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+            {
+                return null;
+            }
+        }
+    }
 
     public override void Kill()
     {

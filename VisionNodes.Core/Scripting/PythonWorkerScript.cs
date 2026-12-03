@@ -124,10 +124,14 @@ if os.name == "posix":
 # ---- 1. the protocol channel: the real stdin / stdout, nobody else's ----
 _proto_in = os.fdopen(os.dup(0), "rb", buffering=0)
 _proto_out = os.fdopen(os.dup(1), "wb", buffering=0)
-_devnull = os.open(os.devnull, os.O_RDWR)
-os.dup2(_devnull, 0)   # the user's code reads nothing from the app
-os.dup2(2, 1)          # anything printed by C code goes to stderr, never into the protocol
-sys.stdin = open(os.devnull, "r")
+# stdin becomes an empty pipe (reading it ends at once) - not the null device: inside a Windows AppContainer on some
+# systems (Windows Server) "nul" may not be opened at all.
+_empty_read, _empty_write = os.pipe()
+os.close(_empty_write)
+os.dup2(_empty_read, 0)  # the user's code reads nothing from the app
+os.close(_empty_read)
+os.dup2(2, 1)            # anything printed by C code goes to stderr, never into the protocol
+sys.stdin = open(0, "r", closefd=False)
 sys.stdout = sys.stderr
 
 _args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
