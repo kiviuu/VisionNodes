@@ -205,14 +205,22 @@ public sealed class PythonWorkerTests : IDisposable
     [PythonNodeFact]
     public void TooMuchMemory_FailsTheCall_NotTheComputer()
     {
-        // 4 GB with a 512 MB limit: a MemoryError in Python (or the worker dies) - never the app.
-        Exception error = Assert.ThrowsAny<Exception>(() => Run("""
+        // 4 GB with a 512 MB limit: a MemoryError in Python (or the worker dies) - never the app. Its own worker with a
+        // generous time limit: the MEMORY limit must stop it, not the clock (a slow CI machine fills memory slowly).
+        using PythonWorker worker = PythonWorker.Start(Interpreter.Value,
+            new PythonWorkerOptions { Timeout = TimeSpan.FromSeconds(60), MemoryBytes = 512L * 1024 * 1024 });
+        Exception error = Assert.ThrowsAny<Exception>(() => worker.Run("""
             import numpy as np
             def process(image):
                 return np.ones((4 * 1024, 1024, 1024), dtype=np.uint8)
-            """));
+            """, [(ImageIn[0], _image)], ImageOut, true, CancellationToken.None));
         Assert.True(error is PythonCodeException { Message: var m } && m.Contains("MemoryError") || error is InvalidOperationException,
             error.ToString());
+        if (OperatingSystem.IsMacOS())
+        {
+            // macOS ignores setrlimit: only the app's own watch can have stopped it.
+            Assert.Contains("used more than 512 MB of memory", error.Message);
+        }
     }
 
     [PythonNodeFact]

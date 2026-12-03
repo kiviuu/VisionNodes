@@ -382,7 +382,7 @@ public sealed class PythonWorker : IDisposable
         }
         // macOS does not enforce setrlimit's memory limits (Windows has the Job Object, Linux RLIMIT_AS): there the app
         // watches the worker's memory itself - from outside, where the code cannot switch it off.
-        if (OperatingSystem.IsMacOS() && _process.ResidentBytes is { } used && used > _options.MemoryBytes)
+        if (OperatingSystem.IsMacOS() && _process.MemoryInUse is { } used && used > _options.MemoryBytes)
         {
             _killReason = $"The Python code used more than {_options.MemoryBytes / (1024 * 1024)} MB of memory; its worker was stopped.";
             Kill();

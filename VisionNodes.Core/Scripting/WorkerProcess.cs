@@ -31,8 +31,8 @@ internal abstract class WorkerProcess : IDisposable
 
     public abstract bool HasExited { get; }
 
-    /// <summary>The memory the process uses now (resident), or null where it cannot be read for the worker itself.</summary>
-    public virtual long? ResidentBytes => null;
+    /// <summary>The memory the process uses now, or null where it cannot be read for the worker itself.</summary>
+    public virtual long? MemoryInUse => null;
 
     public abstract void Kill();
 
@@ -89,14 +89,28 @@ internal sealed class UnixWorkerProcess : WorkerProcess
     /// The started process's own memory. Meaningful when it IS Python: directly, or under sandbox-exec (which replaces
     /// itself with Python, same process). Under bubblewrap it is bubblewrap's - Linux limits Python itself (setrlimit).
     /// </summary>
-    public override long? ResidentBytes
+    /// <remarks>
+    /// macOS: the "physical footprint" (what Activity Monitor shows as Memory, and what the system itself judges a
+    /// process by) - NOT the resident size (WorkingSet64). macOS compresses memory, and compressed pages are no longer
+    /// resident: an array of equal values (np.ones, np.zeros filled in) shrinks to almost nothing, so code could take
+    /// gigabytes while its resident size stays below the limit. The footprint counts compressed pages at full size.
+    /// </remarks>
+    public override long? MemoryInUse
     {
         get
         {
             try
             {
+                if (_process.HasExited)
+                {
+                    return null;
+                }
+                if (OperatingSystem.IsMacOS() && proc_pid_rusage(_process.Id, RusageInfoV2, out RusageInfo info) == 0)
+                {
+                    return (long)info.PhysFootprint;
+                }
                 _process.Refresh();
-                return _process.HasExited ? null : _process.WorkingSet64;
+                return _process.WorkingSet64;
             }
             catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
             {
@@ -104,6 +118,23 @@ internal sealed class UnixWorkerProcess : WorkerProcess
             }
         }
     }
+
+    private const int RusageInfoV2 = 2;
+
+    /// <summary>struct rusage_info_v2 of macOS's sys/resource.h - only the fields up to the footprint are read.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RusageInfo
+    {
+        public ulong Uuid0, Uuid1; // uint8_t ri_uuid[16]
+        public ulong UserTime, SystemTime, PkgIdleWakeups, InterruptWakeups, PageIns, WiredSize, ResidentSize;
+        public ulong PhysFootprint;
+        public ulong ProcStartAbsTime, ProcExitAbsTime, ChildUserTime, ChildSystemTime, ChildPkgIdleWakeups;
+        public ulong ChildInterruptWakeups, ChildPageIns, ChildElapsedAbsTime, DiskIoBytesRead, DiskIoBytesWritten;
+    }
+
+    // libSystem on macOS (libproc's functions live there); never called on Linux.
+    [DllImport("/usr/lib/libSystem.dylib")]
+    private static extern int proc_pid_rusage(int pid, int flavor, out RusageInfo buffer);
 
     public override void Kill()
     {
