@@ -259,6 +259,20 @@
             <Setter Property="Fill" Value="#8B949E" />
         </Style>
 
+        <!-- The isolation shield of Python nodes: the same colours as the status dot (grey = not set up). -->
+        <Style Selector="Path.isolation">
+            <Setter Property="Fill" Value="#8B949E" />
+        </Style>
+        <Style Selector="Path.isolation.full">
+            <Setter Property="Fill" Value="#3FB950" />
+        </Style>
+        <Style Selector="Path.isolation.partial">
+            <Setter Property="Fill" Value="#D29922" />
+        </Style>
+        <Style Selector="Path.isolation.none">
+            <Setter Property="Fill" Value="#F85149" />
+        </Style>
+
         <!-- Computation time in the node header: quiet, unless the node is slow. -->
         <Style Selector="TextBlock.duration">
             <Setter Property="FontSize" Value="11" />
@@ -400,6 +414,21 @@
                     <StackPanel Width="150" Spacing="4">
                         <Image Source="{Binding Thumbnail}" MaxHeight="120" Stretch="Uniform"
                                IsVisible="{Binding Thumbnail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <!--
+                          Python nodes: how their code is isolated - a shield in the colour of the level (green: a
+                          sandbox without network and files, amber: partial, red: none, grey: not set up) and its
+                          name; the tooltip says what is and is not protected (PythonIsolation.Description).
+                        -->
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsPython}"
+                                    Background="Transparent" ToolTip.Tip="{Binding Isolation.Description}">
+                            <Path Classes="isolation"
+                                  Classes.full="{Binding IsolationFull}"
+                                  Classes.partial="{Binding IsolationPartial}"
+                                  Classes.none="{Binding IsolationNone}"
+                                  Data="M 5,0 L 10,2 L 10,5.5 C 10,8.5 8,10.5 5,12 C 2,10.5 0,8.5 0,5.5 L 0,2 Z"
+                                  VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Isolation.Label}" FontSize="11" Opacity="0.75" VerticalAlignment="Center" />
+                        </StackPanel>
                         <TextBlock Text="{Binding Values}" FontSize="11" TextWrapping="Wrap"
                                    IsVisible="{Binding Values, Converter={x:Static ObjectConverters.IsNotNull}}" />
                         <TextBlock Text="{Binding Message}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"

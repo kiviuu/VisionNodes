@@ -101,6 +101,7 @@ public partial class EditorViewModel : ViewModelBase
         QuickAdd = new QuickAddViewModel(registry, AddFromQuickAdd);
         SelectedItems.CollectionChanged += OnSelectedItemsChanged;
         ReloadTemplates(); // reads the user's templates and builds the menus that list them (CanvasMenu too)
+        WatchPythonSetup(); // before the first nodes: Python nodes get their isolation badge when created
 
         ReplaceGraph(CreateDefaultGraph());
 
@@ -573,6 +574,10 @@ public partial class EditorViewModel : ViewModelBase
         if (node is GroupNode group)
         {
             viewModel.AppendParameters(ExposedParameters(group));
+        }
+        if (viewModel.IsPython)
+        {
+            viewModel.Isolation = _pythonIsolation;
         }
         return viewModel;
     }

@@ -234,15 +234,8 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
 
     // ---- the system sandbox ----
 
-    public string SandboxText => _sandbox?.Kind switch
-    {
-        null => "Chosen together with the interpreter.",
-        PythonSandboxKind.AppContainer => "AppContainer: no network, no access to your files.",
-        PythonSandboxKind.LowIntegrity => "Low Integrity Level: Windows refuses writes to your files and registry.",
-        PythonSandboxKind.Bubblewrap => "bubblewrap: no network, your home folder hidden, the system read-only.",
-        PythonSandboxKind.MacSandbox => "sandbox-exec: no network, no new programs, writes only into the temporary folder.",
-        _ => "None: only the worker process, its limits and the Python guard protect."
-    };
+    // The same sentence as on the nodes' isolation badge (PythonIsolation): one wording in the whole app.
+    public string SandboxText => _sandbox is { } sandbox ? PythonIsolation.Describe(sandbox.Kind) : "Chosen together with the interpreter.";
 
     /// <summary>Why the isolation is weaker than possible, or null.</summary>
     public string? SandboxWarning => _sandbox?.Warning;

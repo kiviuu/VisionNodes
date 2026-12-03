@@ -7,6 +7,7 @@ Python code can do anything your user account can. It runs isolated and only aft
 ## Setting it up
 - Tools > Python nodes: confirm the notice, then **Find interpreters** lists the Pythons on this computer (nothing is started to find them). Choose one - best a venv with only numpy and scikit-image (`python -m venv`, then `pip install numpy scikit-image`).
 - The window shows which packages are missing, with the pip command to install them, and which system sandbox Python nodes run in.
+- Every Python node shows the same as a **shield** with the sandbox's name: green - no network and none of your files (AppContainer, bubblewrap, sandbox-exec); amber - partial (Windows Low Integrity: your files cannot be changed, but they can be read); red - no system sandbox; grey - Python nodes are not set up. Hover over it for what is and is not protected.
 
 ## Ports: the signature
 The **Signature** parameter declares the ports: inputs, an arrow, outputs - each as `name: Type`.

@@ -158,6 +158,47 @@ public sealed class PythonRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void TheIsolation_IsNotReady_WithTheStepThatIsMissing()
+    {
+        Assert.Equal(PythonIsolationLevel.NotReady, PythonIsolation.Of(null).Level);
+
+        using var runtime = new PythonRuntime(_folder);
+        PythonIsolation isolation = PythonIsolation.Of(runtime);
+
+        Assert.Equal(PythonIsolationLevel.NotReady, isolation.Level);
+        Assert.Equal("not set up", isolation.Label);
+        Assert.Equal(runtime.NotReadyReason, isolation.Description); // the badge's tooltip says what to do
+    }
+
+    [PythonNodeFact]
+    public void TheIsolation_WithAnInterpreter_IsThisSystemsSandbox()
+    {
+        using var runtime = new PythonRuntime(_folder);
+        runtime.AcknowledgeRisks();
+        runtime.UseInterpreter(PythonEnvironment.NodeExecutable!);
+
+        PythonIsolation isolation = PythonIsolation.Of(runtime);
+        (PythonSandboxKind kind, string? warning) = runtime.Sandbox!.Value;
+
+        Assert.Contains(PythonIsolation.Describe(kind), isolation.Description);
+        if (warning is not null)
+        {
+            Assert.Contains(warning, isolation.Description); // what is NOT protected is in the tooltip too
+        }
+        PythonIsolationLevel expected = kind switch
+        {
+            PythonSandboxKind.LowIntegrity => PythonIsolationLevel.Partial,
+            PythonSandboxKind.None => PythonIsolationLevel.None,
+            _ => PythonIsolationLevel.Full
+        };
+        Assert.Equal(expected, isolation.Level);
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.Equal(PythonIsolationLevel.Full, isolation.Level); // sandbox-exec is part of every macOS
+        }
+    }
+
+    [Fact]
     public void TheConfirmation_IsStored_ForThisVersionOfTheNotice()
     {
         using (var runtime = new PythonRuntime(_folder))

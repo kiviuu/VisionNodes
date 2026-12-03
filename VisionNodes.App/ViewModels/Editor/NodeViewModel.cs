@@ -12,8 +12,10 @@ using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Nodes.Utility;
 using VisionNodes.Core.Registry;
+using VisionNodes.Core.Scripting;
 // Both Avalonia and OpenCvSharp define "Point". Importing the whole OpenCvSharp namespace would make
 // every "Point" ambiguous (error CS0104), so only the one OpenCV type used here is imported, as an alias.
 using Mat = OpenCvSharp.Mat;
@@ -98,6 +100,22 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
 
     /// <summary>A Compare node: the node shows its "Open comparison" button.</summary>
     public bool IsCompare => Node is VisionNodes.Core.Nodes.Analysis.CompareNode;
+
+    /// <summary>A Python node: the node shows how its code is isolated (<see cref="Isolation"/>).</summary>
+    public bool IsPython => Node is PythonNode;
+
+    /// <summary>
+    /// Python nodes only: the isolation their code runs in - set by the editor when the node is created and whenever
+    /// Python's setup changes (one value for all Python nodes: the setup is app-wide). Null for other nodes.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsolationFull), nameof(IsolationPartial), nameof(IsolationNone))]
+    public partial PythonIsolation? Isolation { get; set; }
+
+    // Plain bools for the badge's style classes (as for Status). NotReady has no class: the badge stays grey.
+    public bool IsolationFull => Isolation?.Level == PythonIsolationLevel.Full;
+    public bool IsolationPartial => Isolation?.Level == PythonIsolationLevel.Partial;
+    public bool IsolationNone => Isolation?.Level == PythonIsolationLevel.None;
 
     /// <summary>The header text: the node type's name, or a group's own name.</summary>
     public string Title => Node is GroupNode group ? group.Name : Descriptor.DisplayName;
