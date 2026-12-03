@@ -82,7 +82,7 @@ jobs:
       # the Python guard and the SYSTEM sandbox (Windows: Low Integrity and AppContainer; Linux: bubblewrap; macOS:
       # sandbox-exec). Only these tests: the golden tests of the Python export need opencv-contrib-python as well.
       - name: Set up Python (Python node tests)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
