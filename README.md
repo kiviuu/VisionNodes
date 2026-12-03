@@ -36,7 +36,8 @@ A pipeline built in the editor can then:
 
 * run on **every image of a folder** or on **frames of a video**, in parallel, with measurements written to CSV,
 * turn recordings into a **training data set** (YOLO or COCO, split into train / val, with augmentation),
-* be **exported to a Python script** that computes the same results as the app.
+* be **exported to a Python script** that computes the same results as the app,
+* include **your own Python code** (e.g. scikit-image) as nodes - run isolated, and only after you approve it.
 
 The graph engine is independent of the user interface, so the same pipeline can later run without it (a command-line
 runner is planned).
@@ -113,6 +114,16 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files
 * [x] Steps whose results may differ slightly are marked in the window and commented in the script
 
+### Python nodes (scikit-image)
+
+* [x] Python node: your own code (numpy, scikit-image) as a step - process() gets the inputs as arrays, returns the outputs
+* [x] Configurable ports from a signature, e.g. `image: Gray -> mask: Mask, count: Number` (Image, Gray, Mask, Labels, Number)
+* [x] Isolated execution: a separate worker process with time, memory and output limits, no network, a guard inside Python
+* [x] The operating system's sandbox: Windows Low Integrity / AppContainer, Linux bubblewrap, macOS sandbox-exec
+* [x] Code from projects, templates or the clipboard runs only after it is reviewed and approved (by its SHA-256)
+* [x] Tools > Python nodes: the notice about the risks, interpreters found automatically (without running them), the sandbox
+* [x] Exported to Python with the same conversions as in the app (golden-tested)
+
 ### Quality
 
 * [x] 1100+ automated tests of the engine and the nodes (xUnit)
@@ -137,6 +148,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency |
 | **Detection** | Hough lines, Hough circles, Corners, Template matching |
 | **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare |
+| **Scripting** | Python (your own code, e.g. scikit-image) |
 
 ## Quick start
 
@@ -173,6 +185,8 @@ choose **Batch > Run on image folder** (Ctrl+B).
 * On Linux: OpenCV's system libraries - GTK 3, FreeType, HarfBuzz, libdrm, libatomic, X11
   (the exact package list is in [.github/workflows/ci.yml](.github/workflows/ci.yml))
 * For the Python export: Python 3 with `numpy` and `opencv-contrib-python==4.14.0.94`
+* For Python nodes: Python 3.8+ with `numpy` (and `scikit-image` for its functions) - best in a separate venv;
+  on Linux also `bubblewrap` for the system sandbox
 
 ## Building from source
 
@@ -240,9 +254,6 @@ VisionNodes/
 
 ## Roadmap
 
-* [ ] Python node with the user's own code, mainly for scikit-image - in progress: isolated worker processes
-  (limits, no network, the operating system's sandbox), approval of code before it runs, Tools > Python nodes
-  (the notice about the risks, the interpreter, the sandbox); the node itself comes last
 * [ ] Manual correction of the annotations before they are written (remove / add boxes)
 * [ ] Example projects and screenshots in this README
 * [ ] Live camera source (back once the live preview is fluent)

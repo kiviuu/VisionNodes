@@ -1,5 +1,9 @@
 using System.ComponentModel;
+using System;
 using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using VisionNodes.App.ViewModels.Parameters;
 
 namespace VisionNodes.App.Views;
@@ -11,6 +15,35 @@ public partial class ParameterPanel : UserControl
     {
         // Generated from ParameterPanel.axaml by Avalonia's source generator: builds the controls.
         InitializeComponent();
+        // Tunnel: the key reaches this handler BEFORE the TextBox - which would otherwise use Tab to move the focus.
+        AddHandler(KeyDownEvent, OnCodeKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>
+    /// In a code editor (TextBox.code): Tab inserts 4 spaces - Python's indentation, and a real tab mixed with spaces is
+    /// an error there; Ctrl+Enter applies the code without leaving the box.
+    /// </summary>
+    private void OnCodeKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is not TextBox box || !box.Classes.Contains("code"))
+        {
+            return;
+        }
+        if (e.Key == Key.Tab && e.KeyModifiers == KeyModifiers.None)
+        {
+            int start = Math.Min(box.SelectionStart, box.SelectionEnd);
+            int end = Math.Max(box.SelectionStart, box.SelectionEnd);
+            string text = box.Text ?? "";
+            box.Text = text[..start] + "    " + text[end..];
+            box.CaretIndex = start + 4;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            // The binding writes on LostFocus; this writes now.
+            BindingOperations.GetBindingExpressionBase(box, TextBox.TextProperty)?.UpdateSource();
+            e.Handled = true;
+        }
     }
 
     /// <summary>

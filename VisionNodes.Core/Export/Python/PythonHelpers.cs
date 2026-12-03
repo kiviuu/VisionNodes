@@ -1,3 +1,5 @@
+using VisionNodes.Core.Scripting;
+
 namespace VisionNodes.Core.Export.Python;
 
 /// <summary>A Python function the generated script may need, with what it needs itself.</summary>
@@ -35,6 +37,39 @@ internal static class PythonHelpers
             # A table of numbers (Object features, detections): column names and one list of values per row.
             Table = namedtuple("Table", ["columns", "rows"])
             """", imports: ["from collections import namedtuple"]);
+
+        // ---- the Python node: the worker's own conversions (one text, see PythonWorkerScript.Conversions) ----
+
+        Add("_node_input", PythonWorkerScript.Conversions);
+
+        Add("_python_node", """"
+            _python_node_functions = {}
+
+            def _python_node(code, inputs, outputs, rgb):
+                """
+                A Python node: runs process() of the node's code like the app's worker does - the same conversions of the
+                inputs (masks as bool, colour as RGB when rgb) and of the results (to the outputs' types).
+                """
+                function = _python_node_functions.get(code)
+                if function is None:
+                    namespace = {"__name__": "visionnodes_user_code"}
+                    exec(compile(code, "<node code>", "exec"), namespace)
+                    function = namespace.get("process")
+                    if not callable(function):
+                        raise ValueError("The code must define a function: def process(...)")
+                    _python_node_functions[code] = function
+                # A copy of every array: the code may change its inputs, other steps still read them.
+                arguments = {name: float(value) if kind == "Number" else _node_input(np.array(value, copy=True), kind, rgb)
+                             for name, (value, kind) in inputs.items()}
+                values = _node_results(function(**arguments), [name for name, _ in outputs])
+                results = []
+                for value, (name, kind) in zip(values, outputs):
+                    value = _node_output(value, kind, name, rgb)
+                    if value is None:
+                        raise ValueError(f"process() returned None for the output '{name}'.")
+                    results.append(value)
+                return results
+            """", ["_node_input"]);
 
         Add("_channels", """"
             def _channels(image):

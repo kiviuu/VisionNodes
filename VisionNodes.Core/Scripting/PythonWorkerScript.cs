@@ -39,7 +39,76 @@ internal static class PythonWorkerScript
         exec(compile(_r(struct.unpack("<I", _r(4))[0]).decode("utf-8"), "<visionnodes worker>", "exec"))
         """;
 
-    public const string Code = """"
+    /// <summary>
+    /// The worker's script: the guard, the protocol, the user's code - with <see cref="Conversions"/> in it, the part an
+    /// exported script shares.
+    /// </summary>
+    public const string Code = CodeStart + "\n" + Conversions + "\n" + CodeEnd;
+
+    /// <summary>
+    /// How a Python node's values become what process() gets, and what it returns becomes the port's type. ONE text for
+    /// the worker and for the exported script (PythonHelpers "_python_node"), so both convert exactly alike.
+    /// </summary>
+    public const string Conversions = """"
+def _node_input(array, kind, rgb):
+    """An input array as process() gets it: a mask as bool, colour in RGB(A) order when rgb is on."""
+    if kind == "Mask":
+        return array > 0
+    if rgb and array.ndim == 3 and array.shape[2] in (3, 4):
+        array = np.ascontiguousarray(array[:, :, [2, 1, 0, 3][:array.shape[2]]])  # BGR(A) -> RGB(A)
+    return array
+
+def _to_uint8(array):
+    if array.dtype == np.bool_:
+        return np.where(array, 255, 0).astype(np.uint8)
+    if np.issubdtype(array.dtype, np.floating):
+        scaled = array * 255.0 if array.size == 0 or np.nanmax(array) <= 1.0 else array
+        return np.clip(np.rint(np.nan_to_num(scaled)), 0, 255).astype(np.uint8)
+    return np.clip(array, 0, 255).astype(np.uint8)
+
+def _node_output(value, kind, name, rgb):
+    """One returned value -> None, a float (Number) or a contiguous array of the port's type (BGR(A) colour)."""
+    if value is None:
+        return None
+    if kind == "Number":
+        return float(value)
+    array = np.asarray(value)
+    if array.ndim == 3 and array.shape[2] == 1:
+        array = array[:, :, 0]
+    if kind == "Labels":
+        if array.ndim != 2:
+            raise ValueError(f"Output '{name}' (Labels) must be a 2-D array, got shape {array.shape}.")
+        array = array.astype(np.int32)
+    elif kind == "Mask":
+        if array.ndim != 2:
+            raise ValueError(f"Output '{name}' (Mask) must be a 2-D array, got shape {array.shape}.")
+        array = np.where(array > (0.5 if np.issubdtype(array.dtype, np.floating) else 0), 255, 0).astype(np.uint8)
+    else:
+        array = _to_uint8(array)
+        if kind == "Gray" and array.ndim != 2:
+            raise ValueError(f"Output '{name}' (Gray) must be a 2-D array, got shape {array.shape}.")
+        if array.ndim == 3:
+            if array.shape[2] not in (3, 4):
+                raise ValueError(f"Output '{name}' has {array.shape[2]} channels; an image has 1, 3 or 4.")
+            if rgb:
+                array = array[:, :, [2, 1, 0, 3][:array.shape[2]]]  # RGB(A) -> BGR(A)
+        elif array.ndim != 2:
+            raise ValueError(f"Output '{name}' must be a 2-D or 3-D array, got shape {array.shape}.")
+    return np.ascontiguousarray(array)
+
+def _node_results(result, names):
+    """What process() returned -> one value per output: the value itself, a tuple / list in order, or a dict by name."""
+    if len(names) == 1:
+        return [result]
+    if isinstance(result, dict):
+        return [result.get(n) for n in names]
+    values = list(result) if isinstance(result, (tuple, list)) else [result]
+    if len(values) != len(names):
+        raise ValueError(f"process() returned {len(values)} values for {len(names)} outputs.")
+    return values
+"""";
+
+    private const string CodeStart = """"
 import io, json, os, struct, sys, threading, time, traceback, contextlib, hashlib, site
 
 # ---- 0. nothing inherited from the app: on Linux / macOS close every descriptor but stdin, stdout and stderr ----
@@ -192,6 +261,9 @@ sys.dont_write_bytecode = True
 if GUARD:
     sys.addaudithook(_guard)
 
+"""";
+
+    private const string CodeEnd = """"
 # ---- 5. running the user's code ----
 _compiled = {}
 
@@ -213,50 +285,15 @@ def _to_python(spec, blob, rgb):
     if kind == "number":
         return float(spec["value"])
     array = np.frombuffer(blob, dtype=spec["dtype"]).reshape(spec["shape"]).copy()
-    if spec.get("type") == "Mask":
-        return array > 0
-    if rgb and array.ndim == 3 and array.shape[2] in (3, 4):
-        array = np.ascontiguousarray(array[:, :, [2, 1, 0, 3][:array.shape[2]]])  # BGR(A) -> RGB(A)
-    return array
-
-def _to_uint8(array):
-    if array.dtype == np.bool_:
-        return np.where(array, 255, 0).astype(np.uint8)
-    if np.issubdtype(array.dtype, np.floating):
-        scaled = array * 255.0 if array.size == 0 or np.nanmax(array) <= 1.0 else array
-        return np.clip(np.rint(np.nan_to_num(scaled)), 0, 255).astype(np.uint8)
-    return np.clip(array, 0, 255).astype(np.uint8)
+    return _node_input(array, spec.get("type"), rgb)
 
 def _from_python(value, spec, rgb):
-    kind = spec["type"]
+    value = _node_output(value, spec["type"], spec["name"], rgb)
     if value is None:
         return {"kind": "none"}, None
-    if kind == "Number":
-        return {"kind": "number", "value": float(value)}, None
-    array = np.asarray(value)
-    if array.ndim == 3 and array.shape[2] == 1:
-        array = array[:, :, 0]
-    if kind == "Labels":
-        if array.ndim != 2:
-            raise ValueError(f"Output '{spec['name']}' (Labels) must be a 2-D array, got shape {array.shape}.")
-        array = array.astype(np.int32)
-    elif kind == "Mask":
-        if array.ndim != 2:
-            raise ValueError(f"Output '{spec['name']}' (Mask) must be a 2-D array, got shape {array.shape}.")
-        array = np.where(array > (0.5 if np.issubdtype(array.dtype, np.floating) else 0), 255, 0).astype(np.uint8)
-    else:
-        array = _to_uint8(array)
-        if kind == "Gray" and array.ndim != 2:
-            raise ValueError(f"Output '{spec['name']}' (Gray) must be a 2-D array, got shape {array.shape}.")
-        if array.ndim == 3:
-            if array.shape[2] not in (3, 4):
-                raise ValueError(f"Output '{spec['name']}' has {array.shape[2]} channels; an image has 1, 3 or 4.")
-            if rgb:
-                array = array[:, :, [2, 1, 0, 3][:array.shape[2]]]  # RGB(A) -> BGR(A)
-        elif array.ndim != 2:
-            raise ValueError(f"Output '{spec['name']}' must be a 2-D or 3-D array, got shape {array.shape}.")
-    array = np.ascontiguousarray(array)
-    return {"kind": "array", "dtype": array.dtype.str, "shape": list(array.shape)}, array.tobytes()
+    if isinstance(value, float):
+        return {"kind": "number", "value": value}, None
+    return {"kind": "array", "dtype": value.dtype.str, "shape": list(value.shape)}, value.tobytes()
 
 def _run(header, blobs):
     rgb = header.get("rgb", True)
@@ -271,14 +308,7 @@ def _run(header, blobs):
     with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
         result = _function(header["code"])(**inputs)
     outputs = header["outputs"]
-    if len(outputs) == 1:
-        values = [result]
-    elif isinstance(result, dict):
-        values = [result.get(o["name"]) for o in outputs]
-    else:
-        values = list(result) if isinstance(result, (tuple, list)) else [result]
-        if len(values) != len(outputs):
-            raise ValueError(f"process() returned {len(values)} values for {len(outputs)} outputs.")
+    values = _node_results(result, [o["name"] for o in outputs])
     specs, out_blobs = [], []
     for value, spec in zip(values, outputs):
         out_spec, blob = _from_python(value, spec, rgb)

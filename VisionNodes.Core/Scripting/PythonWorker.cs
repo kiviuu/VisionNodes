@@ -286,8 +286,9 @@ public sealed class PythonWorker : IDisposable
     /// <exception cref="TimeoutException">The call took longer than the timeout; the worker was killed.</exception>
     /// <exception cref="OperationCanceledException">Cancelled; the worker was killed.</exception>
     /// <exception cref="InvalidOperationException">The worker died or broke the protocol; it was killed.</exception>
+    /// <param name="timeout">This call's time limit (a node's own setting); null = the worker's <see cref="PythonWorkerOptions.Timeout"/>.</param>
     public PythonCallResult Run(string code, IReadOnlyList<(PythonPort Port, object? Value)> inputs,
-        IReadOnlyList<PythonPort> outputs, bool rgb, CancellationToken cancellationToken)
+        IReadOnlyList<PythonPort> outputs, bool rgb, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
         if (!IsAlive)
         {
@@ -334,7 +335,7 @@ public sealed class PythonWorker : IDisposable
         try
         {
             Send(request, arrays);
-            JsonObject response = ReadHeader(_options.Timeout, cancellationToken, out int blobCount);
+            JsonObject response = ReadHeader(timeout ?? _options.Timeout, cancellationToken, out int blobCount);
             string printed = response["printed"]?.GetValue<string>() ?? "";
             if (response["ok"]?.GetValue<bool>() != true)
             {

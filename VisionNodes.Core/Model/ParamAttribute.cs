@@ -20,7 +20,10 @@ public enum ParamKind
     FolderPath,
 
     /// <summary>A small matrix typed as text, one row per line: a multi-line box with a fixed-width font.</summary>
-    Kernel
+    Kernel,
+
+    /// <summary>Program code (a Python node's): a large multi-line editor - and code that must be approved before it runs.</summary>
+    Code
 }
 
 /// <summary>

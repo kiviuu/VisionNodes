@@ -3,6 +3,7 @@ using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Scripting;
 
 namespace VisionNodes.Core.Batch;
 
@@ -162,6 +163,26 @@ public sealed class BatchPlan
         if (snapshot.Nodes.Any(n => n is CameraNode && !n.IsBypassed))
         {
             return "A batch run cannot read a Camera node. Record a video and use a Video node, or bypass the Camera node.";
+        }
+        // Python code runs on every item: only approved code, and only with Python set up - checked once, before
+        // anything starts, instead of the same error for every image.
+        List<PythonNode> python = snapshot.Nodes.OfType<PythonNode>().Where(n => !n.IsBypassed).ToList();
+        if (python.Count > 0)
+        {
+            if (PythonNode.Runtime?.NotReadyReason is { } notReady)
+            {
+                return notReady;
+            }
+            if (PythonNode.Runtime is null)
+            {
+                return "Python nodes cannot run here (no Python set up).";
+            }
+            int unapproved = python.Count(n => !PythonNode.IsApproved(n.Code, PythonNode.Runtime));
+            if (unapproved > 0)
+            {
+                return $"{unapproved} Python node{(unapproved == 1 ? " has" : "s have")} code that is not approved. Select " +
+                       $"{(unapproved == 1 ? "it" : "them")}, read the code and approve it in the parameters - or bypass {(unapproved == 1 ? "it" : "them")}.";
+            }
         }
 
         List<OutputNode> outputNodes = snapshot.Nodes.OfType<OutputNode>().ToList();
