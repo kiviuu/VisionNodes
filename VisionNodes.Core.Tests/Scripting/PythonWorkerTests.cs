@@ -218,12 +218,13 @@ public sealed class PythonWorkerTests : IDisposable
     [PythonNodeFact]
     public void AHardCrash_IsReported_AndTheWorkerIsDropped()
     {
-        Assert.Throws<InvalidOperationException>(() => Run("""
-            import os
-            def process(image):
-                os.abort()
-            """));
-        Assert.False(_worker.IsAlive);
+        // Its own worker with a generous time limit: on Windows an aborting process may be held for a few seconds by
+        // Windows Error Reporting - under the load of the whole test run longer than the shared worker's 5 s, and the
+        // crash would then be reported as a timeout instead.
+        using PythonWorker worker = PythonWorker.Start(Interpreter.Value, new PythonWorkerOptions { Timeout = TimeSpan.FromSeconds(60) });
+        Assert.Throws<InvalidOperationException>(() => worker.Run("import os\ndef process(image):\n    os.abort()\n",
+            [(ImageIn[0], _image)], ImageOut, true, CancellationToken.None));
+        Assert.False(worker.IsAlive);
     }
 
     [PythonNodeFact]
