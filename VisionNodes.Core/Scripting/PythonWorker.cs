@@ -1,0 +1,490 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using OpenCvSharp;
+
+namespace VisionNodes.Core.Scripting;
+
+/// <summary>The kind of data on a Python node's port, as the user declares it in the signature.</summary>
+public enum PythonPortType
+{
+    Image,
+    Gray,
+    Mask,
+    Labels,
+    Number
+}
+
+/// <summary>A port of a Python node: the parameter (or result) name in the user's code and its kind.</summary>
+public sealed record PythonPort(string Name, PythonPortType Type);
+
+/// <summary>Limits of one worker. Defaults: generous for image processing, small enough to protect the computer.</summary>
+public sealed record PythonWorkerOptions
+{
+    /// <summary>One call of the user's code longer than this: the worker is killed.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Starting Python and importing numpy / scikit-image.</summary>
+    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Memory of the worker process (Windows: Job Object; Linux: setrlimit; macOS: best effort).</summary>
+    public long MemoryBytes { get; init; } = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>All outputs of one call together - a runaway result must not fill the app's memory.</summary>
+    public long MaxOutputBytes { get; init; } = 512L * 1024 * 1024;
+}
+
+/// <summary>The user's code failed (an exception in Python) - an ordinary node error, the worker is still fine.</summary>
+public sealed class PythonCodeException(string message, string traceback, string printed) : Exception(message)
+{
+    /// <summary>The user's part of the traceback (the worker's own frames are left out).</summary>
+    public string PythonTraceback { get; } = traceback;
+
+    /// <summary>What the code printed before it failed.</summary>
+    public string Printed { get; } = printed;
+}
+
+/// <summary>What one call returned: per output a Mat (the caller owns it), a double, or null; and what was printed.</summary>
+public sealed record PythonCallResult(IReadOnlyList<object?> Outputs, string Printed);
+
+/// <summary>
+/// One Python process that runs node code on request (see PythonWorkerScript for the Python side and the protocol).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Isolation, from the app's side: a separate process (a crash or a memory blow-up there is not the app's); an empty
+/// temp folder as its working directory, home and cache (nothing lands in the user's folders by accident); a minimal
+/// environment; a Job Object on Windows (memory limit, no child processes, killed with the app); a timeout and
+/// cancellation that KILL the process - Python code cannot be interrupted safely any other way.
+/// </para>
+/// <para>
+/// The answers are read as untrusted input: size limits before anything is allocated, only the array types and shapes
+/// a node can use. A worker that breaks the protocol is killed, never trusted again.
+/// </para>
+/// <para>Not thread-safe: one call at a time (a pool hands out workers, one per running evaluation).</para>
+/// </remarks>
+public sealed class PythonWorker : IDisposable
+{
+    private const int MaxHeaderBytes = 16 * 1024 * 1024;
+
+    private readonly WorkerProcess _process;
+    private readonly WindowsJob? _job;
+    private readonly Stream _input, _output;
+    private readonly PythonWorkerOptions _options;
+    private readonly StringBuilder _stderr = new();
+    private bool _broken;
+
+    private PythonWorker(WorkerProcess process, WindowsJob? job, string workDirectory, PythonWorkerOptions options)
+    {
+        _process = process;
+        _job = job;
+        WorkDirectory = workDirectory;
+        _options = options;
+        _input = process.Input;
+        _output = process.Output;
+        _ = Task.Run(KeepStderrAsync); // stderr must be drained, or a chatty worker blocks on a full pipe
+    }
+
+    /// <summary>The worker's own temp folder: its working directory, the only place its code may write.</summary>
+    public string WorkDirectory { get; }
+
+    public string PythonVersion { get; private set; } = "";
+
+    public string? NumpyVersion { get; private set; }
+
+    public string? ScikitImageVersion { get; private set; }
+
+    /// <summary>False after a crash, a timeout, a cancellation or a broken answer: the pool throws it away.</summary>
+    public bool IsAlive => !_broken && !_process.HasExited;
+
+    /// <summary>Starts a worker and waits until Python reports it is ready (numpy imported, guard installed).</summary>
+    public static PythonWorker Start(PythonInterpreter interpreter, PythonWorkerOptions? options = null)
+    {
+        options ??= new PythonWorkerOptions();
+        string work = Path.Combine(Path.GetTempPath(), "VisionNodes", "python", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+
+        // -I: isolated (no PYTHON* variables, no user site-packages, no current folder on sys.path); -B: no .pyc files.
+        // Only a stub is on the command line; it reads the worker script from stdin.
+        string[] arguments = ["-I", "-B", "-X", "utf8", "-c", PythonWorkerScript.Stub, "--workdir", work,
+            "--parent", Environment.ProcessId.ToString(), "--memory-mb", (options.MemoryBytes / (1024 * 1024)).ToString(),
+            "--site", string.Join(Path.PathSeparator, interpreter.ExtraSitePackages)];
+
+        // A minimal environment: what Python itself needs, and every "home" / "temp" / "cache" pointing at the
+        // worker's folder - libraries that write caches or settings write there, not into the user's profile.
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in new[] { "SYSTEMROOT", "WINDIR", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH" })
+        {
+            if (Environment.GetEnvironmentVariable(name) is { } value)
+            {
+                environment[name] = value;
+            }
+        }
+        foreach (string name in new[] { "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CACHE_HOME",
+                     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "MPLCONFIGDIR" })
+        {
+            environment[name] = work;
+        }
+        // Math libraries (OpenBLAS under SciPy, OpenMP) start a buffer and a thread per CPU core: with several workers
+        // in parallel that overloads the CPU and the memory limit. A few threads per worker are plenty.
+        string threads = Math.Clamp(Environment.ProcessorCount / 4, 1, 4).ToString();
+        foreach (string name in new[] { "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS" })
+        {
+            environment[name] = threads;
+        }
+
+        WindowsJob? job = OperatingSystem.IsWindows() ? new WindowsJob(options.MemoryBytes) : null;
+        WorkerProcess process;
+        try
+        {
+            process = WorkerProcess.Start(interpreter.Executable, arguments, work, environment, job);
+        }
+        catch
+        {
+            job?.Dispose();
+            TryDelete(work);
+            throw;
+        }
+        var worker = new PythonWorker(process, job, work, options);
+        try
+        {
+            byte[] script = Encoding.UTF8.GetBytes(PythonWorkerScript.Code);
+            Span<byte> length = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(length, (uint)script.Length);
+            worker._input.Write(length);
+            worker._input.Write(script);
+            worker._input.Flush();
+            JsonObject ready = worker.ReadHeader(options.StartTimeout, CancellationToken.None, out _);
+            worker.PythonVersion = ready["python"]?.GetValue<string>() ?? "";
+            worker.NumpyVersion = ready["numpy"]?.GetValue<string>();
+            worker.ScikitImageVersion = ready["skimage"]?.GetValue<string>();
+            return worker;
+        }
+        catch
+        {
+            worker.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Runs the code's process() with these inputs and converts its results to the declared outputs.</summary>
+    /// <param name="inputs">Per input: a Mat (sent as it is, borrowed), a double, or null.</param>
+    /// <param name="rgb">Colour images reach the code as RGB(A) - scikit-image's order - and come back as BGR(A).</param>
+    /// <exception cref="PythonCodeException">The code raised an exception; the worker stays usable.</exception>
+    /// <exception cref="TimeoutException">The call took longer than the timeout; the worker was killed.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled; the worker was killed.</exception>
+    /// <exception cref="InvalidOperationException">The worker died or broke the protocol; it was killed.</exception>
+    public PythonCallResult Run(string code, IReadOnlyList<(PythonPort Port, object? Value)> inputs,
+        IReadOnlyList<PythonPort> outputs, bool rgb, CancellationToken cancellationToken)
+    {
+        if (!IsAlive)
+        {
+            throw new InvalidOperationException("The Python worker is not running.");
+        }
+        var arrays = new List<Mat>();
+        var inputSpecs = new JsonArray();
+        foreach ((PythonPort port, object? value) in inputs)
+        {
+            switch (value)
+            {
+                case null:
+                    inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "none" });
+                    break;
+                case double number:
+                    inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "number", ["value"] = number });
+                    break;
+                case Mat mat:
+                    inputSpecs.Add(new JsonObject
+                    {
+                        ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "array",
+                        ["dtype"] = mat.Depth() == MatType.CV_32S ? "<i4" : "|u1",
+                        ["shape"] = mat.Channels() == 1 ? new JsonArray(mat.Rows, mat.Cols) : new JsonArray(mat.Rows, mat.Cols, mat.Channels())
+                    });
+                    arrays.Add(mat);
+                    break;
+                default:
+                    throw new ArgumentException($"Input '{port.Name}': unsupported value {value.GetType().Name}.", nameof(inputs));
+            }
+        }
+        var request = new JsonObject
+        {
+            ["op"] = "run",
+            ["code"] = code,
+            ["rgb"] = rgb,
+            ["inputs"] = inputSpecs,
+            ["outputs"] = new JsonArray(outputs.Select(o => (JsonNode)new JsonObject { ["name"] = o.Name, ["type"] = o.Type.ToString() }).ToArray()),
+            ["blobs"] = arrays.Count
+        };
+
+        try
+        {
+            Send(request, arrays);
+            JsonObject response = ReadHeader(_options.Timeout, cancellationToken, out int blobCount);
+            string printed = response["printed"]?.GetValue<string>() ?? "";
+            if (response["ok"]?.GetValue<bool>() != true)
+            {
+                SkipBlobs(blobCount);
+                throw new PythonCodeException(response["error"]?.GetValue<string>() ?? "The code failed.",
+                    response["traceback"]?.GetValue<string>() ?? "", printed);
+            }
+            return new PythonCallResult(ReadOutputs(response, outputs, blobCount, cancellationToken), printed);
+        }
+        catch (Exception ex) when (ex is not PythonCodeException)
+        {
+            Kill();
+            throw;
+        }
+    }
+
+    private void Send(JsonObject header, IReadOnlyList<Mat> arrays)
+    {
+        byte[] json = Encoding.UTF8.GetBytes(header.ToJsonString());
+        Span<byte> length = stackalloc byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(length, (uint)json.Length);
+        _input.Write(length[..4]);
+        _input.Write(json);
+        foreach (Mat mat in arrays)
+        {
+            Mat source = mat.IsContinuous() ? mat : mat.Clone();
+            try
+            {
+                ReadOnlySpan<byte> bytes = source.AsSpan<byte>();
+                BinaryPrimitives.WriteUInt64LittleEndian(length, (ulong)bytes.Length);
+                _input.Write(length);
+                _input.Write(bytes);
+            }
+            finally
+            {
+                if (!ReferenceEquals(source, mat))
+                {
+                    source.Dispose();
+                }
+            }
+        }
+        _input.Flush();
+    }
+
+    /// <summary>Reads one message header, with a time limit; the worker is killed when it does not come in time.</summary>
+    private JsonObject ReadHeader(TimeSpan timeout, CancellationToken cancellationToken, out int blobCount)
+    {
+        byte[] length = ReadExact(4, timeout, cancellationToken);
+        uint size = BinaryPrimitives.ReadUInt32LittleEndian(length);
+        if (size == 0 || size > MaxHeaderBytes)
+        {
+            throw Broken($"an answer header of {size} bytes");
+        }
+        JsonObject header;
+        try
+        {
+            header = JsonNode.Parse(ReadExact((int)size, timeout, cancellationToken)) as JsonObject ?? throw Broken("an answer that is not a JSON object");
+        }
+        catch (JsonException)
+        {
+            throw Broken("an answer that is not valid JSON");
+        }
+        blobCount = header["blobs"]?.GetValue<int>() ?? 0;
+        if (blobCount < 0 || blobCount > 256)
+        {
+            throw Broken($"{blobCount} arrays in one answer");
+        }
+        return header;
+    }
+
+    private List<object?> ReadOutputs(JsonObject response, IReadOnlyList<PythonPort> outputs, int blobCount,
+        CancellationToken cancellationToken)
+    {
+        JsonArray specs = response["outputs"] as JsonArray ?? throw Broken("an answer without outputs");
+        if (specs.Count != outputs.Count || specs.Count(s => s?["kind"]?.GetValue<string>() == "array") != blobCount)
+        {
+            throw Broken("outputs that do not match the request");
+        }
+        var values = new List<object?>(outputs.Count);
+        long total = 0;
+        try
+        {
+            for (int i = 0; i < specs.Count; i++)
+            {
+                JsonNode spec = specs[i]!;
+                switch (spec["kind"]?.GetValue<string>())
+                {
+                    case "none":
+                        values.Add(null);
+                        break;
+                    case "number" when outputs[i].Type == PythonPortType.Number:
+                        values.Add(spec["value"]!.GetValue<double>());
+                        break;
+                    case "array" when outputs[i].Type != PythonPortType.Number:
+                        values.Add(ReadArray(spec, outputs[i], ref total, cancellationToken));
+                        break;
+                    default:
+                        throw Broken($"a value of the wrong kind for output '{outputs[i].Name}'");
+                }
+            }
+            return values;
+        }
+        catch
+        {
+            foreach (Mat mat in values.OfType<Mat>())
+            {
+                mat.Dispose();
+            }
+            throw;
+        }
+    }
+
+    /// <summary>One array, checked BEFORE memory is allocated for it: type, dimensions, total size.</summary>
+    private Mat ReadArray(JsonNode spec, PythonPort port, ref long total, CancellationToken cancellationToken)
+    {
+        string dtype = spec["dtype"]?.GetValue<string>() ?? "";
+        int[] shape = (spec["shape"] as JsonArray)?.Select(d => d!.GetValue<int>()).ToArray() ?? [];
+        bool labels = port.Type == PythonPortType.Labels;
+        if ((labels ? "<i4" : "|u1") != dtype || shape.Length is < 2 or > 3 || shape.Any(d => d is <= 0 or > 100_000)
+            || (shape.Length == 3 && (shape[2] is not (3 or 4) || port.Type != PythonPortType.Image)))
+        {
+            throw Broken($"an array {dtype} {string.Join("x", shape)} for output '{port.Name}'");
+        }
+        int channels = shape.Length == 3 ? shape[2] : 1;
+        long bytes = (long)shape[0] * shape[1] * channels * (labels ? 4 : 1);
+        total += bytes;
+        if (total > _options.MaxOutputBytes)
+        {
+            throw Broken($"outputs larger than {_options.MaxOutputBytes / (1024 * 1024)} MB");
+        }
+        ulong announced = BinaryPrimitives.ReadUInt64LittleEndian(ReadExact(8, _options.Timeout, cancellationToken));
+        if (announced != (ulong)bytes)
+        {
+            throw Broken($"{announced} bytes for an array of {bytes}");
+        }
+        var mat = new Mat(shape[0], shape[1], labels ? MatType.CV_32SC1 : MatType.CV_8UC(channels));
+        try
+        {
+            ReadInto(mat.AsSpan<byte>(), _options.Timeout, cancellationToken);
+            return mat;
+        }
+        catch
+        {
+            mat.Dispose();
+            throw;
+        }
+    }
+
+    private void SkipBlobs(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            ulong size = BinaryPrimitives.ReadUInt64LittleEndian(ReadExact(8, _options.Timeout, CancellationToken.None));
+            if (size > (ulong)_options.MaxOutputBytes)
+            {
+                throw Broken($"an array of {size} bytes");
+            }
+            ReadExact((int)size, _options.Timeout, CancellationToken.None);
+        }
+    }
+
+    private byte[] ReadExact(int count, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[count];
+        ReadInto(buffer, timeout, cancellationToken);
+        return buffer;
+    }
+
+    /// <summary>
+    /// Fills the buffer from the worker's stdout, giving up after the timeout or on cancellation. A blocking read
+    /// cannot be interrupted portably, so it runs as a task and the worker is killed on giving up - which ends the read.
+    /// </summary>
+    private void ReadInto(Span<byte> target, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[Math.Min(target.Length, 1 << 20)];
+        int done = 0;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout);
+        while (done < target.Length)
+        {
+            int wanted = Math.Min(buffer.Length, target.Length - done);
+            Task<int> read = _output.ReadAsync(buffer, 0, wanted, CancellationToken.None);
+            try
+            {
+                read.Wait(limit.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                Kill();
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new TimeoutException($"The Python code did not finish within {timeout.TotalSeconds:0} s; its worker was stopped.");
+            }
+            int n = read.Result;
+            if (n == 0)
+            {
+                _broken = true;
+                throw new InvalidOperationException($"The Python worker stopped unexpectedly.{StderrTail()}");
+            }
+            buffer.AsSpan(0, n).CopyTo(target[done..]);
+            done += n;
+        }
+    }
+
+    private InvalidOperationException Broken(string what)
+    {
+        _broken = true;
+        return new InvalidOperationException($"The Python worker sent {what}; it was stopped.");
+    }
+
+    private async Task KeepStderrAsync()
+    {
+        try
+        {
+            using var reader = new StreamReader(_process.Error, Encoding.UTF8);
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            {
+                lock (_stderr)
+                {
+                    _stderr.AppendLine(line);
+                    if (_stderr.Length > 16_000)
+                    {
+                        _stderr.Remove(0, _stderr.Length - 8_000); // only the end matters
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // The worker ended.
+        }
+    }
+
+    private string StderrTail()
+    {
+        lock (_stderr)
+        {
+            string text = _stderr.ToString().Trim();
+            return text.Length == 0 ? "" : $" Python said:\n{(text.Length > 2000 ? text[^2000..] : text)}";
+        }
+    }
+
+    private void Kill()
+    {
+        _broken = true;
+        _process.Kill();
+    }
+
+    public void Dispose()
+    {
+        Kill();
+        _job?.Dispose();
+        _process.Dispose();
+        TryDelete(WorkDirectory);
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A file still in use: the OS cleans the temp folder eventually.
+        }
+    }
+}
