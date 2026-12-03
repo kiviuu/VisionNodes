@@ -19,6 +19,7 @@ shipped with every binary distribution of VisionNodes.
 | MicroCom.Runtime | 0.11.7 | MIT | Copyright 2021 © Nikita Tsukanov | https://github.com/kekekeks/MicroCom |
 | Tmds.DBus.Protocol (Linux) | 0.94.1 | MIT | Copyright Tom Deseyn | https://github.com/tmds/Tmds.DBus |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | (c) .NET Foundation and Contributors | https://github.com/CommunityToolkit/dotnet |
+| AvaloniaEdit (code editor of the Python node), a port of AvalonEdit | 12.0.0 | MIT | Copyright (c) 2017 Eli Arbel; AvalonEdit: Copyright (c) AlphaSierraPapa for the SharpDevelop Team | https://github.com/AvaloniaUI/AvaloniaEdit |
 | Nodify.Avalonia (node editor), a port of Nodify | 2.0.0 | MIT | Copyright (c) Rahul TR; Nodify: Copyright (c) Miroslav Nicoara | https://github.com/trrahul/nodify-avalonia |
 | OpenCvSharp (OpenCV wrapper and native runtimes) | 4.14.0.20261127 | Apache-2.0 | Copyright 2008-2026 shimat | https://github.com/shimat/opencvsharp |
 | OpenCV and opencv_contrib (built into OpenCvSharpExtern) | 4.14 | Apache-2.0 | Copyright the OpenCV authors and contributors | https://github.com/opencv/opencv |

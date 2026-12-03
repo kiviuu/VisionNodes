@@ -30,5 +30,7 @@
           compiled INTO an assembly (here Nodify.Avalonia.dll), not a file on disk.
         -->
         <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
+        <!-- The code editor (AvaloniaEdit) of the Python node's editor window: its look for the Fluent theme. -->
+        <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
     </Application.Styles>
 </Application>

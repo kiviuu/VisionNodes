@@ -36,7 +36,7 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages,
         IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
-        IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings)
+        IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings, IPythonCodeWindowService pythonCode)
     {
         _pythonSettings = pythonSettings;
         _fileDialogs = fileDialogs;
@@ -48,7 +48,7 @@ public partial class MainViewModel : ViewModelBase
         RebuildRecentMenu();
 
         Palette = BuildPalette(registry);
-        Editor = new EditorViewModel(registry, fileDialogs, clipboard, userTemplates, templateDialogs, compareWindows, pythonExport);
+        Editor = new EditorViewModel(registry, fileDialogs, clipboard, userTemplates, templateDialogs, compareWindows, pythonExport, pythonCode);
 
         // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
         Editor.PropertyChanged += OnEditorPropertyChanged;

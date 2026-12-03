@@ -1,21 +1,33 @@
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Threading;
+using VisionNodes.App.Services;
+using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Scripting;
 
 namespace VisionNodes.App.ViewModels.Editor;
 
 /// <summary>
-/// The isolation badge of Python nodes: how the code of every Python node runs (AppContainer, bubblewrap, no sandbox,
-/// not set up...) - shown where the code is, not only in Tools > Python nodes.
+/// Python nodes in the editor: their large code editor window, and the isolation badge - how the code of every Python
+/// node runs (AppContainer, bubblewrap, no sandbox, not set up...), shown where the code is, not only in Tools > Python
+/// nodes.
 /// </summary>
 /// <remarks>
-/// The state is app-wide (one interpreter, one sandbox), so it is worked out ONCE per change of Python's setup and
+/// The isolation is app-wide (one interpreter, one sandbox), so it is worked out ONCE per change of Python's setup and
 /// handed to every Python node - not by each node for itself: on Windows it reads folder permissions.
 /// </remarks>
 public partial class EditorViewModel
 {
     private PythonIsolation _pythonIsolation = PythonIsolation.Of(null);
+    private readonly IPythonCodeWindowService _pythonCode;
+
+    /// <summary>The "Open editor..." button of a Python node's code: the large editor window, modal.</summary>
+    private async Task OpenPythonCodeEditorAsync(NodeViewModel node, CodeParameterViewModel code)
+    {
+        using var editor = new PythonCodeEditorViewModel(node, code);
+        await _pythonCode.ShowAsync(editor);
+    }
 
     /// <summary>Called once from the constructor: the current state, then every change.</summary>
     private void WatchPythonSetup()

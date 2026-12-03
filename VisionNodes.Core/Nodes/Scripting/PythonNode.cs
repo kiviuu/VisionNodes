@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
@@ -39,7 +41,7 @@ public enum ColorOrder
 /// </remarks>
 [Node("script.python", "Python", Category = "Scripting",
     Description = "Your own Python code (numpy, scikit-image) as a step: process() gets the inputs as arrays and returns the outputs. Runs isolated, and only after you approve the code.")]
-public sealed class PythonNode : Node
+public sealed partial class PythonNode : Node
 {
     public const string DefaultSignature = "image: Image -> result: Image";
 
@@ -162,6 +164,25 @@ public sealed class PythonNode : Node
         PythonCodeTrust.Hash(code) == DefaultCodeHash || runtime?.Trust.IsTrusted(code) == true;
 
     private static readonly string DefaultCodeHash = PythonCodeTrust.Hash(DefaultCode);
+
+    /// <summary>
+    /// The line of the code a node's error points at: the last line number of the user's code in it - a traceback
+    /// frame ('File "&lt;node code&gt;", line 7') or a syntax error ('invalid syntax (&lt;node code&gt;, line 3)'). The
+    /// last one is where it failed (the frames go from the call down). Null: the error names no line of the code.
+    /// </summary>
+    public static int? LineOfError(string? message)
+    {
+        if (message is null)
+        {
+            return null;
+        }
+        MatchCollection matches = NodeCodeLine().Matches(message);
+        return matches.Count == 0 ? null : int.Parse(matches[^1].Groups[1].Value, CultureInfo.InvariantCulture);
+    }
+
+    // "<node code>" is the file name the worker compiles the code under (PythonWorkerScript).
+    [GeneratedRegex("""<node code>"?, line (\d+)""")]
+    private static partial Regex NodeCodeLine();
 
     /// <summary>How many of the last printed lines the node shows - it is 150 px wide, not a console.</summary>
     public const int PrintedLines = 12;

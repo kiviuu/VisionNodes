@@ -257,6 +257,37 @@ public sealed class PythonNodeTests
     }
 
     [Fact]
+    public void TheLineOfAnError_IsTheLastLineOfTheUsersCode()
+    {
+        const string traceback = """
+            ZeroDivisionError: division by zero
+            Traceback (most recent call last):
+              File "<node code>", line 9, in process
+              File "<node code>", line 4, in helper
+            Printed:
+            line 77 of something else
+            """;
+        Assert.Equal(4, PythonNode.LineOfError(traceback));
+        Assert.Equal(3, PythonNode.LineOfError("SyntaxError: invalid syntax (<node code>, line 3)"));
+        Assert.Null(PythonNode.LineOfError("The Python code did not finish within 30 s; its worker was stopped."));
+        Assert.Null(PythonNode.LineOfError(null));
+    }
+
+    [PythonNodeFact]
+    public void TheLineOfARealError_PointsIntoTheCode()
+    {
+        PythonNode failing = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature,
+            "def helper(x):\n    return x / undefined_name\n\ndef process(image):\n    return helper(image)\n");
+        PythonNode broken = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature, "def process(image):\n    return image\n\nx = = 1\n");
+
+        using EvaluationCache first = Evaluate(failing, out _);
+        using EvaluationCache second = Evaluate(broken, out _);
+
+        Assert.Equal(2, PythonNode.LineOfError(first.GetOutcome(failing.Id)!.Message)); // in helper, not in process
+        Assert.Equal(4, PythonNode.LineOfError(second.GetOutcome(broken.Id)!.Message));
+    }
+
+    [Fact]
     public void ThePrintedText_ShowsTheLastLines_Cut()
     {
         Assert.Null(PythonNode.PrintedTail(""));

@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        xmlns:ae="using:AvaloniaEdit"
+        x:Class="VisionNodes.App.Views.PythonCodeWindow"
+        x:DataType="vm:PythonCodeEditorViewModel"
+        Title="{Binding Title}"
+        Width="1000" Height="780" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterOwner">
+
+    <!--
+      The large editor of a Python node's code. The text lives in AvaloniaEdit's document (not bindable): the
+      code-behind copies it into the ViewModel's Draft on every change, and Apply writes the draft into the node.
+      Top to bottom: the ports, the review of foreign code, the editor, the node's latest result, the buttons.
+    -->
+
+    <Window.Styles>
+        <Style Selector="SelectableTextBlock.result">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.failed">
+            <Setter Property="Foreground" Value="#F85149" />
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto,180,Auto" Margin="12">
+        <TextBlock Grid.Row="0" Text="{Binding SignatureText}" Opacity="0.75" Margin="0,0,0,8"
+                   ToolTip.Tip="process() gets the inputs as its parameters and returns the outputs - change them in the node's Signature parameter" />
+
+        <!-- Foreign code: the same review as in the parameter panel - here the whole code is in view. -->
+        <Border Grid.Row="1" IsVisible="{Binding Code.NeedsApproval}" BorderBrush="#E0A030" BorderThickness="1"
+                CornerRadius="4" Padding="8" Margin="0,0,0,8">
+            <StackPanel Spacing="6">
+                <TextBlock Text="Not approved - this code does not run" FontWeight="SemiBold" Foreground="#E0A030" />
+                <TextBlock TextWrapping="Wrap" FontSize="12"
+                           Text="It was not written here: it came with a project, a template or the clipboard. Python code can do anything your account can. Read the whole code below and approve it only if you understand it or trust its author. Editing it does not approve it." />
+                <TextBlock Text="{Binding Code.CodeSummary}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <CheckBox IsChecked="{Binding Code.HasReadCode}">
+                        <TextBlock Text="I have read the whole code" />
+                    </CheckBox>
+                    <Button Content="Approve and run" Command="{Binding Code.ApproveCommand}"
+                            ToolTip.Tip="Approves the code as the node has it - apply your changes first" />
+                </StackPanel>
+                <TextBlock Text="{Binding Code.ApprovalProblem}" IsVisible="{Binding Code.HasApprovalProblem}"
+                           TextWrapping="Wrap" Foreground="#E0A030" />
+            </StackPanel>
+        </Border>
+
+        <!--
+          The editor: line numbers, the current line marked, Tab = 4 spaces (Python's indentation; options set in the
+          code-behind), colours from PythonColorizer. Ctrl+Enter / Ctrl+S apply, Ctrl+F searches (AvaloniaEdit's own).
+        -->
+        <Border Grid.Row="2" BorderBrush="#40808080" BorderThickness="1" CornerRadius="4">
+            <ae:TextEditor x:Name="Editor" ShowLineNumbers="True"
+                           FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" FontSize="13"
+                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="4" />
+        </Border>
+
+        <GridSplitter Grid.Row="3" Height="6" Background="Transparent" ResizeDirection="Rows" />
+
+        <!-- The node's latest result: what the code printed, or the error - updated after every computation. -->
+        <DockPanel Grid.Row="4">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                <Button DockPanel.Dock="Right" Content="{Binding GoToErrorText}" IsVisible="{Binding HasErrorLine}"
+                        Click="OnGoToErrorLine" Padding="8,2" />
+                <TextBlock Text="{Binding ResultTitle}" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Classes.failed="{Binding IsFailed}" />
+            </DockPanel>
+            <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Padding="8">
+                <ScrollViewer>
+                    <SelectableTextBlock Text="{Binding ResultText}" Classes="result" />
+                </ScrollViewer>
+            </Border>
+        </DockPanel>
+
+        <DockPanel Grid.Row="5" Margin="0,10,0,0">
+            <Button DockPanel.Dock="Right" Content="Close" Click="OnClose" Margin="8,0,0,0"
+                    ToolTip.Tip="Closes the editor - changes not applied yet are applied" />
+            <Button DockPanel.Dock="Right" Content="Apply (Ctrl+Enter)" Command="{Binding ApplyCommand}" Classes="accent" />
+            <TextBlock Text="Changes not applied yet" IsVisible="{Binding HasUnappliedChanges}" Opacity="0.7"
+                       VerticalAlignment="Center" />
+        </DockPanel>
+    </Grid>
+</Window>

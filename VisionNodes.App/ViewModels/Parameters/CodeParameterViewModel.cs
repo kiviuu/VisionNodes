@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Services;
@@ -47,6 +48,25 @@ public sealed partial class CodeParameterViewModel(Node node, ParameterDescripto
     }
 
     public bool IsApproved => PythonNode.IsApproved(Text ?? "", PythonNode.Runtime);
+
+    /// <summary>
+    /// Opens the large editor window for this code - set by the editor when it creates the node's ViewModel (a
+    /// parameter does not know the node's ViewModel or the window services). Null: no button.
+    /// </summary>
+    public Func<CodeParameterViewModel, Task>? OpenEditor
+    {
+        get;
+        set
+        {
+            field = value;
+            OpenEditorWindowCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private bool CanOpenEditor => OpenEditor is not null;
+
+    [RelayCommand(CanExecute = nameof(CanOpenEditor))]
+    private Task OpenEditorWindowAsync() => OpenEditor?.Invoke(this) ?? Task.CompletedTask;
 
     public bool NeedsApproval => !IsApproved;
 

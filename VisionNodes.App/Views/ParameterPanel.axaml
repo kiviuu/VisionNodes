@@ -96,7 +96,13 @@
                     </StackPanel>
                 </Border>
                 <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Classes="code" />
-                <TextBlock Text="Applied when you leave the box or press Ctrl+Enter." FontSize="11" Opacity="0.6" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Open editor..." Command="{Binding OpenEditorWindowCommand}"
+                            Padding="8,2" Margin="6,0,0,0"
+                            ToolTip.Tip="A large editor: line numbers, colours, search (Ctrl+F), what the node printed and its error with a jump to the line" />
+                    <TextBlock Text="Applied when you leave the box or press Ctrl+Enter." FontSize="11" Opacity="0.6"
+                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
             </StackPanel>
         </DataTemplate>
 

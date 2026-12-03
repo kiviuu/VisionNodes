@@ -86,9 +86,10 @@ public partial class EditorViewModel : ViewModelBase
 
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
-        IPythonExportWindowService pythonExport)
+        IPythonExportWindowService pythonExport, IPythonCodeWindowService pythonCode)
     {
         _pythonExport = pythonExport;
+        _pythonCode = pythonCode;
         _compareWindows = compareWindows;
         _session.MaxParallelism = DefaultParallelism; // independent branches at the same time (Profile tab: change)
         _registry = registry;
@@ -578,6 +579,10 @@ public partial class EditorViewModel : ViewModelBase
         if (viewModel.IsPython)
         {
             viewModel.Isolation = _pythonIsolation;
+            foreach (CodeParameterViewModel code in viewModel.Parameters.OfType<CodeParameterViewModel>())
+            {
+                code.OpenEditor = parameter => OpenPythonCodeEditorAsync(viewModel, parameter);
+            }
         }
         return viewModel;
     }

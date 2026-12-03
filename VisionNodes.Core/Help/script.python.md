@@ -9,6 +9,12 @@ Python code can do anything your user account can. It runs isolated and only aft
 - The window shows which packages are missing, with the pip command to install them, and which system sandbox Python nodes run in.
 - Every Python node shows the same as a **shield** with the sandbox's name: green - no network and none of your files (AppContainer, bubblewrap, sandbox-exec); amber - partial (Windows Low Integrity: your files cannot be changed, but they can be read); red - no system sandbox; grey - Python nodes are not set up. Hover over it for what is and is not protected.
 
+## The code editor
+- **Open editor...** under the code opens a large editor: line numbers, colours, Python's indentation (Tab = 4 spaces, Shift+Tab back, a new block after a line ending with `:`), search with Ctrl+F.
+- **Ctrl+Enter** (or Ctrl+S) applies the code: the node computes again, and its result appears below the code - what it printed, or its error. **Go to line** jumps to the line of your code the error points at.
+- Closing the editor applies what was not applied yet - like leaving the code box in the parameters.
+- Code that is not approved shows the review at the top: the editor is the best place to read all of it.
+
 ## Ports: the signature
 The **Signature** parameter declares the ports: inputs, an arrow, outputs - each as `name: Type`.
 

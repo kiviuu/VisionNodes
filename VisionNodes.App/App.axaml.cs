@@ -120,7 +120,7 @@ public partial class App : Application
             new UserTemplateStore(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
             new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window),
-            new PythonSettingsWindowService(window, python, help, recentProjects));
+            new PythonSettingsWindowService(window, python, help, recentProjects), new PythonCodeWindowService(window));
         return window;
     }
 }
