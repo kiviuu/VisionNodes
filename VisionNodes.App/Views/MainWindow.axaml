@@ -136,6 +136,8 @@
             </MenuItem>
             <MenuItem Header="T_ools">
                 <MenuItem Header="_Python nodes..." Command="{Binding ShowPythonSettingsCommand}" />
+                <MenuItem Header="_My Python nodes..." Command="{Binding Editor.ManagePythonNodesCommand}"
+                          ToolTip.Tip="Your saved Python nodes: insert, rename, update, delete" />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Help for the selected node" Command="{Binding ShowHelpCommand}" InputGesture="F1" />

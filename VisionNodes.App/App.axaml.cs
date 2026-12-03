@@ -8,8 +8,8 @@ using Avalonia.Threading;
 using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.App.Views;
-using VisionNodes.Core.Registry;
 using VisionNodes.Core.Nodes.Scripting;
+using VisionNodes.Core.Registry;
 using VisionNodes.Core.Scripting;
 using VisionNodes.Core.Templates;
 
@@ -120,7 +120,10 @@ public partial class App : Application
             new UserTemplateStore(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
             new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window),
-            new PythonSettingsWindowService(window, python, help, recentProjects), new PythonCodeWindowService(window));
+            new PythonSettingsWindowService(window, python, help, recentProjects), new PythonCodeWindowService(window),
+            // The user's saved Python nodes: their own folder next to the templates, for the same reason.
+            new SavedPythonNodesViewModel(new PythonNodeLibrary(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "PythonNodes")), registry));
         return window;
     }
 }

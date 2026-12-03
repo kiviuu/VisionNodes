@@ -27,6 +27,7 @@ public sealed class ParameterDescriptor
         Kind = attribute.Kind;
         Files = attribute.Files;
         IsLogarithmic = attribute.Logarithmic;
+        AffectsResult = attribute.AffectsResult;
         Choices = ValueType.IsEnum ? ReadChoices(ValueType) : [];
     }
 
@@ -52,6 +53,9 @@ public sealed class ParameterDescriptor
 
     /// <summary>The UI slider should use a logarithmic scale (see <see cref="ParamAttribute.Logarithmic"/>).</summary>
     public bool IsLogarithmic { get; }
+
+    /// <summary>The outputs depend on it (see <see cref="ParamAttribute.AffectsResult"/>); false only for labels.</summary>
+    public bool AffectsResult { get; }
 
     /// <summary>Property name, e.g. "Sigma". Also the key in the saved node state (camelCase).</summary>
     public string Name => _property.Name;

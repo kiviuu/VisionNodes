@@ -83,7 +83,7 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Action changed = node switch
         {
             GroupNode => () => { parameterChanged(); OnPropertyChanged(nameof(Title)); },
-            PythonNode => () => { parameterChanged(); RefreshCodeVariables(); },
+            PythonNode => () => { parameterChanged(); RefreshCodeVariables(); OnPropertyChanged(nameof(Title)); },
             _ => parameterChanged
         };
         // A reroute point's only parameter (what it carries) is fixed by its wire: nothing for the panel.
@@ -123,7 +123,15 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     public bool IsolationNone => Isolation?.Level == PythonIsolationLevel.None;
 
     /// <summary>The header text: the node type's name, or a group's own name.</summary>
-    public string Title => Node is GroupNode group ? group.Name : Descriptor.DisplayName;
+    public string Title => Node switch
+    {
+        GroupNode group => group.Name,
+        PythonNode { Title.Length: > 0 } python => python.Title, // the user's name for it ("Watershed")
+        _ => Descriptor.DisplayName
+    };
+
+    /// <summary>The node has a name of its own (F2, "Rename..."): groups and Python nodes.</summary>
+    public bool CanRename => Node is GroupNode or PythonNode;
 
     /// <summary>The group's name was changed behind the binding's back (rename dialog): let the header follow.</summary>
     public void NotifyTitleChanged() => OnPropertyChanged(nameof(Title));

@@ -1,0 +1,59 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        xmlns:scripting="using:VisionNodes.Core.Nodes.Scripting"
+        x:Class="VisionNodes.App.Views.PythonNodeManagerWindow"
+        x:DataType="vm:PythonNodeManagerViewModel"
+        Title="My Python nodes"
+        Width="680" Height="460" MinWidth="500" MinHeight="300"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <!-- The same layout as "My templates" (TemplateManagerWindow): list, actions on the right, message at the bottom. -->
+    <DockPanel Margin="16">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Click="OnClose" Margin="8,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="Open folder" Click="OnOpenFolder"
+                    ToolTip.Tip="{Binding Folder}" />
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center" Opacity="0.8" />
+        </DockPanel>
+
+        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Opacity="0.7" FontSize="12"
+                   Text="Your saved Python nodes - also in the palette under Scripting > My Python nodes. To change the code of one: insert it, edit its code, then Update from selected node." />
+
+        <StackPanel DockPanel.Dock="Right" Spacing="8" Margin="12,0,0,0" MinWidth="180">
+            <Button Content="Insert into project" HorizontalAlignment="Stretch" Command="{Binding InsertCommand}" />
+            <Button Content="Edit name..." HorizontalAlignment="Stretch" Command="{Binding EditCommand}"
+                    ToolTip.Tip="Rename it, or change its description" />
+            <Button Content="Update from selected node" HorizontalAlignment="Stretch"
+                    Command="{Binding UpdateFromSelectedCommand}" ToolTip.Tip="{Binding UpdateHint}" />
+            <Separator />
+            <Button Content="Delete" HorizontalAlignment="Stretch" Command="{Binding DeleteCommand}" />
+        </StackPanel>
+
+        <Grid>
+            <ListBox ItemsSource="{Binding Nodes}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                     IsVisible="{Binding !IsEmpty}" DoubleTapped="OnNodeDoubleTapped">
+                <ListBox.ItemTemplate>
+                    <!-- A Core record shown directly: name, the ports (signature) and the description. -->
+                    <DataTemplate x:DataType="scripting:SavedPythonNode">
+                        <StackPanel Spacing="2" Margin="0,2">
+                            <DockPanel>
+                                <Image DockPanel.Dock="Left" Source="{StaticResource PythonLogo}" Width="12" Height="14"
+                                       Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding Signature}" FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" FontSize="11"
+                                       Opacity="0.6" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="12" Opacity="0.75"
+                                       IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock IsVisible="{Binding IsEmpty}" TextWrapping="Wrap" Opacity="0.7" VerticalAlignment="Center"
+                       HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="360"
+                       Text="No saved Python nodes yet. Right-click a Python node on the canvas and choose Save as Python node." />
+        </Grid>
+    </DockPanel>
+</Window>

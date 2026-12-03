@@ -119,6 +119,18 @@ public sealed partial class PythonNode : Node
         }
     }
 
+    /// <summary>The node's own name for its header ("Watershed"); empty: the type's name, "Python".</summary>
+    [Param("Name", Description = "The node's own name, shown in its header (F2 renames it too). Empty: Python.",
+        AffectsResult = false)]
+    public string Title
+    {
+        get => _title;
+        // Not SetParameter (AffectsResult = false): a new Version would mean "run the code again" - seconds of work
+        // for a change the result does not depend on. Saving and undo still see the name: they read the parameters.
+        set => _title = (value ?? "").Trim();
+    }
+    private string _title = "";
+
     /// <summary>
     /// The panel's values of the code's variables (see <see cref="Variables"/>), as JSON - only those that differ from
     /// the code: {"sigma": 3.5, "invert": true}. A stored value no longer fitting its variable is ignored.

@@ -77,4 +77,11 @@ public sealed class ParamAttribute : Attribute
     public FileKind Files { get; set; } = FileKind.Image;
 
     public string? Description { get; set; }
+
+    /// <summary>
+    /// False for a parameter the node's outputs do not depend on - a label, like a Python node's own name. Its setter
+    /// then does NOT use SetParameter: a new Version would compute the node again for nothing (for a Python node,
+    /// seconds). Rare on purpose: the contract test (NodeRegistryTests) checks that every other parameter does bump it.
+    /// </summary>
+    public bool AffectsResult { get; set; } = true;
 }

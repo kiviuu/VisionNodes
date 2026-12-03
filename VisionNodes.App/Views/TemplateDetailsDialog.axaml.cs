@@ -5,11 +5,12 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using VisionNodes.App.Services;
-using VisionNodes.Core.Templates;
 
 namespace VisionNodes.App.Views;
 
-/// <summary>Name and description of a template - when saving a new one, and when renaming.</summary>
+/// <summary>
+/// Name and description of a template or a saved Python node - when saving a new one, and when renaming.
+/// </summary>
 public partial class TemplateDetailsDialog : Window
 {
     private static readonly IBrush WarningBrush = new SolidColorBrush(Color.FromRgb(0xE0, 0xA0, 0x30));
@@ -18,17 +19,22 @@ public partial class TemplateDetailsDialog : Window
     private readonly IReadOnlyCollection<string> _existingNames;
     private readonly bool _allowReplace;
     private readonly string? _ownName;
+    private readonly DetailsTexts _texts;
 
     // The XAML previewer and the XAML loader need a parameterless constructor.
-    public TemplateDetailsDialog() : this("Template", "", "", [], allowReplace: true, ownName: null)
+    public TemplateDetailsDialog() : this("Template", "", "", [], allowReplace: true, ownName: null, DetailsTexts.Template)
     {
     }
 
     public TemplateDetailsDialog(string title, string name, string description,
-        IReadOnlyCollection<string> existingNames, bool allowReplace, string? ownName)
+        IReadOnlyCollection<string> existingNames, bool allowReplace, string? ownName, DetailsTexts texts)
     {
         InitializeComponent();
         Title = title;
+        _texts = texts;
+        NameLabel.Text = texts.NameLabel;
+        DescriptionLabel.Text = texts.DescriptionLabel;
+        Footnote.Text = texts.Footnote;
         _existingNames = existingNames;
         _allowReplace = allowReplace;
         _ownName = ownName;
@@ -58,9 +64,9 @@ public partial class TemplateDetailsDialog : Window
         (string? note, IBrush? brush, bool ok) = name switch
         {
             "" => ((string?)null, (IBrush?)null, false),
-            { Length: > TemplateFactory.MaxNameLength } => ($"At most {TemplateFactory.MaxNameLength} characters.", ErrorBrush, false),
-            _ when taken && _allowReplace => ("A template with this name exists - it will be REPLACED.", WarningBrush, true),
-            _ when taken => ("Another template already has this name.", ErrorBrush, false),
+            _ when name.Length > _texts.MaxNameLength => ($"At most {_texts.MaxNameLength} characters.", ErrorBrush, false),
+            _ when taken && _allowReplace => ($"A {_texts.Thing} with this name exists - it will be REPLACED.", WarningBrush, true),
+            _ when taken => ($"Another {_texts.Thing} already has this name.", ErrorBrush, false),
             _ => (null, null, true)
         };
 

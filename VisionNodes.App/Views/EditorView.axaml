@@ -41,9 +41,15 @@
             <MenuItem Header="Open group  (double-click)" Command="{Binding OpenGroupCommand}"
                       IsVisible="{Binding SelectedNode.IsGroup, FallbackValue=False}"
                       ToolTip.Tip="Show the nodes inside the group and edit them" />
+            <!-- Python nodes: the large code editor (also: double-click the node). -->
+            <MenuItem Header="Edit code...  (double-click)" Command="{Binding EditContextPythonCodeCommand}"
+                      IsVisible="{Binding SelectedNode.IsPython, FallbackValue=False}" />
+            <MenuItem Header="Save as Python node..." Command="{Binding SaveAsPythonNodeCommand}"
+                      IsVisible="{Binding SelectedNode.IsPython, FallbackValue=False}"
+                      ToolTip.Tip="Keep this node (name, ports, code, variables) for later: Scripting in the palette lists it" />
             <!-- Click (not Command): a dialog is opened by the view - see EditorView.axaml.cs. -->
-            <MenuItem Header="Rename group..." InputGesture="F2" Click="OnRenameGroupClick"
-                      IsVisible="{Binding SelectedNode.IsGroup, FallbackValue=False}" />
+            <MenuItem Header="Rename..." InputGesture="F2" Click="OnRenameNodeClick"
+                      IsVisible="{Binding SelectedNode.CanRename, FallbackValue=False}" />
             <MenuItem Header="{Binding ContextPortHeader}" Click="OnRenamePortClick" IsVisible="{Binding HasContextPort}"
                       ToolTip.Tip="Also: double-click the port's name" />
             <MenuItem Header="Group" Command="{Binding GroupSelectionCommand}" InputGesture="Ctrl+G"
@@ -396,6 +402,16 @@
                           the header as wide as the body (150), so the time sits in the top-right corner.
                         -->
                         <DockPanel MinWidth="150">
+                            <!--
+                              Python nodes: the Python logo in the top-right corner, with its "TM" - the PSF's trademark
+                              policy wants the mark next to the logo (the logo itself is App.axaml's PythonLogo, unchanged).
+                            -->
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0,0,0" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsPython}" Background="Transparent"
+                                        ToolTip.Tip="Runs Python code.&#10;&quot;Python&quot; and the Python logos are trademarks of the Python Software Foundation; VisionNodes is not affiliated with the PSF.">
+                                <Image Source="{StaticResource PythonLogo}" Width="13" Height="15" />
+                                <TextBlock Text="™" FontSize="7" VerticalAlignment="Top" Opacity="0.7" />
+                            </StackPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Classes="duration"
                                        Classes.slow="{Binding IsSlow}" Margin="8,0,0,0" VerticalAlignment="Center"
                                        ToolTip.Tip="Time of the last computation of this node" />

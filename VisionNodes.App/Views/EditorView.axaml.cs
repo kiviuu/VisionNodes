@@ -117,12 +117,12 @@ public partial class EditorView : UserControl
     /// <summary>Space or Tab (no modifier) on the canvas: open the node search at the mouse.</summary>
     private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
     {
-        // F2 on a selected group: rename it (the usual "rename" key on Windows and in most editors).
+        // F2 on a selected group or Python node: rename it (the usual "rename" key on Windows and in most editors).
         if (e is { Key: Key.F2, KeyModifiers: KeyModifiers.None } && e.Source is not TextBox
-            && DataContext is EditorViewModel { SelectedNode: { IsGroup: true } selectedGroup })
+            && DataContext is EditorViewModel { SelectedNode: { CanRename: true } selected })
         {
             e.Handled = true;
-            _ = RenameGroupAsync(selectedGroup);
+            _ = RenameNodeAsync(selected);
             return;
         }
 
@@ -239,7 +239,7 @@ public partial class EditorView : UserControl
         // "Copy" cursor for node types and for files, "not allowed" for anything else (e.g. dragged text).
         // Contains only asks WHICH formats are offered - the files themselves are read on the drop.
         // (Which of the files are images is decided then too: here the list may not be readable yet.)
-        e.DragEffects = e.DataTransfer.Contains(DragFormats.NodeType) || e.DataTransfer.Contains(DataFormat.File)
+        e.DragEffects = e.DataTransfer.Contains(DragFormats.PaletteItem) || e.DataTransfer.Contains(DataFormat.File)
             ? DragDropEffects.Copy
             : DragDropEffects.None;
     }
@@ -253,9 +253,9 @@ public partial class EditorView : UserControl
         // GetLocationInsideEditor converts the mouse position into canvas coordinates (pan + zoom).
         Point location = Editor.GetLocationInsideEditor(e);
 
-        if (e.DataTransfer.TryGetValue(DragFormats.NodeType) is { } nodeType)
+        if (e.DataTransfer.TryGetValue(DragFormats.PaletteItem) is { } paletteItem)
         {
-            editor.AddNodeAt(nodeType, location);
+            editor.AddNodeAt(paletteItem, location);
             e.Handled = true;
         }
         else if (e.DataTransfer.TryGetFiles() is { Length: > 0 } items)
@@ -504,6 +504,13 @@ public partial class EditorView : UserControl
             // still in the middle of handling this very press.
             Dispatcher.UIThread.Post(() => editor.OpenGroupCommand.Execute(group));
         }
+        else if (ItemAt(point) is NodeViewModel { IsPython: true } python)
+        {
+            // A Python node: its code editor. Posted for the same reason - a modal window opened from inside the
+            // press would leave Nodify's drag of the node half-done.
+            e.Handled = true;
+            Dispatcher.UIThread.Post(() => editor.EditPythonCodeCommand.Execute(python));
+        }
     }
 
     /// <summary>
@@ -535,11 +542,11 @@ public partial class EditorView : UserControl
         e.Handled = true;
     }
 
-    private void OnRenameGroupClick(object? sender, RoutedEventArgs e)
+    private void OnRenameNodeClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is EditorViewModel { SelectedNode: { IsGroup: true } group })
+        if (DataContext is EditorViewModel { SelectedNode: { CanRename: true } node })
         {
-            _ = RenameGroupAsync(group);
+            _ = RenameNodeAsync(node);
         }
     }
 
@@ -551,9 +558,11 @@ public partial class EditorView : UserControl
         }
     }
 
-    private Task RenameGroupAsync(NodeViewModel group) =>
-        AskNameAsync("Rename group", "Name of the group (its header, and the path above the canvas when it is open):",
-            group.Title, (editor, name) => editor.RenameGroup(group, name));
+    private Task RenameNodeAsync(NodeViewModel node) => node.IsGroup
+        ? AskNameAsync("Rename group", "Name of the group (its header, and the path above the canvas when it is open):",
+            node.Title, (editor, name) => editor.RenameNode(node, name))
+        : AskNameAsync("Rename node", "Name of the node (its header; empty: Python):",
+            node.Title, (editor, name) => editor.RenameNode(node, name));
 
     private Task RenamePortAsync(ConnectorViewModel port) =>
         AskNameAsync("Rename port",
