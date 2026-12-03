@@ -86,9 +86,11 @@ public partial class EditorViewModel : ViewModelBase
 
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
-        IPythonExportWindowService pythonExport, IPythonCodeWindowService pythonCode, SavedPythonNodesViewModel savedPythonNodes)
+        IPythonExportWindowService pythonExport, IPythonCodeWindowService pythonCode, SavedPythonNodesViewModel savedPythonNodes,
+        IPythonSettingsWindowService pythonSettings)
     {
         _savedPythonNodes = savedPythonNodes;
+        _pythonSettings = pythonSettings;
         _pythonExport = pythonExport;
         _pythonCode = pythonCode;
         _compareWindows = compareWindows;
@@ -585,6 +587,9 @@ public partial class EditorViewModel : ViewModelBase
         if (viewModel.IsPython)
         {
             viewModel.Isolation = _pythonIsolation;
+            viewModel.PythonCodeChanged = CheckPythonPackages;
+            viewModel.InstallPackages = node => _pythonSettings.Show(node.PackagesToInstall);
+            CheckPythonPackages(viewModel);
             foreach (CodeParameterViewModel code in viewModel.Parameters.OfType<CodeParameterViewModel>())
             {
                 code.OpenEditor = parameter => OpenPythonCodeEditorAsync(viewModel, parameter);

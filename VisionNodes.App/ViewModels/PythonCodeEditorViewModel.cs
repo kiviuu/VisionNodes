@@ -65,7 +65,7 @@ public sealed partial class PythonCodeEditorViewModel : ViewModelBase, IDisposab
     private async Task UseExampleAsync(PythonExample example)
     {
         string current = Normalize(Draft);
-        bool own = current.Trim().Length > 0 && current != Normalize(PythonNode.DefaultCode) && !PythonExamples.IsExample(current);
+        bool own = current.Trim().Length > 0 && !PythonNode.IsDefaultCode(current) && !PythonExamples.IsExample(current);
         if (own && Confirm is { } confirm && !await confirm("Use an example",
                 $"Replace the code and the ports of this node with the example '{example.Name}'?\n\nYour code is replaced - " +
                 "Ctrl+Z in the main window brings it back.", "Replace"))
@@ -154,7 +154,6 @@ public sealed partial class PythonCodeEditorViewModel : ViewModelBase, IDisposab
 
     public bool HasErrorLine => ErrorLine is not null;
 
-    public string GoToErrorText => ErrorLine is { } line ? $"Go to line {line}" : "";
 
     private void OnNodeChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -165,7 +164,6 @@ public sealed partial class PythonCodeEditorViewModel : ViewModelBase, IDisposab
             OnPropertyChanged(nameof(IsFailed));
             OnPropertyChanged(nameof(ErrorLine));
             OnPropertyChanged(nameof(HasErrorLine));
-            OnPropertyChanged(nameof(GoToErrorText));
         }
         else if (e.PropertyName == nameof(NodeViewModel.Title))
         {

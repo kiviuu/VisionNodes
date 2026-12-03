@@ -34,6 +34,13 @@
             -->
             <Button x:Name="ExamplesButton" DockPanel.Dock="Right" Content="Examples ▾" Padding="8,2"
                     ToolTip.Tip="Ready-made scikit-image steps: they replace this node's ports and code" />
+            <!--
+              Packages the code imports that the interpreter lacks (the node knows it before the code runs). The node's
+              own Install... button installs them: this window is modal, the settings window cannot be used over it.
+            -->
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding Node.MissingPackagesText}" IsVisible="{Binding Node.HasMissingPackages}"
+                       Foreground="#E0A030" TextWrapping="Wrap" Margin="0,4,0,0"
+                       ToolTip.Tip="Install them with the node's Install... button (after closing this editor), or in Tools > Python nodes" />
             <TextBlock Text="{Binding SignatureText}" Opacity="0.75" VerticalAlignment="Center"
                        ToolTip.Tip="process() gets the inputs as its parameters and returns the outputs - change them in the node's Signature parameter" />
         </DockPanel>
@@ -73,7 +80,8 @@
         <!-- The node's latest result: what the code printed, or the error - updated after every computation. -->
         <DockPanel Grid.Row="4">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                <Button DockPanel.Dock="Right" Content="{Binding GoToErrorText}" IsVisible="{Binding HasErrorLine}"
+                <!-- Its text is set by the code-behind: the line's current number, which moves while the code is edited. -->
+                <Button x:Name="GoToErrorButton" DockPanel.Dock="Right" IsVisible="{Binding HasErrorLine}"
                         Click="OnGoToErrorLine" Padding="8,2" />
                 <TextBlock Text="{Binding ResultTitle}" FontWeight="SemiBold" VerticalAlignment="Center"
                            Classes.failed="{Binding IsFailed}" />

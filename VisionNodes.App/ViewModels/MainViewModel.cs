@@ -50,7 +50,7 @@ public partial class MainViewModel : ViewModelBase
 
         Palette = BuildPalette(registry, savedPythonNodes);
         Editor = new EditorViewModel(registry, fileDialogs, clipboard, userTemplates, templateDialogs, compareWindows, pythonExport, pythonCode,
-            savedPythonNodes);
+            savedPythonNodes, pythonSettings);
 
         // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
         Editor.PropertyChanged += OnEditorPropertyChanged;

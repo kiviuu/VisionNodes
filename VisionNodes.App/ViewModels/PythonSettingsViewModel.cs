@@ -289,7 +289,10 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
             return;
         }
         // A package that exists only for the user (pip install --user) must be installed again INTO the interpreter.
-        bool ignoreInstalled = packages.Any(p => python.OnlyForTheUser.Contains(p, StringComparer.OrdinalIgnoreCase));
+        // (numpy's and scikit-image's dependencies are known from the examination; any other package is looked up in
+        // the user's folder - e.g. pandas' python-dateutil, which pip would otherwise call "already satisfied".)
+        bool ignoreInstalled = packages.Any(p => python.OnlyForTheUser.Contains(p, StringComparer.OrdinalIgnoreCase)
+                                                 || python.IsOnlyForTheUser(module: null, p));
         string command = python.PipCommand($"{(ignoreInstalled ? "--ignore-installed " : "")}{string.Join(" ", packages)}");
         bool agreed = await _confirm("Install Python packages",
             $"pip will download {string.Join(", ", packages)} from the internet (PyPI) and install {(packages.Count == 1 ? "it" : "them")} " +
@@ -354,6 +357,18 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
             _installLines.Dequeue();
         }
         InstallOutput = string.Join(Environment.NewLine, _installLines);
+    }
+
+    /// <summary>
+    /// A node's "Install..." (its code imports something this interpreter lacks): the packages go into the Install box.
+    /// Nothing is installed here - the user presses Install and confirms the exact pip command, as always.
+    /// </summary>
+    public void OfferPackages(string packages)
+    {
+        PackagesToInstall = packages;
+        Message = CanInstallPackages
+            ? $"A Python node's code needs {packages}. Press Install below - you see the exact pip command first."
+            : $"A Python node's code needs {packages}. pip cannot install into this interpreter - see the advice below.";
     }
 
     /// <summary>What is missing, as the box's text - unless the user typed something else there.</summary>

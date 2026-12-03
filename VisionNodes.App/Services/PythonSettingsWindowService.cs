@@ -10,7 +10,11 @@ namespace VisionNodes.App.Services;
 /// <summary>Opens Tools > Python nodes (the ViewModel must not create windows itself).</summary>
 public interface IPythonSettingsWindowService
 {
-    void Show();
+    /// <param name="packagesToInstall">
+    /// Packages a node's code needs ("scikit-image"): put into the Install box, ready for the user to install (pip
+    /// still runs only after they confirm the command). Null: the window as it is.
+    /// </param>
+    void Show(string? packagesToInstall = null);
 }
 
 /// <summary>
@@ -22,10 +26,14 @@ public sealed class PythonSettingsWindowService(Window owner, PythonRuntime runt
 {
     private PythonSettingsWindow? _window;
 
-    public void Show()
+    public void Show(string? packagesToInstall = null)
     {
         if (_window is not null)
         {
+            if (packagesToInstall is not null && _window.DataContext is PythonSettingsViewModel open)
+            {
+                open.OfferPackages(packagesToInstall);
+            }
             _window.Activate();
             return;
         }
@@ -37,6 +45,10 @@ public sealed class PythonSettingsWindowService(Window owner, PythonRuntime runt
             // A venv usually sits next to the project it is for (PyCharm's habit): the recent projects' folders are searched too.
             recentProjects.Load().Select(Path.GetDirectoryName).OfType<string>().Distinct().ToList());
         window.DataContext = viewModel;
+        if (packagesToInstall is not null)
+        {
+            viewModel.OfferPackages(packagesToInstall);
+        }
         window.Closed += (_, _) =>
         {
             viewModel.Dispose(); // stop listening to the runtime, which lives as long as the app

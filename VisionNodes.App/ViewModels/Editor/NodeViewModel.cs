@@ -5,6 +5,7 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Imaging;
 using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels.Parameters;
@@ -83,7 +84,13 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         Action changed = node switch
         {
             GroupNode => () => { parameterChanged(); OnPropertyChanged(nameof(Title)); },
-            PythonNode => () => { parameterChanged(); RefreshCodeVariables(); OnPropertyChanged(nameof(Title)); },
+            PythonNode => () =>
+            {
+                parameterChanged();
+                RefreshCodeVariables();
+                OnPropertyChanged(nameof(Title));
+                PythonCodeChanged?.Invoke(this); // the code may import something new
+            },
             _ => parameterChanged
         };
         // A reroute point's only parameter (what it carries) is fixed by its wire: nothing for the panel.
@@ -121,6 +128,72 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     public bool IsolationFull => Isolation?.Level == PythonIsolationLevel.Full;
     public bool IsolationPartial => Isolation?.Level == PythonIsolationLevel.Partial;
     public bool IsolationNone => Isolation?.Level == PythonIsolationLevel.None;
+
+    // ---- Python: packages the code imports that the interpreter does not have ----
+
+    /// <summary>Python nodes: called after any of its parameters changed - set by the editor (it checks the imports).</summary>
+    public Action<NodeViewModel>? PythonCodeChanged { get; set; }
+
+    /// <summary>Python nodes: what "Install..." does - set by the editor (opens Tools > Python nodes with the packages).</summary>
+    public Action<NodeViewModel>? InstallPackages { get; set; }
+
+    /// <summary>
+    /// Python nodes: the modules the code imports that the chosen interpreter cannot find (top-level names, "skimage"),
+    /// found BEFORE the code runs - see PythonImports and PythonRuntime.FindMissingModulesAsync. Empty: nothing missing,
+    /// or nothing known (no interpreter yet).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMissingPackages), nameof(PackagesToInstall), nameof(MissingPackagesText),
+        nameof(MissingPackagesToolTip))]
+    public partial IReadOnlyList<string> MissingModules { get; set; } = [];
+
+    /// <summary>
+    /// Python nodes: the module the last run stopped on ("No module named 'dateutil'"), or null. Kept apart from
+    /// <see cref="MissingModules"/>: that one is replaced by every check of the imports, which may finish after the run.
+    /// Reading the code cannot see it when a package the code uses needs it (pandas -> dateutil).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMissingPackages), nameof(PackagesToInstall), nameof(MissingPackagesText),
+        nameof(MissingPackagesToolTip))]
+    public partial string? FailedImport { get; set; }
+
+    // Both sources together, each module once.
+    private IReadOnlyList<string> AllMissing => FailedImport is { } failed && !MissingModules.Contains(failed)
+        ? [.. MissingModules, failed]
+        : MissingModules;
+
+    public bool HasMissingPackages => AllMissing.Count > 0;
+
+    /// <summary>The pip packages of the missing modules, space-separated ("scikit-image python-dateutil").</summary>
+    public string PackagesToInstall => string.Join(" ", AllMissing.Select(PythonImports.PackageOf).Distinct());
+
+    /// <summary>"Not installed: scikit-image" - on the node and in the code editor.</summary>
+    public string MissingPackagesText => HasMissingPackages ? $"Not installed: {PackagesToInstall.Replace(" ", ", ")}" : "";
+
+    public string MissingPackagesToolTip
+    {
+        get
+        {
+            if (!HasMissingPackages)
+            {
+                return "";
+            }
+            var why = new List<string>();
+            if (MissingModules.Count > 0)
+            {
+                why.Add($"The code imports {string.Join(", ", MissingModules)}, which the interpreter of Python nodes does not have.");
+            }
+            if (FailedImport is { } failed && !MissingModules.Contains(failed))
+            {
+                why.Add($"The last run stopped with \"No module named '{failed}'\" - also the case when a package the code uses needs it.");
+            }
+            why.Add("Install... opens Tools > Python nodes with the packages filled in; pip runs only after you confirm its command.");
+            return string.Join("\n", why);
+        }
+    }
+
+    [RelayCommand]
+    private void InstallMissingPackages() => InstallPackages?.Invoke(this);
 
     /// <summary>The header text: the node type's name, or a group's own name.</summary>
     public string Title => Node switch
@@ -259,6 +332,12 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
         NodeOutcome? outcome = report.GetOutcome(Node.Id);
         Status = outcome?.Status;
         Message = outcome?.Message;
+        if (IsPython)
+        {
+            // "No module named 'x'" - also for a module the code does not import itself (a package it uses needs it):
+            // the Install line shows it too. A successful run clears it.
+            FailedImport = Status == NodeStatus.Failed ? PythonImports.MissingModuleIn(Message) : null;
+        }
 
         IEnumerable<string> numbers = Node.Outputs
             .Where(port => port.Type == PortType.Number)
