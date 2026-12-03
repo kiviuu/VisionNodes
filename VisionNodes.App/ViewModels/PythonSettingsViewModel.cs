@@ -94,6 +94,7 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
     /// <summary>A slow step is running: the buttons wait.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
+    [NotifyCanExecuteChangedFor(nameof(InstallCommand))]
     public partial bool IsBusy { get; set; }
 
     public bool IsIdle => !IsBusy;
@@ -232,6 +233,142 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
         }
     }
 
+    // ---- installing packages ----
+
+    private string _suggestedPackages = "";
+    private readonly Queue<string> _installLines = new();
+    private System.Threading.CancellationTokenSource? _installCancel;
+
+    /// <summary>
+    /// The packages the Install button installs: what is missing, or whatever the user types (e.g. scikit-learn for a
+    /// node's "No module named 'sklearn'").
+    /// </summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallCommand))]
+    public partial string PackagesToInstall { get; set; } = "";
+
+    /// <summary>pip is running: its output is shown, Cancel stops it.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallCommand), nameof(CancelInstallCommand))]
+    public partial bool IsInstalling { get; set; }
+
+    /// <summary>What pip printed (its last lines).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasInstallOutput))]
+    public partial string InstallOutput { get; set; } = "";
+
+    public bool HasInstallOutput => InstallOutput.Length > 0;
+
+    /// <summary>
+    /// pip may install here: an interpreter is chosen and the system does not manage it (PEP 668 - then pip refuses,
+    /// and the section shows the venv command instead).
+    /// </summary>
+    public bool CanInstallPackages => _runtime.Interpreter is { ExternallyManaged: false };
+
+    private bool CanInstall() => CanInstallPackages && !IsInstalling && !IsBusy && PackagesToInstall.Trim().Length > 0;
+
+    /// <summary>
+    /// Installs the packages with pip into the interpreter - after the user confirmed the exact command - then examines
+    /// the interpreter again (and the next computation of a Python node starts a fresh Python, which sees them).
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanInstall))]
+    private async Task InstallAsync()
+    {
+        if (_runtime.Interpreter is not { } python)
+        {
+            return;
+        }
+        IReadOnlyList<string> packages;
+        try
+        {
+            packages = PythonPackages.Parse(PackagesToInstall);
+        }
+        catch (FormatException ex)
+        {
+            Message = ex.Message;
+            return;
+        }
+        // A package that exists only for the user (pip install --user) must be installed again INTO the interpreter.
+        bool ignoreInstalled = packages.Any(p => python.OnlyForTheUser.Contains(p, StringComparer.OrdinalIgnoreCase));
+        string command = python.PipCommand($"{(ignoreInstalled ? "--ignore-installed " : "")}{string.Join(" ", packages)}");
+        bool agreed = await _confirm("Install Python packages",
+            $"pip will download {string.Join(", ", packages)} from the internet (PyPI) and install {(packages.Count == 1 ? "it" : "them")} " +
+            $"into this interpreter:{Environment.NewLine}{python.Path}{Environment.NewLine}{Environment.NewLine}" +
+            "It runs OUTSIDE the sandbox of Python nodes - exactly as if you typed this command in a terminal - and installing " +
+            "a package may run that package's own code. Install only packages you know." +
+            $"{Environment.NewLine}{Environment.NewLine}{command}",
+            "Install");
+        if (!agreed)
+        {
+            return;
+        }
+
+        AppLog.Info($"Python nodes: pip install {string.Join(" ", packages)} into {python.Path}");
+        _installLines.Clear();
+        InstallOutput = "";
+        IsInstalling = true;
+        IsBusy = true;
+        Message = $"Installing {string.Join(", ", packages)}...";
+        _installCancel = new System.Threading.CancellationTokenSource();
+        // Progress<T> is created here, on the UI thread: pip's lines arrive on other threads and are posted back here.
+        var output = new Progress<string>(AddInstallLine);
+        try
+        {
+            int exit = await PythonPackages.InstallAsync(python, packages, ignoreInstalled, output, _installCancel.Token);
+            Message = exit == 0
+                ? "Installed. The interpreter is examined again; the next computation of a Python node uses a fresh Python."
+                : $"pip did not install it (exit code {exit}) - its output is below.";
+            AppLog.Info($"Python nodes: pip finished with exit code {exit}");
+            if (exit == 0)
+            {
+                IsBusy = false;
+                await RecheckAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Message = "Cancelled: pip was stopped. A package may be half-installed - install it again to be sure.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            Message = ex.Message;
+        }
+        finally
+        {
+            _installCancel.Dispose();
+            _installCancel = null;
+            IsInstalling = false;
+            IsBusy = false;
+            Refresh();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(IsInstalling))]
+    private void CancelInstall() => _installCancel?.Cancel();
+
+    private void AddInstallLine(string line)
+    {
+        _installLines.Enqueue(line);
+        while (_installLines.Count > PythonPackages.MaxOutputLines)
+        {
+            _installLines.Dequeue();
+        }
+        InstallOutput = string.Join(Environment.NewLine, _installLines);
+    }
+
+    /// <summary>What is missing, as the box's text - unless the user typed something else there.</summary>
+    private void SuggestPackages()
+    {
+        string suggestion = _runtime.Interpreter is not { } python ? ""
+            : python.Numpy is null || python.ScikitImage is null ? "numpy scikit-image"
+            : string.Join(" ", python.MissingDependencies);
+        if (PackagesToInstall.Trim().Length == 0 || PackagesToInstall == _suggestedPackages)
+        {
+            PackagesToInstall = suggestion;
+        }
+        _suggestedPackages = suggestion;
+    }
+
     // ---- the system sandbox ----
 
     // The same sentence as on the nodes' isolation badge (PythonIsolation): one wording in the whole app.
@@ -356,7 +493,9 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
     private void Refresh()
     {
         _sandbox = _runtime.Sandbox;
+        SuggestPackages();
         OnPropertyChanged(string.Empty);
+        InstallCommand.NotifyCanExecuteChanged(); // depends on the interpreter and IsBusy, not only on its own properties
     }
 
     /// <summary>What the log should say about Python nodes: the interpreter and the sandbox (a weaker one as a warning).</summary>

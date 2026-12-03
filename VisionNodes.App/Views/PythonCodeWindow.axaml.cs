@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using AvaloniaEdit.Document;
 using VisionNodes.App.Controls;
 using VisionNodes.App.ViewModels;
+using VisionNodes.Core.Nodes.Scripting;
 
 namespace VisionNodes.App.Views;
 
@@ -51,10 +52,37 @@ public partial class PythonCodeWindow : Window
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        _editor = DataContext as PythonCodeEditorViewModel;
         if (_editor is not null)
         {
-            // A fresh document: no undo history reaching back into another node's code.
+            _editor.DraftReplaced -= OnDraftReplaced;
+        }
+        _editor = DataContext as PythonCodeEditorViewModel;
+        if (_editor is null)
+        {
+            return;
+        }
+        // A fresh document: no undo history reaching back into another node's code.
+        Editor.Document = new TextDocument(_editor.Draft);
+        _editor.DraftReplaced += OnDraftReplaced;
+        // The dialog belongs to this window: the question appears above the editor, not above the main window.
+        _editor.Confirm = async (title, message, confirmText) =>
+            await new ConfirmDialog(title, message, confirmText).ShowDialog<bool?>(this) == true;
+
+        var menu = new MenuFlyout();
+        foreach (PythonExample example in _editor.Examples)
+        {
+            var item = new MenuItem { Header = example.Name, Command = _editor.UseExampleCommand, CommandParameter = example };
+            ToolTip.SetTip(item, $"{example.Description}\nPorts: {example.Signature}");
+            menu.Items.Add(item);
+        }
+        ExamplesButton.Flyout = menu;
+    }
+
+    /// <summary>An example replaced the code: the editor shows it (Ctrl+Z here does not go back - the main window's does).</summary>
+    private void OnDraftReplaced(object? sender, EventArgs e)
+    {
+        if (_editor is not null)
+        {
             Editor.Document = new TextDocument(_editor.Draft);
         }
     }

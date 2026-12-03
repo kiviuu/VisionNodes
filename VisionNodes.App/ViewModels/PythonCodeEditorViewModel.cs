@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.ViewModels.Editor;
@@ -20,24 +23,84 @@ namespace VisionNodes.App.ViewModels;
 /// approves the change, editing foreign code does not) live in ONE place.
 /// </para>
 /// <para>
-/// The window is modal: while it is open the node's ViewModels cannot be rebuilt under it (no undo, no signature
-/// change, no other level), and the node's outcome still arrives - the graph is computed behind the window.
+/// The window is modal: nothing else can rebuild the node's ViewModels under it (no undo, no other level), and the
+/// node's outcome still arrives - the graph is computed behind the window. The one rebuild it causes itself - an
+/// example with other ports - is followed by finding the node's NEW ViewModel (<see cref="Rebind"/>).
 /// </para>
 /// </remarks>
 public sealed partial class PythonCodeEditorViewModel : ViewModelBase, IDisposable
 {
-    public PythonCodeEditorViewModel(NodeViewModel node, CodeParameterViewModel code)
+    private readonly Func<Guid, NodeViewModel?> _find;
+
+    /// <param name="find">The node's current ViewModel by the node's id (a changed signature replaces it).</param>
+    public PythonCodeEditorViewModel(NodeViewModel node, CodeParameterViewModel code, Func<Guid, NodeViewModel?> find)
     {
+        _find = find;
         Node = node;
         Code = code;
         Draft = code.Text ?? "";
         Node.PropertyChanged += OnNodeChanged;
     }
 
-    public NodeViewModel Node { get; }
+    public NodeViewModel Node { get; private set; }
 
     /// <summary>The node's Code parameter: its text, approval state and Approve command.</summary>
-    public CodeParameterViewModel Code { get; }
+    public CodeParameterViewModel Code { get; private set; }
+
+    /// <summary>Asks the user (title, message, confirm button) - set by the window, which owns the dialog.</summary>
+    public Func<string, string, string, Task<bool>>? Confirm { get; set; }
+
+    /// <summary>The editor must show <see cref="Draft"/> anew (an example replaced the code).</summary>
+    public event EventHandler? DraftReplaced;
+
+    // ---- examples ----
+
+    public IReadOnlyList<PythonExample> Examples => PythonExamples.All;
+
+    /// <summary>
+    /// Replaces the node's ports and code with an example, and its variables' values with the example's own. Asks
+    /// first when the code is the user's own work (not the default, not an example); Ctrl+Z in the editor brings it back.
+    /// </summary>
+    [RelayCommand]
+    private async Task UseExampleAsync(PythonExample example)
+    {
+        string current = Normalize(Draft);
+        bool own = current.Trim().Length > 0 && current != Normalize(PythonNode.DefaultCode) && !PythonExamples.IsExample(current);
+        if (own && Confirm is { } confirm && !await confirm("Use an example",
+                $"Replace the code and the ports of this node with the example '{example.Name}'?\n\nYour code is replaced - " +
+                "Ctrl+Z in the main window brings it back.", "Replace"))
+        {
+            return;
+        }
+        Guid id = Node.Node.Id;
+        Code.Text = Normalize(example.Code);
+        // The ports: a new signature rebuilds the node's ViewModel (other connectors) - find the new one.
+        Node.Parameters.OfType<TextParameterViewModel>().FirstOrDefault(p => p.ParameterName == nameof(PythonNode.Signature))
+            ?.Text = example.Signature;
+        Rebind(_find(id));
+        // Values set for the previous code mean nothing for the example: its own values.
+        Node.Parameters.OfType<CodeVariablesParameterViewModel>().FirstOrDefault()?.ResetCommand.Execute(null);
+        Draft = Normalize(example.Code);
+        DraftReplaced?.Invoke(this, EventArgs.Empty);
+        OnPropertyChanged(nameof(SignatureText));
+    }
+
+    /// <summary>Follows the node to its new ViewModel (after its ports were rebuilt).</summary>
+    private void Rebind(NodeViewModel? node)
+    {
+        if (node is null || ReferenceEquals(node, Node) ||
+            node.Parameters.OfType<CodeParameterViewModel>().FirstOrDefault() is not { } code)
+        {
+            return;
+        }
+        Node.PropertyChanged -= OnNodeChanged;
+        Node = node;
+        Code = code;
+        Node.PropertyChanged += OnNodeChanged;
+        OnPropertyChanged(nameof(Node));
+        OnPropertyChanged(nameof(Code));
+        OnNodeChanged(this, new PropertyChangedEventArgs(nameof(NodeViewModel.Message)));
+    }
 
     public string Title => $"Python code - {Node.Title}";
 

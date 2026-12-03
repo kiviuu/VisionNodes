@@ -7,6 +7,7 @@ Python code can do anything your user account can. It runs isolated and only aft
 ## Setting it up
 - Tools > Python nodes: confirm the notice, then **Find interpreters** lists the Pythons on this computer (nothing is started to find them). Choose one - best a venv with only numpy and scikit-image (`python -m venv`, then `pip install numpy scikit-image`).
 - The window shows which packages are missing, with the pip command to install them, and which system sandbox Python nodes run in.
+- **Install** there runs pip for you: the box holds what is missing - or type any package your code needs (e.g. `scikit-learn`). You see the exact command and confirm it first, then pip's output. pip runs outside the sandbox (it needs the internet), as if you typed the command in a terminal; only plain package names are accepted. Not offered for a Python the system manages (PEP 668) - use a venv there.
 - Every Python node shows the same as a **shield** with the sandbox's name: green - no network and none of your files (AppContainer, bubblewrap, sandbox-exec); amber - partial (Windows Low Integrity: your files cannot be changed, but they can be read); red - no system sandbox; grey - Python nodes are not set up. Hover over it for what is and is not protected.
 
 ## The code editor
@@ -14,6 +15,7 @@ Python code can do anything your user account can. It runs isolated and only aft
 - Brackets and quotes close themselves: `(` gives `()` with the cursor inside, typing `)` steps over the one already there, Backspace removes an empty pair, and a bracket typed over selected text puts it in brackets. Inside existing code (something follows the cursor) nothing is added.
 - **Ctrl+Enter** (or Ctrl+S) applies the code: the node computes again, and its result appears below the code - what it printed, or its error. **Go to line** jumps to the line of your code the error points at.
 - Closing the editor applies what was not applied yet - like leaving the code box in the parameters.
+- **Examples** (top right): ready-made scikit-image steps - Otsu's threshold with clean-up, superpixels (SLIC), splitting touching objects (watershed), skeleton, local contrast (CLAHE), measuring objects. An example replaces the node's ports and code (it asks first when the code is your own; Ctrl+Z in the main window brings it back); its variables are in the parameters, ready to tune. The examples are part of the app: approved, they run at once.
 - Code that is not approved shows the review at the top: the editor is the best place to read all of it.
 
 ## Ports: the signature
@@ -29,7 +31,26 @@ image: Image, mask: Mask -> result: Image, count: Number
 - **Labels**: H x W integers (`int32`), 0 = background - like Connected components gives them.
 - **Number**: a Python `float`.
 - A name without a type is an Image. The names are process()'s parameter names. Changing a port's name or type removes its wire.
+- **Optional input**: a `?` at the end (`mask: Mask?`). The node runs also when nothing is connected there, and the code gets `None` - check it with `if mask is None:`. Adding or removing the `?` keeps the wire.
 - Several outputs: return a tuple in the order of the signature, or a dict by name.
+
+## Variables in the parameters (like public fields in Unity)
+A variable at the top of the code - not indented - with a type is shown in the node's parameters, and you can change it there without touching the code:
+
+```
+sigma: float = 2.0        # 0..10 how strongly to blur
+min_size: int = 50        # 0..5000
+invert: bool = False
+method: str = "otsu"      # otsu | li | yen
+_cache = {}               # starts with _: private, not shown
+```
+
+- **float** and **int**: a number box, and a slider when the comment starts with a range (`# 0..10`); the rest of the comment is the tooltip.
+- **bool**: a check box. **str**: a drop-down when the comment lists the choices (`# a | b | c`), else a text box.
+- The value must be plain (a number, True / False, a string in quotes); a variable without a type, or starting with `_`, stays in the code only.
+- The code keeps the values written in it; the node sets the variables to the parameters' values before each call of `process()`. ↺ next to a variable returns to the code's value.
+- Changing a variable is not changing the code: it needs no new approval.
+- The values are read when `process()` runs. Something computed at the top of the code FROM a variable (`kernel = np.ones((size, size))` next to the declaration) is computed once, with the code's own value - compute it inside `process()` instead.
 
 ## What the code gets and returns
 - **Colour order**: RGB by default - the order of scikit-image. Colour images are converted on the way in and back on the way out. Choose BGR for code that uses OpenCV (cv2).
@@ -63,7 +84,7 @@ def process(image):
 ## When something does not work
 - **"Python nodes are not set up" / "No Python interpreter is chosen"**: open Tools > Python nodes, confirm the notice and choose an interpreter (Find interpreters).
 - **"The code is not approved"**: the code came from a project, a template or the clipboard. Read it in the parameters and approve it - see Approving code above.
-- **ModuleNotFoundError: No module named 'x'**: the package is not in the chosen interpreter. The node's error says which package and gives the pip command that installs it; afterwards press Check again in Tools > Python nodes (the next computation uses a fresh Python process).
+- **ModuleNotFoundError: No module named 'x'**: the package is not in the chosen interpreter. The node's error says which package and gives the pip command that installs it - or type the package in Tools > Python nodes and press Install; afterwards the next computation uses a fresh Python process.
 - **A package that works in your own Python is "missing" here**: it is most likely installed only for your user (`pip install --user`, or pip chose it by itself when it could not write into the Python installation - "Defaulting to user installation"). Such packages live in a separate folder (on Windows `%APPDATA%\Python\Python3xx\site-packages`) that Python nodes do NOT see: they run Python in isolated mode, so that only the packages of the environment you chose can run - not everything you ever installed. The same happens to a dependency of scikit-image (e.g. `packaging`): scikit-image is installed, but fails when it is used. Tools > Python nodes warns about it and shows the fix.
 - **The fix, best**: a separate venv for VisionNodes - nothing from other projects or your user folder in it. Windows (PowerShell):
 

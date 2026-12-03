@@ -22,7 +22,8 @@ A Python node runs Python code - your own, or code that came with a project, a t
 - **macOS - sandbox-exec**: no network, no new processes, writes only into the temporary folder, nothing read from your home folder or external drives except the Python installation.
 
 ## What is not protected
-- The **Python environment itself** is trusted: a malicious package installed into it (pip install outside VisionNodes is not sandboxed) runs with the same isolation as your code - and installing it already ran its code without any.
+- The **Python environment itself** is trusted: a malicious package installed into it runs with the same isolation as your code - and installing it already ran its code without any. That holds for pip in a terminal and for **Install** in Tools > Python nodes alike: pip needs the internet, so it runs outside the sandbox (after you confirmed the exact command). Install only packages you know - check the spelling: look-alike names on PyPI are a known trick.
+- **Values of the code's variables** (the sliders in the parameters) are not code: changing them needs no approval, and they reach the code only as numbers, True / False or text.
 - With **Windows Low Integrity Level** or **without a system sandbox**, code that gets around the guard can read your files.
 - The code can use the computer's processor and memory up to its limits, and see the images you give it.
 - A flaw in Python, numpy, scikit-image or the operating system's sandbox could be used to break out. Keep them updated.

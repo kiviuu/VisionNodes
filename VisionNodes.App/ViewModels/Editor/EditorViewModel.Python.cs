@@ -25,7 +25,8 @@ public partial class EditorViewModel
     /// <summary>The "Open editor..." button of a Python node's code: the large editor window, modal.</summary>
     private async Task OpenPythonCodeEditorAsync(NodeViewModel node, CodeParameterViewModel code)
     {
-        using var editor = new PythonCodeEditorViewModel(node, code);
+        // find: an example with other ports rebuilds the node's ViewModel - the editor follows it by the node's id.
+        using var editor = new PythonCodeEditorViewModel(node, code, id => Nodes.FirstOrDefault(n => n.Node.Id == id));
         await _pythonCode.ShowAsync(editor);
     }
 

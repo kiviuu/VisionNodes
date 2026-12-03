@@ -45,10 +45,11 @@ internal static class PythonHelpers
         Add("_python_node", """"
             _python_node_functions = {}
 
-            def _python_node(code, inputs, outputs, rgb):
+            def _python_node(code, inputs, outputs, rgb, variables=None):
                 """
                 A Python node: runs process() of the node's code like the app's worker does - the same conversions of the
-                inputs (masks as bool, colour as RGB when rgb) and of the results (to the outputs' types).
+                inputs (masks as bool, colour as RGB when rgb) and of the results (to the outputs' types). variables: the
+                values the node's panel gave the code's variables, set in its module before the call.
                 """
                 function = _python_node_functions.get(code)
                 if function is None:
@@ -59,8 +60,11 @@ internal static class PythonHelpers
                         raise ValueError("The code must define a function: def process(...)")
                     _python_node_functions[code] = function
                 # A copy of every array: the code may change its inputs, other steps still read them.
-                arguments = {name: float(value) if kind == "Number" else _node_input(np.array(value, copy=True), kind, rgb)
+                # None: an optional input that is not connected - the code gets None, as in the app.
+                arguments = {name: None if value is None else float(value) if kind == "Number"
+                             else _node_input(np.array(value, copy=True), kind, rgb)
                              for name, (value, kind) in inputs.items()}
+                function.__globals__.update(variables or {})
                 values = _node_results(function(**arguments), [name for name, _ in outputs])
                 results = []
                 for value, (name, kind) in zip(values, outputs):

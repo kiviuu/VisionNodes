@@ -23,7 +23,13 @@ public enum ParamKind
     Kernel,
 
     /// <summary>Program code (a Python node's): a large multi-line editor - and code that must be approved before it runs.</summary>
-    Code
+    Code,
+
+    /// <summary>
+    /// The values of the variables a node's code declares (a Python node's "sigma: float = 2.0  # 0..10"): stored as
+    /// one text, shown as one editor per variable - sliders, check boxes, drop-downs.
+    /// </summary>
+    CodeVariables
 }
 
 /// <summary>

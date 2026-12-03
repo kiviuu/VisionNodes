@@ -282,6 +282,11 @@ def _function(code):
         _compiled[key] = function
     return _compiled[key]
 
+_VARIABLE_TYPES = {"float": float, "int": int, "bool": bool, "str": str}
+
+def _variables(specs):
+    return {name: _VARIABLE_TYPES[kind](value) for name, kind, value in specs}
+
 def _to_python(spec, blob, rgb):
     kind = spec["kind"]
     if kind == "none":
@@ -309,7 +314,11 @@ def _run(header, blobs, printed):
             index += 1
         inputs[spec["name"]] = _to_python(spec, blob, rgb)
     with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
-        result = _function(header["code"])(**inputs)
+        function = _function(header["code"])
+        # The panel's values of the code's declared variables: set in the module before every call (the module is
+        # compiled once per code, its top-level code ran with the values written in it).
+        function.__globals__.update(_variables(header.get("variables", [])))
+        result = function(**inputs)
     outputs = header["outputs"]
     values = _node_results(result, [o["name"] for o in outputs])
     specs, out_blobs = [], []

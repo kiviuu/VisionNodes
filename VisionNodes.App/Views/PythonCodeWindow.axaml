@@ -26,8 +26,17 @@
     </Window.Styles>
 
     <Grid RowDefinitions="Auto,Auto,*,Auto,180,Auto" Margin="12">
-        <TextBlock Grid.Row="0" Text="{Binding SignatureText}" Opacity="0.75" Margin="0,0,0,8"
-                   ToolTip.Tip="process() gets the inputs as its parameters and returns the outputs - change them in the node's Signature parameter" />
+        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+            <!--
+              Examples: ready-made scikit-image steps. The menu's items are made in the code-behind (one per example,
+              each running UseExampleCommand): a flyout is a popup with its own visual tree, where a binding up to the
+              window's DataContext is not reliable.
+            -->
+            <Button x:Name="ExamplesButton" DockPanel.Dock="Right" Content="Examples ▾" Padding="8,2"
+                    ToolTip.Tip="Ready-made scikit-image steps: they replace this node's ports and code" />
+            <TextBlock Text="{Binding SignatureText}" Opacity="0.75" VerticalAlignment="Center"
+                       ToolTip.Tip="process() gets the inputs as its parameters and returns the outputs - change them in the node's Signature parameter" />
+        </DockPanel>
 
         <!-- Foreign code: the same review as in the parameter panel - here the whole code is in view. -->
         <Border Grid.Row="1" IsVisible="{Binding Code.NeedsApproval}" BorderBrush="#E0A030" BorderThickness="1"

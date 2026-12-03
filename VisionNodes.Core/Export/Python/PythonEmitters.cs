@@ -95,8 +95,20 @@ internal static class PythonEmitters
             string inputs = string.Join(", ", signature.Inputs.Select(p => $"{String(p.Name)}: ({e.In(PythonNode.PortId(p))}, {String(p.Type.ToString())})"));
             string outputs = string.Join(", ", signature.Outputs.Select(p => $"({String(p.Name)}, {String(p.Type.ToString())})"));
             string targets = string.Join(", ", signature.Outputs.Select(p => e.Out(PythonNode.PortId(p))));
-            e.Line($"{targets}{(signature.Outputs.Count == 1 ? "," : "")} = _python_node({code}, {{{inputs}}}, [{outputs}], {Bool(n.Colors == ColorOrder.Rgb)})");
+            // The panel's values of the code's variables - also those equal to the code's, so the script shows them all.
+            string variables = string.Join(", ", n.Variables.Select(v => $"{String(v.Name)}: {VariableLiteral(n.ValueOf(v))}"));
+            e.Line($"{targets}{(signature.Outputs.Count == 1 ? "," : "")} = _python_node({code}, {{{inputs}}}, [{outputs}], " +
+                   $"{Bool(n.Colors == ColorOrder.Rgb)}{(variables.Length > 0 ? $", {{{variables}}}" : "")})");
         });
+
+    /// <summary>A code variable's value as a Python literal: 2.5, 50, True, "otsu".</summary>
+    private static string VariableLiteral(object value) => value switch
+    {
+        double d => Float(d),
+        long l => Int(l),
+        bool b => Bool(b),
+        _ => String((string)value)
+    };
 
     // ---- data set ----
 

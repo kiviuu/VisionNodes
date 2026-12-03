@@ -78,9 +78,14 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
 
         // One editor ViewModel per [Param] property, in declaration order. A group's name is a parameter too:
         // when it changes, the header must follow (Title reads it).
-        Action changed = node is GroupNode
-            ? () => { parameterChanged(); OnPropertyChanged(nameof(Title)); }
-            : parameterChanged;
+        // A Python node's code declares the variables its panel shows: after any change (the code above all) their
+        // editors follow - new declarations get new editors.
+        Action changed = node switch
+        {
+            GroupNode => () => { parameterChanged(); OnPropertyChanged(nameof(Title)); },
+            PythonNode => () => { parameterChanged(); RefreshCodeVariables(); },
+            _ => parameterChanged
+        };
         // A reroute point's only parameter (what it carries) is fixed by its wire: nothing for the panel.
         Parameters = node is RerouteNode
             ? []
@@ -210,6 +215,14 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     public bool IsFailed => Status == NodeStatus.Failed;
     public bool IsSkipped => Status == NodeStatus.Skipped;
     public bool IsBypassStatus => Status == NodeStatus.Bypassed;
+
+    private void RefreshCodeVariables()
+    {
+        foreach (CodeVariablesParameterViewModel variables in Parameters.OfType<CodeVariablesParameterViewModel>())
+        {
+            variables.Refresh();
+        }
+    }
 
     /// <summary>Refreshes all parameter editors after the node was changed from code.</summary>
     public void ReloadParameters()

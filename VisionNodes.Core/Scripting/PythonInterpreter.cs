@@ -129,7 +129,7 @@ public sealed record PythonInterpreter(string Path, string Executable, IReadOnly
               $"Python isolated. To fix it, {InstallAdvice("--ignore-installed " + package)} - or use a venv " +
               "(help page of the Python node: \"When something does not work\")."
             : $"'{module}' is not installed in the interpreter of Python nodes ({Path}). To fix it, {InstallAdvice(package)} " +
-              "- then press Check again in Tools > Python nodes.";
+              $"- then press Check again in Tools > Python nodes{(ExternallyManaged ? "" : $" (or type {package} there and press Install)")}.";
     }
 
     /// <summary>Runs the interpreter once to find out what it is (a few seconds: it imports numpy and scikit-image).</summary>

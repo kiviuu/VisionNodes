@@ -21,9 +21,15 @@ internal static class PythonEnvironment
     private static readonly Lazy<(string? Executable, string? Problem)> FoundForNodes =
         new(() => Find("import numpy; print(numpy.__version__)", "numpy"));
 
+    /// <summary>The built-in examples of the Python node use scikit-image (and SciPy, which it needs).</summary>
+    private static readonly Lazy<(string? Executable, string? Problem)> FoundForExamples =
+        new(() => Find("import numpy, scipy, skimage; print(skimage.__version__)", "numpy / scipy / scikit-image"));
+
     public static string? NodeExecutable => FoundForNodes.Value.Executable;
 
     public static string? NodeSkipReason => FoundForNodes.Value.Problem;
+
+    public static string? ScikitImageSkipReason => FoundForExamples.Value.Problem;
 
     public static string? Executable => Found.Value.Executable;
 
@@ -80,6 +86,30 @@ public sealed class PythonTheoryAttribute : TheoryAttribute
     public PythonTheoryAttribute()
     {
         if (PythonEnvironment.SkipReason is { } reason)
+        {
+            Skip = reason;
+        }
+    }
+}
+
+/// <summary>A [Theory] for the Python node's scikit-image examples: skipped without numpy, scipy and scikit-image.</summary>
+public sealed class ScikitImageTheoryAttribute : TheoryAttribute
+{
+    public ScikitImageTheoryAttribute()
+    {
+        if (PythonEnvironment.ScikitImageSkipReason is { } reason)
+        {
+            Skip = reason;
+        }
+    }
+}
+
+/// <summary>A [Fact] for the Python node's scikit-image examples: skipped without numpy, scipy and scikit-image.</summary>
+public sealed class ScikitImageFactAttribute : FactAttribute
+{
+    public ScikitImageFactAttribute()
+    {
+        if (PythonEnvironment.ScikitImageSkipReason is { } reason)
         {
             Skip = reason;
         }

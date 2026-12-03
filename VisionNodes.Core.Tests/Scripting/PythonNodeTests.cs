@@ -218,6 +218,52 @@ public sealed class PythonNodeTests
         Assert.Contains("-m pip install no_such_package_xyz", message);
     }
 
+    [Fact]
+    public void AnOptionalInput_IsMarkedWithAQuestionMark_OnInputsOnly()
+    {
+        PythonSignature signature = PythonSignature.Parse("image: Gray, mask: Mask?, extra? -> result: Image");
+
+        Assert.Equal([false, true, true], signature.Inputs.Select(p => p.Optional));
+        Assert.Equal(PythonPortType.Image, signature.Inputs[2].Type); // "extra?" - no type: an Image
+        Assert.Equal("image: Gray, mask: Mask?, extra: Image? -> result: Image", signature.ToString());
+        Assert.Contains("an output cannot be optional", Assert.Throws<FormatException>(() => PythonSignature.Parse("image -> result: Image?")).Message);
+
+        var node = new PythonNode { Signature = "image: Gray, mask: Mask? -> result: Image" };
+        Assert.Equal([false, true], node.Inputs.Select(p => p.Optional));
+    }
+
+    [Fact]
+    public void MakingAnInputOptional_KeepsItsWire()
+    {
+        var graph = new Graph();
+        var source = graph.AddNode(new PythonNode { Signature = "-> a: Mask" });
+        var node = graph.AddNode(new PythonNode { Signature = "image: Image, mask: Mask -> result: Image" });
+        Assert.True(graph.Connect(source.Id, "a.mask", node.Id, "mask.mask").IsSuccess);
+
+        node.Signature = "image: Image, mask: Mask? -> result: Image";
+        graph.DisconnectMissingPorts();
+
+        Assert.NotNull(graph.GetInputConnection(node.Id, "mask.mask")); // the same port: only "may stay open" changed
+    }
+
+    [PythonNodeFact]
+    public void AnOptionalInputLeftOpen_IsNone_InTheCode()
+    {
+        PythonNode node = PythonNodeTestRuntime.Node("image: Gray, mask: Mask?, k: Number? -> result: Image, open: Number", """
+            def process(image, mask, k):
+                return image, float((mask is None) + (k is None))
+            """);
+        var graph = new Graph();
+        graph.AddNode(node);
+        var source = graph.AddNode(new ConstantNode(PortType.GrayImage, new Mat(4, 4, MatType.CV_8UC1, Scalar.All(9))));
+        Assert.True(graph.Connect(source.Id, "out", node.Id, "image.gray").IsSuccess);
+
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+
+        Assert.True(cache.GetOutcome(node.Id)!.Status == NodeStatus.Succeeded, cache.GetOutcome(node.Id)!.Message);
+        Assert.Equal(2, cache.GetNumber(node.Id, "open.number")); // both optional inputs: None
+    }
+
     [PythonNodeFact]
     public void WhatTheCodePrints_IsShownOnTheNode()
     {

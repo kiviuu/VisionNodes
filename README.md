@@ -117,14 +117,17 @@ The list below is what already works in the app. It is kept up to date with ever
 ### Python nodes (scikit-image)
 
 * [x] Python node: your own code (numpy, scikit-image) as a step - process() gets the inputs as arrays, returns the outputs
-* [x] Configurable ports from a signature, e.g. `image: Gray -> mask: Mask, count: Number` (Image, Gray, Mask, Labels, Number)
+* [x] Configurable ports from a signature, e.g. `image: Gray -> mask: Mask, count: Number` (Image, Gray, Mask, Labels, Number); optional inputs `mask: Mask?` (None when not connected)
+* [x] The code's variables in the parameters, like public fields in Unity: `sigma: float = 2.0  # 0..10` becomes a slider (also int, bool, str with choices)
 * [x] What the code prints (and Python's warnings) is shown on the node, also next to an error - print debugging works
+* [x] Built-in scikit-image examples in the editor: Otsu + clean-up, SLIC, watershed, skeleton, CLAHE, measuring objects
 * [x] A large code editor (Open editor...): line numbers, colours, Python indentation, brackets that close themselves, search, the node's result live, a jump to the line of an error
 * [x] Isolated execution: a separate worker process with time, memory and output limits, no network, a guard inside Python
 * [x] The operating system's sandbox: Windows Low Integrity / AppContainer, Linux bubblewrap, macOS sandbox-exec
 * [x] Every Python node shows its isolation: a shield in the colour of the sandbox's strength, with what it protects
 * [x] Code from projects, templates or the clipboard runs only after it is reviewed and approved (by its SHA-256)
 * [x] Tools > Python nodes: the notice about the risks, interpreters found automatically (without running them), the sandbox
+* [x] Installing missing packages from the app (pip, after confirming the exact command; plain package names only)
 * [x] Exported to Python with the same conversions as in the app (golden-tested)
 
 ### Quality
