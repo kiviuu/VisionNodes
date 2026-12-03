@@ -163,6 +163,28 @@ public sealed class PythonNode : Node
 
     private static readonly string DefaultCodeHash = PythonCodeTrust.Hash(DefaultCode);
 
+    /// <summary>How many of the last printed lines the node shows - it is 150 px wide, not a console.</summary>
+    public const int PrintedLines = 12;
+
+    private const int PrintedLineLength = 200;
+
+    /// <summary>
+    /// What the code printed, as the node shows it: the LAST lines (while trying things out, the latest print is the
+    /// one that matters; a print in a loop must not push the node off the screen), long lines cut. Null: nothing.
+    /// </summary>
+    public static string? PrintedTail(string printed)
+    {
+        string[] lines = printed.ReplaceLineEndings("\n").TrimEnd().Split('\n');
+        if (lines is [""])
+        {
+            return null;
+        }
+        IEnumerable<string> shown = lines.TakeLast(PrintedLines)
+            .Select(line => line.Length > PrintedLineLength ? line[..PrintedLineLength] + "..." : line);
+        string header = lines.Length > PrintedLines ? $"Printed (last {PrintedLines} lines):" : "Printed:";
+        return $"{header}\n{string.Join('\n', shown)}";
+    }
+
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
         if (ParsedSignature is not { } signature)
@@ -198,9 +220,12 @@ public sealed class PythonNode : Node
                 string trace = ex.PythonTraceback.Trim();
                 string? fix = runtime.Interpreter?.ExplainMissingModule(ex.Message);
                 string message = fix is null ? ex.Message : $"{ex.Message}\n{fix}";
-                throw new InvalidOperationException(trace.Length == 0 ? message : $"{message}\n{trace}");
+                message = trace.Length == 0 ? message : $"{message}\n{trace}";
+                // What it printed before failing is often the best clue (print debugging) - after the error itself.
+                throw new InvalidOperationException(PrintedTail(ex.Printed) is { } printed ? $"{message}\n{printed}" : message);
             }
         }
+        outputs.Note = PrintedTail(result.Printed);
 
         // The worker's results belong to this method until registered: one failure releases them all.
         int registered = 0;

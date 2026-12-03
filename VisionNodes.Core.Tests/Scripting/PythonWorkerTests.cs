@@ -90,6 +90,26 @@ public sealed class PythonWorkerTests : IDisposable
     }
 
     [PythonNodeFact]
+    public void WhatWasPrintedBeforeAnError_ComesWithTheError()
+    {
+        var error = Assert.Throws<PythonCodeException>(() => Run("""
+            def process(image):
+                print("shape", image.shape)
+                raise ValueError("bad")
+            """));
+        Assert.Contains("shape (20, 30, 3)", error.Printed);
+    }
+
+    [PythonNodeFact]
+    public void PrintsDoNotCarryOver_ToTheNextCall()
+    {
+        Assert.Throws<PythonCodeException>(() => Run("def process(image):\n    print('first')\n    raise ValueError()\n"));
+
+        using DisposableResult result = Disposing(Run("def process(image):\n    print('second')\n    return image\n"));
+        Assert.DoesNotContain("first", result.Printed);
+    }
+
+    [PythonNodeFact]
     public void AnException_IsANodeError_WithTheUsersLine()
     {
         var error = Assert.Throws<PythonCodeException>(() => Run("""

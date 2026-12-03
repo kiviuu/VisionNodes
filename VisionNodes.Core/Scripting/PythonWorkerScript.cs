@@ -299,7 +299,7 @@ def _from_python(value, spec, rgb):
         return {"kind": "number", "value": value}, None
     return {"kind": "array", "dtype": value.dtype.str, "shape": list(value.shape)}, value.tobytes()
 
-def _run(header, blobs):
+def _run(header, blobs, printed):
     rgb = header.get("rgb", True)
     inputs, index = {}, 0
     for spec in header["inputs"]:
@@ -308,7 +308,6 @@ def _run(header, blobs):
             blob = blobs[index]
             index += 1
         inputs[spec["name"]] = _to_python(spec, blob, rgb)
-    printed = io.StringIO()
     with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
         result = _function(header["code"])(**inputs)
     outputs = header["outputs"]
@@ -324,14 +323,15 @@ def _run(header, blobs):
 _send({"ready": True, "python": sys.version.split()[0], "numpy": np.__version__, "skimage": SKIMAGE})
 while True:
     request, request_blobs = _receive()
+    printed = io.StringIO()  # out here: what was printed before an error is reported with the error too
     try:
-        response, response_blobs = _run(request, request_blobs)
+        response, response_blobs = _run(request, request_blobs, printed)
     except BaseException as error:  # also SystemExit, KeyboardInterrupt from the user's code: report, keep serving
         lines = traceback.format_exception(type(error), error, error.__traceback__)
         # Only the user's frames: the worker's own lines are noise for the person reading the message.
         user = [l for l in lines if "<node code>" in l or not l.startswith("  File ")]
         response, response_blobs = {"ok": False, "error": f"{type(error).__name__}: {error}",
-                                     "traceback": "".join(user)[-20000:]}, []
+                                     "traceback": "".join(user)[-20000:], "printed": printed.getvalue()[-20000:]}, []
     _send(response, response_blobs)
 """";
 }

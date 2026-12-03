@@ -219,6 +219,59 @@ public sealed class PythonNodeTests
     }
 
     [PythonNodeFact]
+    public void WhatTheCodePrints_IsShownOnTheNode()
+    {
+        PythonNode node = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature, """
+            def process(image):
+                print("mean", image.mean())
+                return image
+            """);
+
+        using EvaluationCache cache = Evaluate(node, out _);
+
+        NodeOutcome outcome = cache.GetOutcome(node.Id)!;
+        Assert.Equal(NodeStatus.Succeeded, outcome.Status);
+        Assert.Equal("Printed:\nmean 50.0", outcome.Message);
+    }
+
+    [PythonNodeFact]
+    public void WhatTheCodePrintedBeforeAnError_IsInTheNodesError_AfterIt()
+    {
+        PythonNode node = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature, "def process(image):\n    print('got here')\n    return image / undefined_name\n");
+
+        using EvaluationCache cache = Evaluate(node, out _);
+
+        string message = cache.GetOutcome(node.Id)!.Message!;
+        Assert.StartsWith("NameError", message);
+        Assert.EndsWith("Printed:\ngot here", message);
+    }
+
+    [PythonNodeFact]
+    public void CodeThatPrintsNothing_LeavesTheNodeWithoutAMessage()
+    {
+        PythonNode node = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature, "def process(image):\n    return image\n");
+
+        using EvaluationCache cache = Evaluate(node, out _);
+
+        Assert.Null(cache.GetOutcome(node.Id)!.Message);
+    }
+
+    [Fact]
+    public void ThePrintedText_ShowsTheLastLines_Cut()
+    {
+        Assert.Null(PythonNode.PrintedTail(""));
+        Assert.Null(PythonNode.PrintedTail("\r\n \n"));
+        Assert.Equal("Printed:\na\nb", PythonNode.PrintedTail("a\r\nb\n"));
+
+        string many = string.Join("\n", Enumerable.Range(1, 30).Select(i => $"line {i}"));
+        string tail = PythonNode.PrintedTail(many)!;
+        Assert.StartsWith($"Printed (last {PythonNode.PrintedLines} lines):\nline 19\n", tail);
+        Assert.EndsWith("\nline 30", tail);
+
+        Assert.Equal($"Printed:\n{new string('x', 200)}...", PythonNode.PrintedTail(new string('x', 500)));
+    }
+
+    [PythonNodeFact]
     public void ReturningNothing_FailsTheNode()
     {
         PythonNode node = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature, "def process(image):\n    pass\n");

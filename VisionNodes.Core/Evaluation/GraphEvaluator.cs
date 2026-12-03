@@ -261,7 +261,7 @@ public static class GraphEvaluator
             DisposeAll(outputs);
             return Finished(NodeStatus.Failed, error, duration: duration);
         }
-        return Finished(NodeStatus.Succeeded, null, outputs.Values, duration);
+        return Finished(NodeStatus.Succeeded, outputs.Note, outputs.Values, duration);
 
         // Local function: captures node, bindings and cache from the enclosing method,
         // so the three exits above stay one-liners.

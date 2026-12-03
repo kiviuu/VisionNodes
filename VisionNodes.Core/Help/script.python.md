@@ -27,7 +27,8 @@ image: Image, mask: Mask -> result: Image, count: Number
 - **Colour order**: RGB by default - the order of scikit-image. Colour images are converted on the way in and back on the way out. Choose BGR for code that uses OpenCV (cv2).
 - Results are converted to the output's type: floats in 0..1 (scikit-image's usual result, e.g. of `filters.sobel`) are scaled to 0..255, other values are clipped to 0..255; `bool` becomes 0 / 255.
 - Every call gets fresh copies of the inputs: changing them in place changes nothing elsewhere.
-- What the code prints is not shown (yet); an exception fails the node with its message and the lines of your code it went through.
+- What the code prints (`print`, and warnings of numpy or scikit-image) is shown on the node under **Printed** - its last 12 lines, so a print in a loop does not cover the editor.
+- An exception fails the node with its message, the lines of your code it went through and what the code printed before it - print debugging works.
 
 ## Example: scikit-image
 ```
