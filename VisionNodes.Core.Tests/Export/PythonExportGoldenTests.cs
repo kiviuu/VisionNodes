@@ -507,6 +507,7 @@ public sealed class PythonGoldenFixture : IDisposable
                 spec.loader.exec_module(module)
                 inputs = [read_input(p) for p in sorted(case.glob("in_*"))]
                 results = module.pipeline(*inputs)
+                results.pop("dataset", None)  # the Dataset node's inputs for the data set writer, not one of its outputs
                 for i, value in enumerate(results.values()):
                     if value is None:
                         (out / f"{i}.none").write_text("")

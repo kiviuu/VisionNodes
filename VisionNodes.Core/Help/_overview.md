@@ -83,12 +83,12 @@ Turns nodes into a ready-to-run Python script - e.g. to prepare training data wi
 - **Export**: select nodes and press Ctrl+Shift+E (or right-click > Export to Python..., or File > Export to Python...). With nothing selected: the whole graph - or, inside a group, the whole group.
 - **The window** shows the script: **Copy** puts it on the clipboard, **Save .py...** writes a file. **Command line** adds a main() that runs it on a file or a folder.
 - **What the script contains**: def pipeline(...), one block per node in the order the app computes them, each under a comment with the node's name. Wires that enter the selection (or a Load image / Image folder in it) are its parameters; it returns a dict - the Output node's image plus every number and table (as a batch run saves them), or the wires that leave the selection. Every group is a function of its own.
-- **From the command line**: python pipeline.py photos -o results processes every image of the folder like a batch run: the Output node's file name pattern and format, measurements.csv for the numbers, one CSV per table.
+- **From the command line**: python pipeline.py photos -o results processes every image of the folder like a batch run: the Output node's file name pattern and format, measurements.csv for the numbers, one CSV per table. With a Dataset node it also writes the training data set (--dataset folder): the same train / val split and the same YOLO / COCO files as the app.
 - **What it needs**: pip install numpy opencv-contrib-python==4.14.0.94. The contrib package holds the extra modules (thinning, saliency, SSIM).
 
 **The same results.** Every node's translation uses the same OpenCV functions with the same arguments and the same rounding as the app, and is tested against the app - every node type, with every choice of its options - pixel by pixel. Tested with: Python 3.13.5, numpy 2.5.5, opencv-contrib-python 4.14.0.94 (OpenCV 4.14, the same as the app). Another OpenCV version may give slightly different results: its algorithms change between versions.
 
-**Steps that may differ.** A step whose result may differ even with these versions is highlighted in orange in the export window and marked with a NOTE comment in the code. At present there are none: every node gives the same pixels and numbers.
+**Steps that may differ.** A step whose result may differ even with these versions is highlighted in orange in the export window and marked with a NOTE comment in the code. At present there are none: every node gives the same pixels and numbers. The one step marked is outside the nodes: the augmented copies a Dataset node writes from the command line (in the tests they are identical too, but they are not guaranteed to be on every machine).
 
 One difference in behaviour: where the app shows a red (failed) node and goes on with the other branches, the script stops with the error.
 

@@ -792,6 +792,304 @@ internal static class PythonHelpers
                 return capture
             """");
 
+        // ---- the data set writer (the command line part, like the app's batch run) ----
+
+        Add("_DotNetRandom", """"
+            class _DotNetRandom:
+                """.NET's System.Random(seed): the same numbers as the app, which plans the train / val split and draws
+                the augmentation with it. The seeded algorithm is Knuth's subtractive generator, kept unchanged by .NET;
+                C#'s int arithmetic wraps at 32 bits, so every step here does too."""
+
+                _MBIG = 2147483647
+
+                def __init__(self, seed):
+                    def i32(v):
+                        return (v + 2 ** 31) % 2 ** 32 - 2 ** 31
+                    subtraction = 2147483647 if seed == -2147483648 else abs(seed)
+                    mj = i32(161803398 - subtraction)
+                    table = [0] * 56
+                    table[55] = mj
+                    mk, ii = 1, 0
+                    for _ in range(1, 55):
+                        ii += 21
+                        if ii >= 55:
+                            ii -= 55
+                        table[ii] = mk
+                        mk = i32(mj - mk)
+                        if mk < 0:
+                            mk = i32(mk + self._MBIG)
+                        mj = table[ii]
+                    for _ in range(1, 5):
+                        for i in range(1, 56):
+                            n = i + 30
+                            if n >= 55:
+                                n -= 55
+                            table[i] = i32(table[i] - table[1 + n])
+                            if table[i] < 0:
+                                table[i] = i32(table[i] + self._MBIG)
+                    self._table, self._next, self._nextp = table, 0, 21
+
+                def _sample(self):
+                    self._next = 1 if self._next + 1 >= 56 else self._next + 1
+                    self._nextp = 1 if self._nextp + 1 >= 56 else self._nextp + 1
+                    value = self._table[self._next] - self._table[self._nextp]
+                    value = (value + 2 ** 31) % 2 ** 32 - 2 ** 31
+                    if value == self._MBIG:
+                        value -= 1
+                    if value < 0:
+                        value += self._MBIG
+                    self._table[self._next] = value
+                    return value * (1.0 / self._MBIG)
+
+                def next_double(self):
+                    return self._sample()
+
+                def next(self, max_value):
+                    return int(self._sample() * max_value)
+            """");
+
+        Add("_plan_split", """"
+            def _plan_split(count, percent, keep_together, seed):
+                """Which items go to validation (True), as the app plans it: groups of keep_together consecutive items,
+                exactly round(groups * percent / 100) of them shuffled into val, never an empty side."""
+                groups = (count + keep_together - 1) // keep_together
+                validation = math.floor(groups * min(max(percent, 0), 100) / 100 + 0.5)  # C#: round half away from zero
+                if percent > 0 and validation == 0 and groups > 1:
+                    validation = 1
+                validation = min(validation, max(groups - 1, 0))
+                order = list(range(groups))
+                random = _DotNetRandom(seed)
+                for i in range(groups - 1, 0, -1):  # Fisher-Yates
+                    j = random.next(i + 1)
+                    order[i], order[j] = order[j], order[i]
+                in_validation = set(order[:validation])
+                return [i // keep_together in in_validation for i in range(count)]
+            """", ["_DotNetRandom"], ["import math"]);
+
+        Add("_copy_seed", """"
+            def _copy_seed(seed, index, copy):
+                """The seed of augmented copy number `copy` of item `index` (SplitMix64's mixing, 64-bit like the app)."""
+                mask = 0xFFFFFFFFFFFFFFFF
+                x = ((seed & 0xFFFFFFFF) * 0x9E3779B97F4A7C15 ^ (index & 0xFFFFFFFF) * 0xC2B2AE3D27D4EB4F
+                     ^ (copy & 0xFFFFFFFF) * 0x165667B19E3779F9) & mask
+                x ^= x >> 33
+                x = (x * 0xFF51AFD7ED558CCD) & mask
+                x ^= x >> 33
+                return x & 0x7FFFFFFF
+            """");
+
+        Add("_augment", """"
+            def _augment(image, labels_per_class, settings, seed):
+                """An augmented copy of the image and of every label map (None stays None), all moved by the same
+                transform - the app's Augmentation.Apply step by step, with the same OpenCV functions."""
+                random = _DotNetRandom(seed)
+
+                def spread(limit):
+                    return 0.0 if limit <= 0 else (random.next_double() * 2 - 1) * limit
+
+                height, width = image.shape[:2]
+                flip = settings["flip"] and random.next_double() < 0.5
+                angle = spread(settings["rotate"])
+                scale = 1 + spread(settings["zoom"]) / 100
+                shift_x = spread(settings["shift"]) / 100 * width
+                shift_y = spread(settings["shift"]) / 100 * height
+                brightness = spread(settings["brightness"])
+                contrast = 1 + spread(settings["contrast"]) / 100
+                saturation = 1 + spread(settings["saturation"]) / 100
+                hue = spread(settings["hue"])
+                blur = 0.0 if settings["blur"] <= 0 else random.next_double() * settings["blur"]
+                noise = 0.0 if settings["noise"] <= 0 else random.next_double() * settings["noise"]
+
+                # Geometry: one affine transform for the image and every label map; black / label 0 outside.
+                matrix = None
+                if flip or angle != 0 or scale != 1 or shift_x != 0 or shift_y != 0:
+                    matrix = cv2.getRotationMatrix2D(((width - 1) / 2, (height - 1) / 2), angle, scale)
+                    matrix[0, 2] += shift_x
+                    matrix[1, 2] += shift_y
+                    if flip:
+                        matrix[0, :] = -matrix[0, :]
+                        matrix[0, 2] += width - 1
+
+                def warp(source, interpolation):
+                    if matrix is None:
+                        return source.copy()
+                    return cv2.warpAffine(source, matrix, (width, height), flags=interpolation,
+                                          borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+
+                result = warp(image, cv2.INTER_LINEAR)
+                moved_labels = []
+                for labels in labels_per_class:
+                    if labels is None:
+                        moved_labels.append(None)
+                        continue
+                    moved = warp(labels, cv2.INTER_NEAREST)
+                    if settings["min_visible"] > 0:
+                        # Objects mostly pushed out of the picture lose their label.
+                        names, counts = np.unique(labels[labels > 0], return_counts=True)
+                        before = dict(zip(names.tolist(), counts.tolist()))
+                        names, counts = np.unique(moved[moved > 0], return_counts=True)
+                        dropped = [n for n, c in zip(names.tolist(), counts.tolist())
+                                   if c < before.get(n, 0) * scale * scale * settings["min_visible"] / 100]
+                        if dropped:
+                            moved[np.isin(moved, dropped)] = 0
+                    moved_labels.append(moved)
+
+                # Colour and quality, in the app's order.
+                if contrast != 1 or brightness != 0:
+                    result = _convert_scale(result, contrast, brightness + 128 * (1 - contrast))
+                if result.ndim == 3 and result.shape[2] >= 3 and (saturation != 1 or hue != 0):
+                    bgr = cv2.cvtColor(result, cv2.COLOR_BGRA2BGR) if result.shape[2] == 4 else result
+                    h, s, v = cv2.split(cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV))
+                    if hue != 0:
+                        shifted = h.astype(np.int16) + (round(hue / 2) + 180)  # round(): half to even, like C# Math.Round
+                        shifted[shifted >= 180] -= 180
+                        shifted[shifted >= 180] -= 180
+                        h = shifted.astype(np.uint8)
+                    if saturation != 1:
+                        s = _convert_scale(s, saturation)
+                    bgr = cv2.cvtColor(cv2.merge([h, s, v]), cv2.COLOR_HSV2BGR)
+                    result = cv2.merge([*cv2.split(bgr), result[:, :, 3]]) if result.shape[2] == 4 else bgr
+                if blur >= 0.3:
+                    result = cv2.GaussianBlur(result, (0, 0), blur)
+                if noise > 0:
+                    values = result.astype(np.float32)
+                    gaussian = np.empty_like(values)
+                    cv2.setRNGSeed((seed & 0xFFFFFFFF) % 2147483647 + 1)
+                    cv2.randn(gaussian, (0.0,) * 4, (noise,) * 4)
+                    result = np.clip(np.rint(values + gaussian), 0, 255).astype(np.uint8)
+                return result, moved_labels
+            """", ["_DotNetRandom", "_convert_scale"]);
+
+        Add("_yolo_number", """"
+            def _yolo_number(value):
+                """A YOLO coordinate as the app writes it (.NET "0.######"): 15 significant digits, then at most six
+                decimals rounded half away from zero, no trailing zeros."""
+                value = min(max(value, 0.0), 1.0)
+                rounded = Decimal(format(value, ".15g")).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+                return format(rounded, "f").rstrip("0").rstrip(".") or "0"
+            """", imports: ["from decimal import Decimal, ROUND_HALF_UP"]);
+
+        Add("_DatasetWriter", """"
+            class _DatasetWriter:
+                """Writes a training data set like the app's batch run: images/train|val, YOLO .txt files and data.yaml or
+                COCO annotations/instances_*.json, augmented copies of training images, merged with earlier runs."""
+
+                SPLITS = ("train", "val")
+                IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp")
+
+                def __init__(self, folder, coco, polygons, classes, extension, copies, augment, seed):
+                    self.folder, self.coco, self.polygons, self.classes = Path(folder), coco, polygons, classes
+                    self.extension, self.copies, self.augment, self.seed = extension, copies, augment, seed
+                    self.entries = []
+                    self.existing = {}
+                    for split in self.SPLITS:
+                        (self.folder / "images" / split).mkdir(parents=True, exist_ok=True)
+                        if not coco:
+                            (self.folder / "labels" / split).mkdir(parents=True, exist_ok=True)
+                    if coco:
+                        (self.folder / "annotations").mkdir(parents=True, exist_ok=True)
+                        for split in self.SPLITS:
+                            path = self._coco_path(split)
+                            self.existing[split] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+                def _coco_path(self, split):
+                    return self.folder / "annotations" / f"instances_{split}.json"
+
+                def write(self, index, stem, image, labels_per_class, split):
+                    """One item: its image and annotations, and for a training item its augmented copies."""
+                    self._remove_earlier(stem, self.folder / "images" / split / (stem + self.extension))
+                    self._write_image(index, 0, split, stem, image, labels_per_class)
+                    if split == "train" and self.augment is not None:
+                        for copy in range(1, self.copies + 1):
+                            copy_image, copy_labels = _augment(image, labels_per_class, self.augment,
+                                                               _copy_seed(self.seed, index, copy))
+                            self._write_image(index, copy, split, f"{stem}_aug{copy}", copy_image, copy_labels)
+
+                def _write_image(self, index, copy, split, stem, image, labels_per_class):
+                    objects = _dataset_objects(labels_per_class, self.polygons)
+                    path = self.folder / "images" / split / (stem + self.extension)
+                    _write_image(path, image)
+                    height, width = image.shape[:2]
+                    if not self.coco:
+                        lines = []
+                        for class_index, (x, y, w, h), _, outlines in objects:
+                            if self.polygons:
+                                numbers = [n for px, py in outlines[0].reshape(-1, 2).tolist()
+                                           for n in (_yolo_number(px / width), _yolo_number(py / height))]
+                            else:
+                                numbers = [_yolo_number((x + w / 2) / width), _yolo_number((y + h / 2) / height),
+                                           _yolo_number(w / width), _yolo_number(h / height)]
+                            lines.append(" ".join([str(class_index), *numbers]) + "\n")
+                        label_path = self.folder / "labels" / split / (stem + ".txt")
+                        label_path.write_text("".join(lines), encoding="utf-8", newline="")
+                        objects = []
+                    self.entries.append((index, copy, split, path.name, width, height, objects))
+
+                def _remove_earlier(self, stem, image_path):
+                    """What an earlier run left of this item: the other split, another format, old augmented copies."""
+                    copy_name = re.compile(re.escape(stem) + r"_aug\d+$", re.IGNORECASE)
+                    for split in self.SPLITS:
+                        for extension in self.IMAGE_EXTENSIONS:
+                            path = self.folder / "images" / split / (stem + extension)
+                            if path != image_path and path.exists():
+                                path.unlink()
+                        labels = self.folder / "labels" / split
+                        if (labels / (stem + ".txt")).exists():
+                            (labels / (stem + ".txt")).unlink()
+                        for folder in (self.folder / "images" / split, labels):
+                            if folder.is_dir():
+                                for file in folder.glob(stem + "_aug*"):
+                                    if copy_name.match(file.stem):
+                                        file.unlink()
+
+                def finish(self):
+                    """After the run: data.yaml (YOLO) or the merged COCO files."""
+                    if not self.coco:
+                        names = "".join(f"  {i}: '{name.replace(chr(39), chr(39) * 2)}'\n" for i, name in enumerate(self.classes))
+                        (self.folder / "data.yaml").write_text(
+                            "# Created by VisionNodes. Train with e.g.: yolo detect train data=data.yaml model=yolo11n.pt\n"
+                            "train: images/train\nval: images/val\nnames:\n" + names, encoding="utf-8", newline="")
+                        return
+                    replaced = {Path(e[3]).stem.lower() for e in self.entries if e[1] == 0}
+                    for split in self.SPLITS:
+                        entries = sorted((e for e in self.entries if e[2] == split), key=lambda e: (e[0], e[1]))
+                        existing = self.existing[split]
+                        if not entries and existing is None:
+                            continue
+                        self._coco_path(split).write_text(
+                            json.dumps(self._coco(existing, entries, replaced), indent=2), encoding="utf-8")
+
+                def _coco(self, existing, entries, replaced):
+                    def is_replaced(stem):
+                        match = re.match(r"^(?P<stem>.+)_aug\d+$", stem)
+                        return stem.lower() in replaced or (match is not None and match["stem"].lower() in replaced)
+
+                    images, annotations, kept = [], [], set()
+                    next_image, next_annotation = 1, 1
+                    for image in (existing or {}).get("images", []):
+                        next_image = max(next_image, image.get("id", 0) + 1)
+                        if not is_replaced(Path(image.get("file_name", "")).stem):
+                            images.append(image)
+                            kept.add(image.get("id"))
+                    for annotation in (existing or {}).get("annotations", []):
+                        next_annotation = max(next_annotation, annotation.get("id", 0) + 1)
+                        if annotation.get("image_id") in kept:
+                            annotations.append(annotation)
+                    for _, _, _, file_name, width, height, objects in entries:
+                        image_id, next_image = next_image, next_image + 1
+                        images.append({"id": image_id, "file_name": file_name, "width": width, "height": height})
+                        for class_index, (x, y, w, h), area, outlines in objects:
+                            annotation = {"id": next_annotation, "image_id": image_id, "category_id": class_index + 1,
+                                          "bbox": [x, y, w, h], "area": area, "iscrowd": 0}
+                            if self.polygons:
+                                annotation["segmentation"] = [o.reshape(-1).tolist() for o in outlines]
+                            annotations.append(annotation)
+                            next_annotation += 1
+                    return {"info": {"description": "Created by VisionNodes"}, "images": images, "annotations": annotations,
+                            "categories": [{"id": i + 1, "name": n, "supercategory": "none"} for i, n in enumerate(self.classes)]}
+            """", ["_dataset_objects", "_augment", "_copy_seed", "_yolo_number", "_write_image"],
+            ["import json", "import re", "from pathlib import Path"]);
+
         // ---- files (the command line part) ----
 
         Add("_read_image", """"

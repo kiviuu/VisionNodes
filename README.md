@@ -109,6 +109,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] The selection or the whole graph as a standalone Python script (numpy + opencv-contrib-python)
 * [x] Groups exported as functions, an optional command line that processes a file, a folder or a video like the batch run
 * [x] Golden tests: every node type and option is run in Python and compared with the app pixel by pixel
+* [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files
 * [x] Steps whose results may differ slightly are marked in the window and commented in the script
 
 ### Quality
@@ -235,11 +236,9 @@ VisionNodes/
 * No installer or packaged release yet - the app is built from source.
 * No command-line runner yet: batch runs start from the app (the exported Python script can run without it).
 * The live camera source is implemented but switched off until its preview is fluent enough.
-* The Python export computes what the nodes compute; writing a data set (YOLO / COCO files) is done by the app only.
 
 ## Roadmap
 
-* [ ] Python export of the data set writer (split, augmentation, YOLO / COCO files)
 * [ ] Manual correction of the annotations before they are written (remove / add boxes)
 * [ ] Log file for errors
 * [ ] Example projects and screenshots in this README

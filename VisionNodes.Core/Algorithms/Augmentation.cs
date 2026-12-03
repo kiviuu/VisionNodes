@@ -204,7 +204,9 @@ public static class Augmentation
             using var floats = new Mat();
             image.ConvertTo(floats, MatType.CV_32FC(image.Channels()));
             using var gaussian = new Mat(image.Size(), MatType.CV_32FC(image.Channels()));
-            new RNG((ulong)(uint)seed + 1).Fill(gaussian, DistributionType.Normal, Scalar.All(0), Scalar.All(noise));
+            // 1 .. int.MaxValue: also a valid seed for Python's cv2.setRNGSeed (a C int), so an exported script
+            // draws the same noise.
+            new RNG((ulong)((uint)seed % int.MaxValue) + 1).Fill(gaussian, DistributionType.Normal, Scalar.All(0), Scalar.All(noise));
             Cv2.Add(floats, gaussian, floats);
             floats.ConvertTo(image, image.Type()); // rounds and saturates back to 8 bits
         }
