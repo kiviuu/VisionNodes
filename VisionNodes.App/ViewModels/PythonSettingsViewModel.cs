@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -27,12 +28,15 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
     private readonly IClipboardService _clipboard;
     private readonly IHelpService _help;
     private readonly Func<string, string, string, Task<bool>> _confirm;
+    private readonly IReadOnlyList<string> _projectFolders;
     private (PythonSandboxKind Kind, string? Warning)? _sandbox; // read once per refresh: it reads folder permissions
 
     /// <param name="confirm">Asks a yes / no question (title, message, confirm button) - the dialog belongs to the view.</param>
+    /// <param name="projectFolders">Folders of the recent projects: a venv inside them is found by "Find interpreters".</param>
     public PythonSettingsViewModel(PythonRuntime runtime, IFileDialogService files, IClipboardService clipboard, IHelpService help,
-        Func<string, string, string, Task<bool>> confirm)
+        Func<string, string, string, Task<bool>> confirm, IReadOnlyList<string> projectFolders)
     {
+        _projectFolders = projectFolders;
         _runtime = runtime;
         _files = files;
         _clipboard = clipboard;
@@ -40,6 +44,16 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
         _confirm = confirm;
         _runtime.Changed += OnRuntimeChanged;
         Refresh();
+        StartSearchIfNeeded();
+    }
+
+    /// <summary>Set up, but no interpreter yet: the list is the next thing the user needs - search right away.</summary>
+    private void StartSearchIfNeeded()
+    {
+        if (_runtime.RisksAcknowledged && !HasInterpreter && !HasSearched)
+        {
+            _ = FindInterpretersAsync();
+        }
     }
 
     // ---- the notice ----
@@ -69,6 +83,7 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
             Message = $"The confirmation could not be saved: {ex.Message}";
         }
         Refresh();
+        StartSearchIfNeeded();
     }
 
     [RelayCommand]
@@ -102,6 +117,7 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
     /// <summary>What stops (or limits) Python nodes with this interpreter, or null.</summary>
     public string? InterpreterProblem => _runtime.InterpreterError
         ?? _runtime.Interpreter?.Problem
+        ?? _runtime.Interpreter?.Warning
         ?? (_runtime.Interpreter is { ScikitImage: null }
             ? "scikit-image is not installed: Python nodes run, but code that imports skimage fails."
             : null);
@@ -109,21 +125,74 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
     public bool HasInterpreterProblem => InterpreterProblem is not null;
 
     /// <summary>The pip command that installs what is missing, or null when nothing is.</summary>
-    public string? PipCommand => _runtime.Interpreter is { } python && (python.Numpy is null || python.ScikitImage is null)
-        ? python.PipInstallCommand
-        : null;
+    public string? PipCommand => _runtime.Interpreter is not { } python ? null
+        : python.Numpy is null || python.ScikitImage is null ? python.PipInstallCommand
+        : python.RepairCommand; // their dependencies (e.g. one installed only for the user)
 
     public bool HasPipCommand => PipCommand is not null;
+
+    /// <summary>The interpreters found on this computer (described from their files, none of them started).</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<PythonCandidate> Candidates { get; set; } = [];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(UseSelectedCommand))]
+    public partial PythonCandidate? SelectedCandidate { get; set; }
+
+    /// <summary>A search has run (the list, or "nothing found", is shown).</summary>
+    [ObservableProperty]
+    public partial bool HasSearched { get; set; }
+
+    public bool HasCandidates => Candidates.Count > 0;
+
+    public string CandidatesText => Candidates.Count == 0
+        ? "No Python interpreter was found in the usual places. Install Python (python.org), create a venv " +
+          "(python -m venv) and install numpy and scikit-image into it - or browse for a python executable."
+        : $"Found {Candidates.Count}. Nothing was started to find them: the one you choose is checked by running it. " +
+          "A venv with numpy and scikit-image only is the best choice.";
+
+    /// <summary>
+    /// Looks for interpreters like an IDE does (installation folders, conda, pyenv, venvs in the usual places and next
+    /// to the recent projects, PATH) - reading their files only, see PythonDiscovery.
+    /// </summary>
+    [RelayCommand]
+    private async Task FindInterpretersAsync()
+    {
+        IsBusy = true;
+        Message = "Looking for Python interpreters...";
+        try
+        {
+            Candidates = await Task.Run(() => PythonDiscovery.Find(_projectFolders));
+            SelectedCandidate = Candidates.FirstOrDefault(c => c.HasNumpy);
+            Message = null;
+        }
+        finally
+        {
+            HasSearched = true;
+            IsBusy = false;
+            OnPropertyChanged(nameof(HasCandidates));
+            OnPropertyChanged(nameof(CandidatesText));
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUseSelected))]
+    private Task UseSelectedAsync() => SelectedCandidate is { } candidate ? UseInterpreterAsync(candidate.Path) : Task.CompletedTask;
+
+    private bool CanUseSelected() => SelectedCandidate is not null;
 
     [RelayCommand]
     private async Task ChooseInterpreterAsync()
     {
-        string? path = await _files.OpenPythonInterpreterAsync();
-        if (path is null)
+        if (await _files.OpenPythonInterpreterAsync() is { } path)
         {
-            return;
+            await UseInterpreterAsync(path);
         }
-        await RunBusyAsync($"Examining {path}...", () =>
+    }
+
+    /// <summary>Starts the interpreter once to check it (seconds: it imports numpy) and makes it the one of Python nodes.</summary>
+    private async Task UseInterpreterAsync(string path)
+    {
+        await RunBusyAsync($"Checking {path}...", () =>
         {
             PythonInterpreter python = _runtime.UseInterpreter(path);
             return $"Python {python.Version} is now the interpreter of Python nodes.";
@@ -314,6 +383,10 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
         if (sandbox.Warning is { } warning)
         {
             AppLog.Warning($"Python nodes: {warning}");
+        }
+        if (python.Warning is { } packages)
+        {
+            AppLog.Warning($"Python nodes: {packages}");
         }
     }
 

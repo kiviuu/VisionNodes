@@ -5,6 +5,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:VisionNodes.App.ViewModels"
+        xmlns:scripting="using:VisionNodes.Core.Scripting"
         x:Class="VisionNodes.App.Views.PythonSettingsWindow"
         x:DataType="vm:PythonSettingsViewModel"
         Title="Python nodes"
@@ -71,9 +72,29 @@
                     <TextBlock Text="Interpreter" Classes="section" />
                     <TextBox Text="{Binding InterpreterPath, Mode=OneWay}" Classes="code" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Choose python..." Command="{Binding ChooseInterpreterCommand}" />
+                        <Button Content="Find interpreters" Command="{Binding FindInterpretersCommand}"
+                                ToolTip.Tip="Looks in the usual places (installations, conda, pyenv, venvs, PATH) - without starting anything" />
+                        <Button Content="Browse..." Command="{Binding ChooseInterpreterCommand}" />
                         <Button Content="Check again" Command="{Binding RecheckCommand}" IsVisible="{Binding HasInterpreter}" />
                         <Button Content="Forget" Command="{Binding ForgetInterpreterCommand}" IsVisible="{Binding HasInterpreter}" />
+                    </StackPanel>
+
+                    <!-- The search's result: pick one, then "Use" (or double-click). Only the chosen one is started. -->
+                    <StackPanel Spacing="6" IsVisible="{Binding HasSearched}">
+                        <TextBlock Text="{Binding CandidatesText}" TextWrapping="Wrap" Opacity="0.8" />
+                        <ListBox ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate}" MaxHeight="220"
+                                 IsVisible="{Binding HasCandidates}" DoubleTapped="OnCandidateDoubleTapped">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="scripting:PythonCandidate">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{Binding Path}" FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                                   FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+                                        <TextBlock Text="{Binding Description}" FontSize="12" Opacity="0.7" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Button Content="Use the selected interpreter" Command="{Binding UseSelectedCommand}" IsVisible="{Binding HasCandidates}" />
                     </StackPanel>
                     <TextBlock Text="{Binding InterpreterSummary}" IsVisible="{Binding InterpreterSummary, Converter={x:Static ObjectConverters.IsNotNull}}" />
                     <TextBlock Text="{Binding InterpreterProblem}" Classes="warning" IsVisible="{Binding HasInterpreterProblem}" />

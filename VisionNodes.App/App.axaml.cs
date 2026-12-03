@@ -9,6 +9,7 @@ using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.App.Views;
 using VisionNodes.Core.Registry;
+using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Scripting;
 using VisionNodes.Core.Templates;
 
@@ -87,6 +88,7 @@ public partial class App : Application
     {
         var python = new PythonRuntime(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes"));
         desktop.Exit += (_, _) => python.Dispose();
+        PythonNode.Runtime = python; // nodes are created without arguments: they find the setup here
         foreach (string? problem in new[] { python.SettingsProblem, python.Trust.LoadProblem })
         {
             if (problem is not null)
@@ -108,16 +110,17 @@ public partial class App : Application
         // The window comes first because the dialog service needs it (dialogs need an owner).
         var window = new MainWindow();
         NodeRegistry registry = NodeRegistry.CreateDefault();
-        var help = new HelpWindowService(window, registry); // one help window, shared by the main window and the Python settings
+        var help = new HelpWindowService(window, registry);
+        var recentProjects = new RecentProjectsStore(); // one help window, shared by the main window and the Python settings
         window.DataContext = new MainViewModel(registry, new FileDialogService(window),
             new MessageDialogService(window), new BatchWindowService(window), help,
-            new RecentProjectsStore(), new ClipboardService(window),
+            recentProjects, new ClipboardService(window),
             // The user's own templates: in the per-user settings folder (next to the recent projects list),
             // NOT with the program - built-in templates are part of the program, own ones are the user's data.
             new UserTemplateStore(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
             new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window),
-            new PythonSettingsWindowService(window, python, help));
+            new PythonSettingsWindowService(window, python, help, recentProjects));
         return window;
     }
 }
