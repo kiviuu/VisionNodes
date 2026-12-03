@@ -221,6 +221,7 @@ public partial class MainViewModel : ViewModelBase
                                        or UnauthorizedAccessException)
         {
             Editor.StatusText = $"Cannot open {Path.GetFileName(path)}: {ex.Message}";
+            AppLog.Warning($"Open project {path} failed", ex);
         }
     }
 
@@ -304,6 +305,7 @@ public partial class MainViewModel : ViewModelBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Editor.StatusText = $"Cannot save {Path.GetFileName(path)}: {ex.Message}";
+            AppLog.Warning($"Save project {path} failed", ex);
             return false;
         }
     }

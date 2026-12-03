@@ -700,6 +700,7 @@ public partial class EditorViewModel : ViewModelBase
                                        or NotSupportedException or InvalidOperationException)
         {
             StatusText = $"Cannot export: {ex.Message}";
+            AppLog.Warning("Export image failed", ex);
         }
         finally
         {
@@ -739,6 +740,7 @@ public partial class EditorViewModel : ViewModelBase
         {
             copy.Dispose();
             StatusText = $"Cannot copy the image: {ex.Message}";
+            AppLog.Warning("Copy image failed", ex);
             return;
         }
         _clipboardImage?.Dispose(); // no longer on the clipboard - the new copy replaced it
@@ -1373,6 +1375,7 @@ public partial class EditorViewModel : ViewModelBase
         catch (Exception ex)
         {
             StatusText = $"Error: {ex.Message}";
+            AppLog.Error("Evaluation or preview update failed", ex);
         }
     }
 }

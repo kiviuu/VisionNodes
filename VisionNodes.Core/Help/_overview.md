@@ -19,6 +19,7 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - Every change recomputes only the nodes it affects; the status bar shows how many were computed and how many reused.
 - The time in the corner of a node is how long it took to compute; nodes taking 100 ms or more are highlighted.
 - A changed parameter shows a reset button next to it: one click brings back the default value.
+- **Log file**: errors are written to a log file, one per day, the last 14 days kept (on this computer only - nothing is sent anywhere). Help > Open log folder shows them, e.g. to attach one to a bug report.
 
 ## Frames
 - **Add**: right-click the canvas > Add frame. With nodes selected, the frame is placed around them.

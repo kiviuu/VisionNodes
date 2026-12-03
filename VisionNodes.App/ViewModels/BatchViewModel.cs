@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using VisionNodes.App.Services;
 using VisionNodes.Core.Batch;
 using VisionNodes.Core.Nodes.IO;
 
@@ -121,6 +122,7 @@ public sealed partial class BatchViewModel : ViewModelBase
         {
             // E.g. measurements.csv is open in Excel (locked) or the folder is read-only.
             ResultText = $"Cannot run: {ex.Message}";
+            AppLog.Warning("Batch run could not start", ex);
         }
     }
 

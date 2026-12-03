@@ -143,6 +143,7 @@ public sealed partial class PythonExportViewModel : ViewModelBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             StatusText = $"Cannot save: {ex.Message}";
+            AppLog.Warning("Save Python script failed", ex);
         }
     }
 }

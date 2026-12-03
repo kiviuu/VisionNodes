@@ -67,6 +67,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Reset button for every changed parameter
 * [x] Built-in help page for every node (F1) and a getting started guide
 * [x] Splash screen and an About window with the version, the license and all third-party licenses
+* [x] Log file of errors (one per day, Help > Open log folder)
 
 ### Projects and templates
 
@@ -240,7 +241,6 @@ VisionNodes/
 ## Roadmap
 
 * [ ] Manual correction of the annotations before they are written (remove / add boxes)
-* [ ] Log file for errors
 * [ ] Example projects and screenshots in this README
 * [ ] Live camera source (back once the live preview is fluent)
 * [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)

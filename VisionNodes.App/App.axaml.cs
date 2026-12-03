@@ -32,6 +32,9 @@ public partial class App : Application
         // when the main window closes. (Mobile/browser have a single view instead.)
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // An exception in UI code (an event handler, a binding, a dispatcher job) that nothing caught. It is only
+            // logged: whether the app survives it stays Avalonia's decision, as before (Handled is not set).
+            Dispatcher.UIThread.UnhandledException += (_, e) => AppLog.Error("Unhandled exception on the UI thread", e.Exception);
             var splash = new SplashWindow();
             splash.Show();
             // Not awaited: this method must return for Avalonia to start its message loop - which is what draws
@@ -58,6 +61,7 @@ public partial class App : Application
             Task minimum = Task.Delay(SplashMinimum);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             MainWindow window = CreateMainWindow();
+            AppLog.Info($"OpenCV {OpenCvSharp.Cv2.GetVersionString()} loaded");
             await minimum;
             desktop.MainWindow = window;
             window.Show();
@@ -65,8 +69,9 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            // Nothing could be shown: say why on the console and end, instead of leaving the splash up forever.
+            // Nothing could be shown: say why (console and log file) and end, instead of leaving the splash up forever.
             Console.Error.WriteLine(ex);
+            AppLog.Error("The main window could not be created", ex);
             splash.Close();
             desktop.Shutdown(1);
         }

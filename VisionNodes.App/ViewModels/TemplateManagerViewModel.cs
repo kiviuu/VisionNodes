@@ -133,6 +133,7 @@ public sealed partial class TemplateManagerViewModel : ViewModelBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             Message = $"Failed: {ex.Message}";
+            AppLog.Warning("Template operation failed", ex);
         }
         Refresh(selectName);
     }
