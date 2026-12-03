@@ -53,7 +53,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Live preview of any node at full resolution, with pixel values under the cursor and 1:1 zoom
 * [x] Thumbnails, numbers and computation time on every node; slow nodes highlighted
 * [x] Palette with categories and port previews, drag and drop or double-click to add
-* [x] Quick add: Space / Tab opens a search (by name, initials or category); a wire dropped on empty canvas offers only the nodes that fit
+* [x] Quick add: Space / Tab opens a search (by name, initials or category); a wire dropped on empty canvas offers only the nodes that fit - your saved Python nodes included
 * [x] Undo / redo of every edit
 * [x] Cut, copy, paste and duplicate of nodes
 * [x] Bypass (mute) of nodes, with a type check of what is passed on

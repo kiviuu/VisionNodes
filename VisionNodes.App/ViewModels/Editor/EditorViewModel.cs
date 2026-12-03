@@ -100,7 +100,7 @@ public partial class EditorViewModel : ViewModelBase
         _templateDialogs = templateDialogs;
         _builtInTemplates = BuiltInTemplates.Create(registry);
         PendingConnection = new PendingConnectionViewModel(this);
-        QuickAdd = new QuickAddViewModel(registry, AddFromQuickAdd);
+        QuickAdd = new QuickAddViewModel(registry, () => _savedPythonNodes.PaletteItems, AddFromQuickAdd);
         SelectedItems.CollectionChanged += OnSelectedItemsChanged;
         ReloadTemplates(); // reads the user's templates and builds the menus that list them (CanvasMenu too)
         WatchPythonSetup(); // before the first nodes: Python nodes get their isolation badge when created

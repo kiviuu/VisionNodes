@@ -18,6 +18,7 @@ Python code can do anything your user account can. It runs isolated and only aft
 ## Saving a node for later: My Python nodes
 - Right-click a Python node > **Save as Python node...**: a name and a description, and the node - its ports, code, the values of its variables, colour order and time limit - is kept for good, in your own folder (like your own templates). The node on the canvas takes that name.
 - The palette lists the saved nodes under **Scripting > My Python nodes**: click to select, double-click or drag onto the canvas to insert - like any other node. The description is the tooltip.
+- Quick add (Space / Tab on the canvas, or a wire dropped on empty canvas) finds them too: by their name, their description, or "my python" for all of them. From a wire, only the saved nodes whose ports fit it are offered, and the new node gets connected.
 - **Tools > My Python nodes...** manages them: insert, **Edit name...** (name and description), **Update from selected node**, **Delete**, **Open folder** (to back them up or copy them to another computer - one `.vnpython` file per node).
 - To change the code of a saved node: insert it, edit its code (and try it on your images), then Tools > My Python nodes > **Update from selected node** - or Save as Python node again under the same name, which replaces it.
 - An inserted node is a copy: changing the saved node later does not change nodes already in projects.

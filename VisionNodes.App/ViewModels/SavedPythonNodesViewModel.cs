@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using VisionNodes.App.Services;
 using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Registry;
@@ -26,7 +27,7 @@ public sealed class SavedPythonNodesViewModel
     {
         Library = library;
         _python = registry.GetDescriptorOf<PythonNode>();
-        PaletteCategory = new PaletteCategoryViewModel("My Python nodes", _paletteItems);
+        PaletteCategory = new PaletteCategoryViewModel(PaletteItemViewModel.SavedPythonNodesCategory, _paletteItems);
         Reload();
     }
 
@@ -37,6 +38,9 @@ public sealed class SavedPythonNodesViewModel
 
     /// <summary>The nested palette group with one entry per saved node.</summary>
     public PaletteCategoryViewModel PaletteCategory { get; }
+
+    /// <summary>The palette entries of the saved nodes (quick add lists them too).</summary>
+    public IEnumerable<PaletteItemViewModel> PaletteItems => _paletteItems.Cast<PaletteItemViewModel>();
 
     /// <summary>The saved nodes, by name, as last read.</summary>
     public IReadOnlyList<SavedPythonNode> Nodes { get; private set; } = [];

@@ -62,6 +62,37 @@ public class NodeSearchTests
     {
         Assert.Empty(Search("zzzz-not-a-node"));
     }
+
+    // ---- entries that are not node types: the user's saved Python nodes (one type, many names) ----
+
+    private static readonly SearchEntry[] Saved =
+    [
+        new("Split touching cells", "Scripting My Python nodes", "script.python", "Watershed on the distance transform."),
+        new("Bright parts", "Scripting My Python nodes", "script.python", "Pixels above a limit.")
+    ];
+
+    [Fact]
+    public void Entries_AreFoundByTheirOwnName_AndInitials()
+    {
+        Assert.Equal("Split touching cells", NodeSearch.Rank(Saved, e => e, "split")[0].Name);
+        Assert.Equal("Split touching cells", NodeSearch.Rank(Saved, e => e, "stc")[0].Name);
+        Assert.Equal("Bright parts", NodeSearch.Rank(Saved, e => e, "limit").Single().Name); // its description
+    }
+
+    [Fact]
+    public void Entries_ShareTheirTypeAndCategory_SoOneWordListsThemAll()
+    {
+        Assert.Equal(2, NodeSearch.Rank(Saved, e => e, "my python").Count);
+    }
+
+    [Fact]
+    public void ANodeType_ScoresTheSame_AsItsEntry()
+    {
+        NodeDescriptor blur = Registry.Find("filter.gaussian-blur")!;
+        string[] words = NodeSearch.Words("gaus blur");
+
+        Assert.Equal(NodeSearch.Score(blur, words), NodeSearch.Score(SearchEntry.Of(blur), words));
+    }
 }
 
 public class PortMatchingTests

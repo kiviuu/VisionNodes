@@ -56,7 +56,25 @@ public sealed class PaletteItemViewModel
 
     public string DisplayName => Saved?.Name ?? Descriptor.DisplayName;
 
-    public string Category => Descriptor.Category;
+    /// <summary>The palette group it is listed in (quick add shows it next to the name).</summary>
+    public string Category => Saved is null ? Descriptor.Category : SavedPythonNodesCategory;
+
+    /// <summary>The name of the palette's sub-list of saved Python nodes (Scripting > My Python nodes).</summary>
+    public const string SavedPythonNodesCategory = "My Python nodes";
+
+    /// <summary>
+    /// Identifies the entry across re-reads of the saved nodes (which create new objects): the type id, or the saved
+    /// node's name - unique ignoring case, so compared upper-cased. Quick add remembers its recent entries by it.
+    /// </summary>
+    public string Key => Saved is null ? Descriptor.TypeId : "saved-python:" + Saved.Name.ToUpperInvariant();
+
+    /// <summary>
+    /// What the node search looks at: a saved node is found by its own name and description - and by "python" (the
+    /// type id) or "my python" (the category), so all of them can be listed at once.
+    /// </summary>
+    public SearchEntry SearchEntry => Saved is null
+        ? SearchEntry.Of(Descriptor)
+        : new SearchEntry(Saved.Name, $"{Descriptor.Category} {SavedPythonNodesCategory}", Descriptor.TypeId, Saved.Description);
 
     /// <summary>
     /// The throwaway instance the dots were made from - its ports tell quick add whether a dragged wire fits

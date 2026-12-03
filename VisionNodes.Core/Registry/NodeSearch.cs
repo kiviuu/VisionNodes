@@ -1,6 +1,16 @@
 namespace VisionNodes.Core.Registry;
 
 /// <summary>
+/// What the search looks at in one entry: usually a node type (<see cref="Of"/>), but also e.g. one of the user's
+/// saved Python nodes - many entries of ONE node type, each with its own name and description.
+/// </summary>
+public sealed record SearchEntry(string Name, string Category, string TypeId, string? Description)
+{
+    public static SearchEntry Of(NodeDescriptor descriptor) =>
+        new(descriptor.DisplayName, descriptor.Category, descriptor.TypeId, descriptor.Description);
+}
+
+/// <summary>
 /// Ranks node types for a typed query - the search behind "quick add" (Space on the canvas).
 /// </summary>
 /// <remarks>
@@ -33,9 +43,17 @@ public static class NodeSearch
     /// The candidates that match <paramref name="query"/>, best first. An empty query matches everything,
     /// in the original order.
     /// </summary>
-    public static IReadOnlyList<NodeDescriptor> Rank(IEnumerable<NodeDescriptor> candidates, string? query)
+    public static IReadOnlyList<NodeDescriptor> Rank(IEnumerable<NodeDescriptor> candidates, string? query) =>
+        Rank(candidates, SearchEntry.Of, query);
+
+    /// <summary>
+    /// The same for any kind of candidate - <paramref name="describe"/> says what the search looks at in it
+    /// (generic: the caller gets its own objects back, e.g. palette entries).
+    /// </summary>
+    public static IReadOnlyList<T> Rank<T>(IEnumerable<T> candidates, Func<T, SearchEntry> describe, string? query)
     {
         ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(describe);
         string[] words = Words(query);
         if (words.Length == 0)
         {
@@ -43,11 +61,11 @@ public static class NodeSearch
         }
         // Select with an index: OrderBy is a STABLE sort, but ThenBy(index) makes the tie rule explicit.
         return candidates
-            .Select((descriptor, index) => (descriptor, index, score: Score(descriptor, words)))
+            .Select((candidate, index) => (candidate, index, score: Score(describe(candidate), words)))
             .Where(x => x.score > 0)
             .OrderByDescending(x => x.score)
             .ThenBy(x => x.index)
-            .Select(x => x.descriptor)
+            .Select(x => x.candidate)
             .ToList();
     }
 
@@ -55,10 +73,17 @@ public static class NodeSearch
     public static int Score(NodeDescriptor descriptor, IReadOnlyList<string> words)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
+        return Score(SearchEntry.Of(descriptor), words);
+    }
+
+    /// <summary>The score of one entry for the (already split, lower-case) query words; 0 = no match.</summary>
+    public static int Score(SearchEntry entry, IReadOnlyList<string> words)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
         int total = 0;
         foreach (string word in words)
         {
-            int best = ScoreWord(descriptor, word);
+            int best = ScoreWord(entry, word);
             if (best == 0)
             {
                 return 0; // every word has to match somewhere
@@ -72,9 +97,9 @@ public static class NodeSearch
     public static string[] Words(string? query) =>
         (query ?? "").ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
-    private static int ScoreWord(NodeDescriptor descriptor, string word)
+    private static int ScoreWord(SearchEntry entry, string word)
     {
-        string name = descriptor.DisplayName.ToLowerInvariant();
+        string name = entry.Name.ToLowerInvariant();
         string[] nameWords = name.Split(WordSeparators, StringSplitOptions.RemoveEmptyEntries);
 
         if (name.StartsWith(word, StringComparison.Ordinal))
@@ -94,16 +119,16 @@ public static class NodeSearch
         {
             return NameInside;
         }
-        if (descriptor.Category.Contains(word, StringComparison.OrdinalIgnoreCase))
+        if (entry.Category.Contains(word, StringComparison.OrdinalIgnoreCase))
         {
             return CategoryHit;
         }
-        if (descriptor.TypeId.Contains(word, StringComparison.OrdinalIgnoreCase))
+        if (entry.TypeId.Contains(word, StringComparison.OrdinalIgnoreCase))
         {
             return TypeIdHit;
         }
         // Short words are everywhere in prose ("in", "an"): only longer ones are looked for in the description.
-        if (word.Length >= 3 && descriptor.Description?.Contains(word, StringComparison.OrdinalIgnoreCase) == true)
+        if (word.Length >= 3 && entry.Description?.Contains(word, StringComparison.OrdinalIgnoreCase) == true)
         {
             return DescriptionHit;
         }
