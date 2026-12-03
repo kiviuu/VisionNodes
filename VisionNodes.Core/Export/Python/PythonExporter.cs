@@ -1,3 +1,4 @@
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
@@ -95,7 +96,11 @@ public static class PythonExporter
         // Nodes that READ the data the pipeline works on: in pipeline() they become its parameters.
         private static bool IsSource(Node node) => node is LoadImageNode or ImageFolderNode or VideoNode or CameraNode;
 
-        private sealed record Result(string Name, string Expression, PortType Type, OutputNode? Output);
+        private sealed record Result(string Name, string Expression, PortType Type, OutputNode? Output)
+        {
+            /// <summary>Set for the "dataset" result: (image, [labels per class]) - what the Dataset node writes.</summary>
+            public DatasetNode? Dataset { get; init; }
+        }
 
         private sealed record Pipeline(CodeWriter Code, List<Parameter> Parameters, List<Result> Results);
 
@@ -141,6 +146,18 @@ public static class PythonExporter
             Dictionary<OutputRef, string?> values = WriteScope(scope);
 
             List<Result> results = Results(members, values, scope.OutputNodes);
+            if (scope.DatasetNodes.Count == 1)
+            {
+                (DatasetNode node, string? image, List<string?> labels) = scope.DatasetNodes[0];
+                results.Add(new Result("dataset", $"({image ?? "None"}, [{string.Join(", ", labels.Select(l => l ?? "None"))}])",
+                    PortType.Table, null) { Dataset = node });
+            }
+            else if (scope.DatasetNodes.Count > 1)
+            {
+                _notes.Add(new PendingNote(PythonNoteKind.Warning,
+                    "Several Dataset nodes: the command line writes no data set (the app's batch run also needs exactly one).",
+                    body, 1, 1));
+            }
             return new Pipeline(body, parameters, results);
         }
 
@@ -199,6 +216,9 @@ public static class PythonExporter
             Func<Connection, string?> Outside, Func<Node, string, string> Source, bool IsPipeline)
         {
             public List<(OutputNode Node, string? Expression)> OutputNodes { get; } = new();
+
+            /// <summary>Active Dataset nodes of the pipeline with the Python expressions of their inputs.</summary>
+            public List<(DatasetNode Node, string? Image, List<string?> Labels)> DatasetNodes { get; } = new();
         }
 
         /// <summary>
@@ -285,6 +305,13 @@ public static class PythonExporter
                 case OutputNode:
                     code.Line("# Output (inside a group: only the main graph's Output counts - left out)");
                     return;
+
+                case DatasetNode dataset when scope.IsPipeline && !dataset.IsBypassed:
+                    // Its inputs are also returned by pipeline(): the command line writes the data set from them.
+                    // (No return: the node's own outputs - preview, count - are translated below as usual.)
+                    scope.DatasetNodes.Add((dataset, inputOf(dataset.FindInput(DatasetNode.ImagePort)!),
+                        dataset.ClassInputs.Select(inputOf).ToList()));
+                    break;
 
                 case LoadImageNode load:
                     code.Line($"# {CommentText(title)}");
@@ -507,6 +534,9 @@ public static class PythonExporter
             Parameter? batch = images.FirstOrDefault();
             VideoNode? video = batch?.Video;
             OutputNode? outputNode = pipeline.Results.FirstOrDefault(r => r.Output is not null)?.Output;
+            DatasetNode? dataset = pipeline.Results.FirstOrDefault(r => r.Dataset is not null)?.Dataset;
+            // Like the app: with a Dataset node and no folder on the Output node, only the data set is written.
+            bool resultsOptional = dataset is not null && string.IsNullOrWhiteSpace(outputNode?.Folder);
             code.Line(video is null
                 ? "parser = argparse.ArgumentParser(description=\"Runs the exported VisionNodes pipeline on one image \""
                 : "parser = argparse.ArgumentParser(description=\"Runs the exported VisionNodes pipeline on frames of a video \"");
@@ -531,8 +561,21 @@ public static class PythonExporter
                 code.Line($"parser.add_argument(\"--{extra.Name}\", default={String(extra.DefaultPath)},");
                 code.Line($"                    help=\"image file for '{extra.Name}' (the same for every image)\")");
             }
-            code.Line($"parser.add_argument(\"-o\", \"--output\", default={String(outputNode?.Folder ?? "results")},");
-            code.Line("                    help=\"folder for the results (created when missing)\")");
+            if (resultsOptional)
+            {
+                code.Line("parser.add_argument(\"-o\", \"--output\", default=None,");
+                code.Line("                    help=\"folder for the result images (default: none - only the data set is written)\")");
+            }
+            else
+            {
+                code.Line($"parser.add_argument(\"-o\", \"--output\", default={String(outputNode?.Folder ?? "results")},");
+                code.Line("                    help=\"folder for the results (created when missing)\")");
+            }
+            if (dataset is not null)
+            {
+                code.Line($"parser.add_argument(\"--dataset\", default={String(dataset.Folder)},");
+                code.Line("                    help=\"folder of the training data set (images/, labels/ or annotations/)\")");
+            }
             code.Line("args = parser.parse_args()");
             foreach (Parameter parameter in images)
             {
@@ -572,15 +615,41 @@ public static class PythonExporter
                 _parts.UseHelper("_read_image");
                 code.Line($"{extra.Name} = _read_image(args.{extra.Name})");
             }
-            code.Line("folder = Path(args.output)");
+            if (dataset is not null)
+            {
+                code.Line("if args.dataset is None:");
+                code.Line("    parser.error(\"give a folder for the data set (--dataset)\")");
+            }
+            // Without result images the CSV goes with the data set, as in the app.
+            code.Line(resultsOptional ? "folder = Path(args.output) if args.output else Path(args.dataset)" : "folder = Path(args.output)");
+            code.Line(resultsOptional ? "save_results = args.output is not None" : "save_results = True");
             code.Line("digits = len(str(count))");
             code.Line("measurements = []");
+            if (dataset is not null)
+            {
+                WriteDatasetSetup(code, dataset);
+            }
             code.Line("for index, (stem, ext, label, image, frame, time) in enumerate(items, start=1):");
             code.Indent = 2;
             string Argument(Parameter p, int i) => p.Video is not null
                 ? p.Source.PortId switch { VideoNode.FramePort => "float(frame)", VideoNode.TimePort => "time", _ => "image" }
                 : i == 0 ? "image" : p.Name;
             code.Line($"results = pipeline({string.Join(", ", pipeline.Parameters.Select((p, i) => Argument(p, images.IndexOf(p))))})");
+            // The name of this item's files: the Output node's pattern, as in the app (the data set uses it too).
+            string pattern = outputNode?.FileName ?? "{name}";
+            code.Line($"file_stem = ({String(pattern)}.replace(\"{{name}}\", stem).replace(\"{{ext}}\", ext)");
+            code.Line("             .replace(\"{index}\", str(index).zfill(digits))");
+            code.Line(video is null
+                ? "             .replace(\"{frame}\", \"\"))"
+                : "             .replace(\"{frame}\", str(frame).zfill(frame_digits)))");
+            if (dataset is not null)
+            {
+                code.Line("data = results.pop(\"dataset\", None)");
+                code.Line("if data is not None and data[0] is not None:");
+                code.Line("    dataset.write(index - 1, file_stem, data[0], data[1], \"val\" if in_validation[index - 1] else \"train\")");
+                code.Line("elif data is not None:");
+                code.Line("    print(f\"{label}: the Dataset node received no image - not written\")");
+            }
             code.Line("numbers = {\"file\": label}");
             code.Line("for name, value in results.items():");
             code.Indent = 3;
@@ -591,24 +660,22 @@ public static class PythonExporter
                 // The Output node's batch settings: file name pattern and format, as the app's batch run.
                 string extension = Batch.BatchPlan.ExtensionOf(outputNode.Format);
                 code.Line("if name == \"output\":");
-                code.Line($"    file_name = ({String(outputNode.FileName)}.replace(\"{{name}}\", stem).replace(\"{{ext}}\", ext)");
-                code.Line("                 .replace(\"{index}\", str(index).zfill(digits))");
-                code.Line(video is null
-                    ? $"                 .replace(\"{{frame}}\", \"\")) + {String(extension)}"
-                    : $"                 .replace(\"{{frame}}\", str(frame).zfill(frame_digits))) + {String(extension)}");
-                code.Line("    _write_image(folder / file_name, value)");
+                code.Line("    if save_results:");
+                code.Line($"        _write_image(folder / (file_stem + {String(extension)}), value)");
                 code.Line("elif isinstance(value, np.ndarray):");
             }
             else
             {
                 code.Line("if isinstance(value, np.ndarray):");
             }
-            code.Line("    _write_image(folder / f\"{stem}_{name}.png\", value)");
+            code.Line("    if save_results:");
+            code.Line("        _write_image(folder / f\"{stem}_{name}.png\", value)");
             if (_parts.Helpers.Any(h => h.Name == "Table"))
             {
                 _parts.UseHelper("_write_table");
                 code.Line("elif isinstance(value, Table):");
-                code.Line("    _write_table(folder / f\"{stem}_{name}.csv\", value)");
+                code.Line("    if save_results:");
+                code.Line("        _write_table(folder / f\"{stem}_{name}.csv\", value)");
             }
             code.Line("else:");
             code.Line("    numbers[name] = value");
@@ -617,6 +684,10 @@ public static class PythonExporter
             code.Line("    measurements.append(numbers)");
             code.Line("print(f\"{index}/{count}: {label}\")");
             code.Indent = 1;
+            if (dataset is not null)
+            {
+                code.Line("dataset.finish()");
+            }
             code.Line("if measurements:");
             _parts.Import("import csv");
             code.Line("    folder.mkdir(parents=True, exist_ok=True)");
@@ -625,6 +696,39 @@ public static class PythonExporter
             code.Line("        writer.writeheader()");
             code.Line("        writer.writerows(measurements)");
             return code;
+        }
+
+        /// <summary>
+        /// The data set writer of the command line: the same split as the app (its random generator ported 1:1), the
+        /// same files; augmented copies are produced the same way but marked "may differ" (see the note).
+        /// </summary>
+        private void WriteDatasetSetup(CodeWriter code, DatasetNode dataset)
+        {
+            _parts.UseHelper("_plan_split");
+            _parts.UseHelper("_DatasetWriter");
+            code.Line("# The data set, as the app's batch run writes it: the same train / val split (same seed), the same files.");
+            code.Line($"in_validation = _plan_split(count, {Int(dataset.ValidationPercent)}, {Int(dataset.KeepTogether)}, {Int(dataset.Seed)})");
+            string augment = "None";
+            if (dataset.AugmentCopies > 0)
+            {
+                AugmentSettings s = dataset.AugmentSettings();
+                augment = $"{{\"flip\": {Bool(s.Flip)}, \"rotate\": {Float(s.RotateDegrees)}, \"zoom\": {Float(s.ScalePercent)}, " +
+                          $"\"shift\": {Float(s.ShiftPercent)}, \"brightness\": {Float(s.Brightness)}, \"contrast\": {Float(s.ContrastPercent)}, " +
+                          $"\"saturation\": {Float(s.SaturationPercent)}, \"hue\": {Float(s.HueDegrees)}, \"blur\": {Float(s.BlurSigma)}, " +
+                          $"\"noise\": {Float(s.NoiseSigma)}, \"min_visible\": {Float(s.MinVisiblePercent)}}}";
+                code.Line("# NOTE: the augmented copies may differ slightly from the app's: they are drawn the same way, but");
+                code.Line("# rounding inside OpenCV's warps and colour conversions is not guaranteed to match on every machine.");
+                int line = code.Count + 1;
+                code.Line($"augment = {augment}");
+                _notes.Add(new PendingNote(PythonNoteKind.MayDiffer,
+                    "Dataset: the augmented copies may differ slightly from the app's (the same draws and OpenCV calls, but " +
+                    "rounding inside warps and colour conversions is not guaranteed to match).", code, line, line));
+                augment = "augment";
+            }
+            string classes = $"[{string.Join(", ", dataset.Classes.Select(String))}]";
+            code.Line($"dataset = _DatasetWriter(args.dataset, {Bool(dataset.Format == DatasetFormat.Coco)}, " +
+                      $"{Bool(dataset.Shapes == AnnotationShape.Polygons)}, {classes}, {String(Batch.BatchPlan.ExtensionOf(dataset.ImageFormat))}, " +
+                      $"{Int(dataset.AugmentCopies)}, {augment}, {Int(dataset.Seed)})");
         }
 
         /// <summary>
@@ -739,6 +843,7 @@ public static class PythonExporter
             {
                 script.Line();
                 script.Line();
+                offsets[main] = script.Count;
                 foreach (string line in main.Lines)
                 {
                     AppendRaw(script, line);
@@ -801,8 +906,9 @@ public static class PythonExporter
             doc.Add("");
             doc.Add("Returns:");
             doc.Add(pipeline.Results.Count == 0 ? "    An empty dict." : "    A dict:");
-            doc.AddRange(pipeline.Results.Select(r => $"    \"{r.Name}\": {TypeText(r.Type)}" +
-                                                       (r.Output is not null ? " - what the Output node shows." : ".")));
+            doc.AddRange(pipeline.Results.Select(r => r.Dataset is not null
+                ? $"    \"{r.Name}\": (image, [labels per class]) - what the Dataset node writes into the data set."
+                : $"    \"{r.Name}\": {TypeText(r.Type)}" + (r.Output is not null ? " - what the Output node shows." : ".")));
             doc.Add("    A value is None where the app has none (a skipped node).");
             return doc;
         }

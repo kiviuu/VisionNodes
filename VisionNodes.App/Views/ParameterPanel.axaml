@@ -73,6 +73,33 @@
             </StackPanel>
         </DataTemplate>
 
+        <!--
+          A Python node's code. Unapproved code (from a project, a template, the clipboard) gets the review above the
+          editor: what it is, how long it is, "I have read it", Approve. The editor itself: Tab inserts 4 spaces and
+          Ctrl+Enter applies the code (see ParameterPanel.axaml.cs) - otherwise it applies when the box loses focus.
+        -->
+        <DataTemplate DataType="p:CodeParameterViewModel">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <Border IsVisible="{Binding NeedsApproval}" BorderBrush="#E0A030" BorderThickness="1" CornerRadius="4" Padding="8">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Not approved - this code does not run" FontWeight="SemiBold" Foreground="#E0A030" />
+                        <TextBlock TextWrapping="Wrap" FontSize="12"
+                                   Text="It was not written here: it came with a project, a template or the clipboard. Python code can do anything your account can. Read the whole code below and approve it only if you understand it or trust its author." />
+                        <TextBlock Text="{Binding CodeSummary}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                        <CheckBox IsChecked="{Binding HasReadCode}">
+                            <TextBlock Text="I have read the whole code" />
+                        </CheckBox>
+                        <Button Content="Approve and run" Command="{Binding ApproveCommand}" />
+                        <TextBlock Text="{Binding ApprovalProblem}" IsVisible="{Binding HasApprovalProblem}"
+                                   TextWrapping="Wrap" Foreground="#E0A030" />
+                    </StackPanel>
+                </Border>
+                <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Classes="code" />
+                <TextBlock Text="Applied when you leave the box or press Ctrl+Enter." FontSize="11" Opacity="0.6" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="p:TextParameterViewModel">
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
@@ -110,6 +137,18 @@
           can be typed row by row. A fixed-width (monospace) font keeps the columns under each other.
           FontFamily accepts a list: the first font installed on the system wins (Windows / macOS / Linux).
         -->
+        <!-- Code: a real editor's look - fixed-width font, no wrapping (indentation matters in Python), scrolls. -->
+        <Style Selector="TextBox.code">
+            <Setter Property="AcceptsReturn" Value="True" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinHeight" Value="220" />
+            <Setter Property="MaxHeight" Value="520" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+        </Style>
+
         <Style Selector="TextBox.kernel">
             <Setter Property="AcceptsReturn" Value="True" />
             <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono" />

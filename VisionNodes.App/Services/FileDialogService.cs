@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -100,6 +101,18 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
             ]
         });
         return file?.TryGetLocalPath();
+    }
+
+    public async Task<string?> OpenPythonInterpreterAsync()
+    {
+        IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose the Python interpreter (python.exe of a venv, or of an installation)",
+            AllowMultiple = false,
+            // Windows: the interpreter is an .exe. Linux / macOS: programs have no extension - no filter at all.
+            FileTypeFilter = OperatingSystem.IsWindows() ? [new FilePickerFileType("Python") { Patterns = ["python*.exe"] }] : null
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
     public async Task<string?> SavePythonAsync(string suggestedFileName)

@@ -1,0 +1,81 @@
+# Python
+
+Runs your own Python code as a step of the pipeline - mainly to use scikit-image (or anything else numpy-based) next to the app's nodes. The code defines a function `process(...)`: its parameters are the node's inputs, what it returns are the node's outputs.
+
+Python code can do anything your user account can. It runs isolated and only after you approve it - read **Python nodes: security and risks** in this help before you start.
+
+## Setting it up
+- Tools > Python nodes: confirm the notice, then **Find interpreters** lists the Pythons on this computer (nothing is started to find them). Choose one - best a venv with only numpy and scikit-image (`python -m venv`, then `pip install numpy scikit-image`).
+- The window shows which packages are missing, with the pip command to install them, and which system sandbox Python nodes run in.
+
+## Ports: the signature
+The **Signature** parameter declares the ports: inputs, an arrow, outputs - each as `name: Type`.
+
+```
+image: Image, mask: Mask -> result: Image, count: Number
+```
+
+- **Image**: colour (H x W x 3, or x 4 with transparency) or grey (H x W), `uint8`.
+- **Gray**: a grey image, H x W, `uint8`.
+- **Mask**: in: `bool` (True = object); out: anything, non-zero (above 0.5 for floats) is the object.
+- **Labels**: H x W integers (`int32`), 0 = background - like Connected components gives them.
+- **Number**: a Python `float`.
+- A name without a type is an Image. The names are process()'s parameter names. Changing a port's name or type removes its wire.
+- Several outputs: return a tuple in the order of the signature, or a dict by name.
+
+## What the code gets and returns
+- **Colour order**: RGB by default - the order of scikit-image. Colour images are converted on the way in and back on the way out. Choose BGR for code that uses OpenCV (cv2).
+- Results are converted to the output's type: floats in 0..1 (scikit-image's usual result, e.g. of `filters.sobel`) are scaled to 0..255, other values are clipped to 0..255; `bool` becomes 0 / 255.
+- Every call gets fresh copies of the inputs: changing them in place changes nothing elsewhere.
+- What the code prints (`print`, and warnings of numpy or scikit-image) is shown on the node under **Printed** - its last 12 lines, so a print in a loop does not cover the editor.
+- An exception fails the node with its message, the lines of your code it went through and what the code printed before it - print debugging works.
+
+## Example: scikit-image
+```
+from skimage import filters, morphology
+
+def process(image):
+    # signature: image: Gray -> mask: Mask, edges: Image
+    smooth = filters.gaussian(image, sigma=2)
+    mask = smooth > filters.threshold_otsu(smooth)
+    mask = morphology.remove_small_objects(mask, 50)
+    return mask, filters.sobel(smooth)
+```
+
+## Approving code
+- Code you type into the node is approved by typing it (and stays approved after your edits).
+- Code that came with a project, a template or the clipboard does NOT run: the node shows an error and the parameters show **Not approved**. Read the whole code - scroll to its end - and approve it only if you understand it or trust its author. Editing unapproved code does not approve it.
+- An approval belongs to the exact text of the code (its SHA-256): your own projects open and run as before, a project changed by someone else needs a new approval. Tools > Python nodes can withdraw all approvals.
+- A batch run starts only when the code of every Python node is approved.
+
+## Speed
+- Each node call runs in a separate Python process. Starting one takes about a second (Python, numpy, scikit-image); it then stays ready for the next calls, so only the first computation is slow. Cancelling (a changed parameter) stops the process - the next call starts a new one.
+- **Time limit**: a call longer than this is stopped and the node fails. A process may use up to 2 GB of memory; at most 4 run at the same time (fewer on small processors).
+
+## When something does not work
+- **"Python nodes are not set up" / "No Python interpreter is chosen"**: open Tools > Python nodes, confirm the notice and choose an interpreter (Find interpreters).
+- **"The code is not approved"**: the code came from a project, a template or the clipboard. Read it in the parameters and approve it - see Approving code above.
+- **ModuleNotFoundError: No module named 'x'**: the package is not in the chosen interpreter. The node's error says which package and gives the pip command that installs it; afterwards press Check again in Tools > Python nodes (the next computation uses a fresh Python process).
+- **A package that works in your own Python is "missing" here**: it is most likely installed only for your user (`pip install --user`, or pip chose it by itself when it could not write into the Python installation - "Defaulting to user installation"). Such packages live in a separate folder (on Windows `%APPDATA%\Python\Python3xx\site-packages`) that Python nodes do NOT see: they run Python in isolated mode, so that only the packages of the environment you chose can run - not everything you ever installed. The same happens to a dependency of scikit-image (e.g. `packaging`): scikit-image is installed, but fails when it is used. Tools > Python nodes warns about it and shows the fix.
+- **The fix, best**: a separate venv for VisionNodes - nothing from other projects or your user folder in it. Windows (PowerShell):
+
+```
+py -m venv "$env:USERPROFILE\venvs\visionnodes"
+& "$env:USERPROFILE\venvs\visionnodes\Scripts\python.exe" -m pip install numpy scikit-image
+```
+
+- Linux / macOS (Terminal):
+
+```
+python3 -m venv ~/venvs/visionnodes
+~/venvs/visionnodes/bin/python -m pip install numpy scikit-image
+```
+
+- Then Find interpreters lists it (~/venvs is searched); choose it - and on Windows allow the AppContainer again, the permission belongs to the folders of each interpreter. Ubuntu / Debian: if "ensurepip is not available", install the package `python3-venv` first (`sudo apt install python3-venv`).
+- **The fix, quick**: install the package into the interpreter itself, also when it exists for your user: `python -m pip install --ignore-installed <package>`. The exact command - with the full path, in the syntax of your system's terminal - is in the node's error and in Tools > Python nodes.
+- **"externally-managed-environment"** from pip (Ubuntu / Debian's system Python, Homebrew's Python): the system manages that Python and pip may not install into it (PEP 668). Do not force it (`--break-system-packages`); create a venv as above. VisionNodes recognises such a Python and offers the venv command instead of pip.
+- **"did not finish within N s"**: the code took longer than the Time limit - raise it, or work on a smaller image (Resize before the node). The first computation after a start or a cancel also starts Python (about a second).
+- **"The Python worker stopped unexpectedly"**: usually memory - the process may use up to 2 GB. Its last messages are in the error.
+
+## Export to Python
+The exported script contains the node's code and runs it with the same conversions - directly, without the app's isolation and approval. Whoever runs the script runs the code. The script needs the packages the code imports.

@@ -36,7 +36,8 @@ A pipeline built in the editor can then:
 
 * run on **every image of a folder** or on **frames of a video**, in parallel, with measurements written to CSV,
 * turn recordings into a **training data set** (YOLO or COCO, split into train / val, with augmentation),
-* be **exported to a Python script** that computes the same results as the app.
+* be **exported to a Python script** that computes the same results as the app,
+* include **your own Python code** (e.g. scikit-image) as nodes - run isolated, and only after you approve it.
 
 The graph engine is independent of the user interface, so the same pipeline can later run without it (a command-line
 runner is planned).
@@ -66,6 +67,8 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Compare window: two images side by side, with a wipe slider or as a difference map
 * [x] Reset button for every changed parameter
 * [x] Built-in help page for every node (F1) and a getting started guide
+* [x] Splash screen and an About window with the version, the license and all third-party licenses
+* [x] Log file of errors (one per day, Help > Open log folder)
 
 ### Projects and templates
 
@@ -108,7 +111,19 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] The selection or the whole graph as a standalone Python script (numpy + opencv-contrib-python)
 * [x] Groups exported as functions, an optional command line that processes a file, a folder or a video like the batch run
 * [x] Golden tests: every node type and option is run in Python and compared with the app pixel by pixel
+* [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files
 * [x] Steps whose results may differ slightly are marked in the window and commented in the script
+
+### Python nodes (scikit-image)
+
+* [x] Python node: your own code (numpy, scikit-image) as a step - process() gets the inputs as arrays, returns the outputs
+* [x] Configurable ports from a signature, e.g. `image: Gray -> mask: Mask, count: Number` (Image, Gray, Mask, Labels, Number)
+* [x] What the code prints (and Python's warnings) is shown on the node, also next to an error - print debugging works
+* [x] Isolated execution: a separate worker process with time, memory and output limits, no network, a guard inside Python
+* [x] The operating system's sandbox: Windows Low Integrity / AppContainer, Linux bubblewrap, macOS sandbox-exec
+* [x] Code from projects, templates or the clipboard runs only after it is reviewed and approved (by its SHA-256)
+* [x] Tools > Python nodes: the notice about the risks, interpreters found automatically (without running them), the sandbox
+* [x] Exported to Python with the same conversions as in the app (golden-tested)
 
 ### Quality
 
@@ -134,6 +149,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency |
 | **Detection** | Hough lines, Hough circles, Corners, Template matching |
 | **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare |
+| **Scripting** | Python (your own code, e.g. scikit-image) |
 
 ## Quick start
 
@@ -170,6 +186,8 @@ choose **Batch > Run on image folder** (Ctrl+B).
 * On Linux: OpenCV's system libraries - GTK 3, FreeType, HarfBuzz, libdrm, libatomic, X11
   (the exact package list is in [.github/workflows/ci.yml](.github/workflows/ci.yml))
 * For the Python export: Python 3 with `numpy` and `opencv-contrib-python==4.14.0.94`
+* For Python nodes: Python 3.8+ with `numpy` (and `scikit-image` for its functions) - best in a separate venv;
+  on Linux also `bubblewrap` for the system sandbox
 
 ## Building from source
 
@@ -234,22 +252,17 @@ VisionNodes/
 * No installer or packaged release yet - the app is built from source.
 * No command-line runner yet: batch runs start from the app (the exported Python script can run without it).
 * The live camera source is implemented but switched off until its preview is fluent enough.
-* The Python export computes what the nodes compute; writing a data set (YOLO / COCO files) is done by the app only.
 
 ## Roadmap
 
-* [ ] Python export of the data set writer (split, augmentation, YOLO / COCO files)
 * [ ] Manual correction of the annotations before they are written (remove / add boxes)
-* [ ] About window with the version and the third-party licenses
-* [ ] Log file for errors
 * [ ] Example projects and screenshots in this README
 * [ ] Live camera source (back once the live preview is fluent)
+* [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 
 ### Under consideration
 
 * Command-line runner for saved projects (batch runs without the UI)
-* Self-contained builds and installers for Windows, macOS and Linux
-* A node with the user's own Python code (run in a separate process)
 * A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
 * Measuring a pipeline against ground truth (precision / recall / IoU) and parameter sweeps
 

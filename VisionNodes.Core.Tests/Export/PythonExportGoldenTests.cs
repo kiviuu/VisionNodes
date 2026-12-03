@@ -14,6 +14,7 @@ using VisionNodes.Core.Nodes.Geometry;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Morphology;
 using VisionNodes.Core.Nodes.Noise;
+using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Nodes.Segmentation;
 using VisionNodes.Core.Registry;
 
@@ -114,6 +115,31 @@ internal static class GoldenCases
         cases.Add(Special<DatasetNode>("two-classes", n => n.ClassName = "fire, smoke"));
         cases.Add(Special<DatasetNode>("coco-polygons", n => { n.Format = DatasetFormat.Coco; n.Shapes = AnnotationShape.Polygons; }));
 
+        // The Python node: every port type, both colour orders, a mask in - converted alike in the app's worker and the script.
+        cases.Add(PythonCase("all-outputs", "image: Gray -> mask: Mask, regions: Labels, scaled: Image, count: Number", """
+            import numpy as np
+
+            def process(image):
+                mask = image > 100
+                return {"count": float(mask.sum()), "mask": mask, "regions": np.where(mask, 3, 0), "scaled": image / 510.0}
+            """));
+        cases.Add(PythonCase("colour-bgr", "image: Image, k: Number -> result: Image", """
+            def process(image, k):
+                out = image.copy()
+                out[..., 0] = out[..., 0] // 2 + int(k) % 7
+                return out
+            """, n => n.Colors = ColorOrder.Bgr));
+        cases.Add(PythonCase("colour-rgb", "image: Image, k: Number -> result: Image", """
+            def process(image, k):
+                out = image.copy()
+                out[..., 0] = out[..., 0] // 2 + int(k) % 7
+                return out
+            """));
+        cases.Add(PythonCase("mask-in", "mask: Mask -> inverted: Mask, area: Number", """
+            def process(mask):
+                return ~mask, float(mask.mean())
+            """));
+
         // Geometry: real rectangles and corners, sizes, and a mask in (it must come out as a mask: 0 / 255 only).
         cases.Add(Special<CropNode>("box", n => { n.X = 10; n.Y = 8; n.Width = 30; n.Height = 20; }));
         cases.Add(Special<CropNode>("clipped", n => { n.X = 50; n.Y = 30; n.Width = 30; n.Height = 30; }));
@@ -134,6 +160,15 @@ internal static class GoldenCases
         cases.Add(Special<PerspectiveNode>("mask", n => n.Corners = "6,5; 58,4; 61,44; 2,41", mask: true));
         return cases;
     }
+
+    /// <summary>A Python node with its own code (approved, as if typed by the user).</summary>
+    private static GoldenCase PythonCase(string label, string signature, string code, Action<PythonNode>? change = null) =>
+        new($"{Registry.GetDescriptorOf<PythonNode>().TypeId}/{label}", () =>
+        {
+            PythonNode node = Scripting.PythonNodeTestRuntime.Node(signature, code);
+            change?.Invoke(node);
+            return node;
+        });
 
     private static GoldenCase Special<TNode>(string label, Action<TNode> change, bool mask = false) where TNode : Node, new() =>
         new($"{Registry.GetDescriptorOf<TNode>().TypeId}/{label}", () =>
@@ -196,6 +231,7 @@ public sealed class PythonGoldenFixture : IDisposable
             return;
         }
         Directory.CreateDirectory(_folder);
+        Scripting.PythonNodeTestRuntime.Install(); // the app's side of the Python node needs its worker
         using Samples samples = Samples.Create();
         var expected = new List<(GoldenCase Case, string Folder, AppResult Result)>();
         int index = 0;
@@ -507,6 +543,7 @@ public sealed class PythonGoldenFixture : IDisposable
                 spec.loader.exec_module(module)
                 inputs = [read_input(p) for p in sorted(case.glob("in_*"))]
                 results = module.pipeline(*inputs)
+                results.pop("dataset", None)  # the Dataset node's inputs for the data set writer, not one of its outputs
                 for i, value in enumerate(results.values()):
                     if value is None:
                         (out / f"{i}.none").write_text("")

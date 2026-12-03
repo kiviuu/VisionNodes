@@ -2,11 +2,14 @@ using System.Text.Json.Nodes;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Batch;
+using VisionNodes.Core.Export.Python;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Conversion;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Segmentation;
 using VisionNodes.Core.Nodes.Thresholding;
+using VisionNodes.Core.Registry;
+using VisionNodes.Core.Tests.Export;
 
 namespace VisionNodes.Core.Tests.Batch;
 
@@ -296,6 +299,109 @@ public sealed class DatasetTests : IDisposable
         Assert.Equal(ImageCount, Files("images", "train").Length + Files("images", "val").Length);
         Assert.True(File.Exists(Path.Combine(DatasetFolder, BatchPlan.CsvFileName))); // the CSV goes with the data set
         Assert.DoesNotContain(Files(), name => name.EndsWith(".png", StringComparison.Ordinal)); // no result images
+    }
+
+    // ---- the exported Python script writes the same data set ----
+
+    /// <summary>The app's batch run into the data set folder, the exported script (command line) into another one.</summary>
+    private async Task<string> RunAppAndScript(Graph graph, bool withOutputFolder = true)
+    {
+        await Run(graph);
+        string script = Path.Combine(_folder, "pipeline.py");
+        File.WriteAllText(script, PythonExporter.Export(graph, graph, [], NodeRegistry.CreateDefault()).Code);
+        string pythonSet = Path.Combine(_folder, "python-dataset");
+        List<string> arguments = [script, _images, "--dataset", pythonSet];
+        if (withOutputFolder)
+        {
+            arguments.AddRange(["-o", Path.Combine(_folder, "python-out")]);
+        }
+        (int exit, string printed) = PythonEnvironment.Run(PythonEnvironment.Executable!, arguments, TimeSpan.FromMinutes(2));
+        Assert.True(exit == 0, printed);
+        return pythonSet;
+    }
+
+    /// <summary>Same files; same text of every .txt / .yaml; same JSON; same pixels of every image.</summary>
+    private void AssertSameDataSet(string pythonSet)
+    {
+        string[] Relative(string root) => Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+        string[] files = Relative(DatasetFolder);
+        Assert.Equal(files.Where(f => f != BatchPlan.CsvFileName), Relative(pythonSet).Where(f => f != BatchPlan.CsvFileName));
+        foreach (string file in files.Where(f => f != BatchPlan.CsvFileName))
+        {
+            string app = Path.Combine(DatasetFolder, file), python = Path.Combine(pythonSet, file);
+            switch (Path.GetExtension(file))
+            {
+                case ".txt" or ".yaml":
+                    Assert.Equal(File.ReadAllText(app), File.ReadAllText(python));
+                    break;
+                case ".json":
+                    Assert.True(JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(app)), JsonNode.Parse(File.ReadAllText(python))), file);
+                    break;
+                default:
+                    using (Mat a = Cv2.ImRead(app, ImreadModes.Unchanged))
+                    using (Mat b = Cv2.ImRead(python, ImreadModes.Unchanged))
+                    {
+                        Assert.True(Cv2.Norm(a, b, NormTypes.L1) == 0, $"{file}: the pixels differ");
+                    }
+                    break;
+            }
+        }
+    }
+
+    [PythonFact]
+    public async Task ExportedScript_WritesTheSameDataSet_Yolo_TwoClasses_Polygons()
+    {
+        string pythonSet = await RunAppAndScript(TwoClasses(d =>
+        {
+            d.Shapes = AnnotationShape.Polygons;
+            d.ImageFormat = OutputFormat.Png;
+            d.ValidationPercent = 30;
+            d.KeepTogether = 2;
+            d.Seed = 5;
+        }));
+        AssertSameDataSet(pythonSet);
+    }
+
+    [PythonFact]
+    public async Task ExportedScript_WritesTheSameDataSet_Coco_WithAugmentation()
+    {
+        // Augmentation is marked "may differ" in the export; with the same OpenCV version it is expected to match.
+        string pythonSet = await RunAppAndScript(Pipeline(d =>
+        {
+            d.Format = DatasetFormat.Coco;
+            d.ImageFormat = OutputFormat.Png;
+            d.AugmentCopies = 2;
+            d.AugmentHue = 10;
+            d.Seed = 3;
+        }));
+        AssertSameDataSet(pythonSet);
+    }
+
+    [PythonFact]
+    public async Task ExportedScript_WithoutAnOutputFolder_WritesOnlyTheDataSet()
+    {
+        Graph graph = Pipeline(d => d.ImageFormat = OutputFormat.Png);
+        graph.Nodes.OfType<OutputNode>().Single().Folder = null;
+
+        string pythonSet = await RunAppAndScript(graph, withOutputFolder: false);
+
+        AssertSameDataSet(pythonSet);
+        Assert.True(File.Exists(Path.Combine(pythonSet, BatchPlan.CsvFileName))); // the CSV goes with the data set
+        Assert.False(Directory.Exists(Path.Combine(_folder, "python-out")));
+    }
+
+    [Fact]
+    public void Export_MarksAugmentation_AsMayDiffer_AndOnlyThen()
+    {
+        PythonExportResult plain = PythonExporter.Export(Pipeline(_ => { }), Pipeline(_ => { }), [], NodeRegistry.CreateDefault());
+        Graph augmented = Pipeline(d => d.AugmentCopies = 1);
+        PythonExportResult withCopies = PythonExporter.Export(augmented, augmented, [], NodeRegistry.CreateDefault());
+
+        Assert.Contains("dataset = _DatasetWriter(", plain.Code);
+        Assert.DoesNotContain(plain.Notes, n => n.Kind == PythonNoteKind.MayDiffer);
+        Assert.Contains(withCopies.Notes, n => n.Kind == PythonNoteKind.MayDiffer && n.Message.Contains("augmented"));
+        Assert.NotEmpty(withCopies.MayDifferLines);
     }
 
     [Fact]

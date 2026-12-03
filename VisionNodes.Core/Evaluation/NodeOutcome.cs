@@ -19,6 +19,10 @@ public enum NodeStatus
     Bypassed
 }
 
+/// <param name="Message">
+/// Failed / Skipped / Bypassed: why. Succeeded: usually null, else the node's note (NodeOutputs.Note, e.g. what a
+/// Python node printed) - check the Status before treating a message as a problem.
+/// </param>
 public sealed record NodeOutcome(NodeStatus Status, string? Message);
 
 /// <summary>One node in the profile of one evaluation (EvaluationReport.Timings).</summary>

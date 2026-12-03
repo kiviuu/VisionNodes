@@ -52,6 +52,9 @@ public static partial class HelpPage
     /// <summary>The page shown when no node is selected: basics of the editor.</summary>
     public const string OverviewId = "_overview";
 
+    /// <summary>The risks of Python nodes and how they are isolated (opened from the Python settings too).</summary>
+    public const string PythonSecurityId = "_python-security";
+
     private static readonly ConcurrentDictionary<string, IReadOnlyList<HelpBlock>?> Cache = new();
 
     /// <summary>The parsed page of a node type (by its id, e.g. "edges.sobel"), or null when it has none.</summary>

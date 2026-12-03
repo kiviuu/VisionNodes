@@ -48,5 +48,5 @@ COCO: folder/annotations/instances_train.json, instances_val.json
 - Leave the Output node's **Batch: folder** empty to write ONLY the data set (no second copy of every image as a result); measurements.csv then goes into the data set's folder.
 
 ## Tips
-- The Python export computes the Preview and the count like the app; the data set files are written by the app's batch run.
+- The Python export computes the Preview and the count like the app, and its command line writes the same data set as a batch run: `python pipeline.py photos --dataset dataset/` - the same train / val split, the same files. Augmented copies are marked "may differ" there (in tests they come out the same with the tested OpenCV version).
 - [Ultralytics: dataset format](https://docs.ultralytics.com/datasets/detect/) - [COCO: data format](https://cocodataset.org/#format-data)

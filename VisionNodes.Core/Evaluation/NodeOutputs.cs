@@ -26,6 +26,12 @@ public sealed class NodeOutputs
     internal IReadOnlyDictionary<string, object> Values => _values;
 
     /// <summary>
+    /// A short text the node reports WITH its results - shown on the node like an error, but the node succeeded.
+    /// E.g. what a Python node's code printed. Null: nothing to say (almost every node). Ignored when the node fails.
+    /// </summary>
+    public string? Note { get; set; }
+
+    /// <summary>
     /// PREFERRED way to produce an image: creates an empty Mat that is already registered
     /// as the output and owned by the evaluator. Pass it as the destination of an OpenCV call:
     /// <code>

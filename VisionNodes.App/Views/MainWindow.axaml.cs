@@ -4,8 +4,10 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.Core.Registry;
 
@@ -158,6 +160,40 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Help > Open log folder: the file manager at the log files, to attach one to a bug report.</summary>
+    private async void OnOpenLogFolder(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(AppLog.Folder); // a session without errors may not have it yet
+            await Launcher.LaunchDirectoryInfoAsync(new System.IO.DirectoryInfo(AppLog.Folder));
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is MainViewModel viewModel)
+            {
+                viewModel.Editor.StatusText = $"Cannot open the log folder ({AppLog.Folder}): {ex.Message}";
+            }
+        }
+    }
+
+    /// <summary>Help > About: a modal window (ShowDialog) over this one. "async void": an event handler.</summary>
+    private async void OnAbout(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await new AboutWindow().ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is MainViewModel viewModel)
+            {
+                viewModel.Editor.StatusText = $"Error: {ex.Message}";
+                AppLog.Error("Window action failed", ex);
+            }
+        }
+    }
+
     // Preview toolbar: the zoom belongs to the viewer control itself, so the buttons just call it.
     private void OnPreviewFit(object? sender, RoutedEventArgs e) => PreviewViewer.ZoomToFit();
 
@@ -198,6 +234,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             viewModel.Editor.StatusText = $"Error: {ex.Message}";
+            AppLog.Error("Window action failed", ex);
         }
     }
 

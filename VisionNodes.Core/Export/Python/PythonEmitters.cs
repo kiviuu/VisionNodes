@@ -14,6 +14,7 @@ using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Intensity;
 using VisionNodes.Core.Nodes.Morphology;
 using VisionNodes.Core.Nodes.Noise;
+using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Nodes.Segmentation;
 using VisionNodes.Core.Nodes.Thresholding;
 using static VisionNodes.Core.Export.Python.PythonCode;
@@ -64,7 +65,38 @@ internal static class PythonEmitters
         RegisterAnalysisAndDetection();
         RegisterGeometry();
         RegisterDataset();
+        RegisterScripting();
     }
+
+    // ---- scripting ----
+
+    /// <summary>
+    /// The node's own code, run by the same conversions as in the app (helper _python_node). In the script it runs as
+    /// it is: no worker process, no sandbox, no approval - whoever runs the script runs the code.
+    /// </summary>
+    private static void RegisterScripting() =>
+        Register<PythonNode>((e, n) =>
+        {
+            if (n.ParsedSignature is not { } signature)
+            {
+                e.Fail(n.SignatureError ?? "The signature is not valid.");
+                return;
+            }
+            e.Use("_python_node");
+            string code = e.Temp($"{e.Out(PythonNode.PortId(signature.Outputs[0]))}_code");
+            e.Line("# NOTE: the node's own Python code. The script runs it directly - without the app's isolation and approval.");
+            // One string per line: the code stays readable in the script, and any character is escaped safely.
+            e.Line($"{code} = \"\\n\".join([");
+            foreach (string line in n.Code.ReplaceLineEndings("\n").Split('\n'))
+            {
+                e.Line($"    {String(line)},");
+            }
+            e.Line("])");
+            string inputs = string.Join(", ", signature.Inputs.Select(p => $"{String(p.Name)}: ({e.In(PythonNode.PortId(p))}, {String(p.Type.ToString())})"));
+            string outputs = string.Join(", ", signature.Outputs.Select(p => $"({String(p.Name)}, {String(p.Type.ToString())})"));
+            string targets = string.Join(", ", signature.Outputs.Select(p => e.Out(PythonNode.PortId(p))));
+            e.Line($"{targets}{(signature.Outputs.Count == 1 ? "," : "")} = _python_node({code}, {{{inputs}}}, [{outputs}], {Bool(n.Colors == ColorOrder.Rgb)})");
+        });
 
     // ---- data set ----
 

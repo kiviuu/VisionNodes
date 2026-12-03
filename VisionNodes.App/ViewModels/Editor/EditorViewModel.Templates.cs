@@ -335,6 +335,7 @@ public partial class EditorViewModel
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
             StatusText = $"Cannot save the template: {ex.Message}";
+            AppLog.Warning("Save template failed", ex);
             return false;
         }
     }

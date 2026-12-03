@@ -77,3 +77,29 @@ jobs:
 
       - name: Test
         run: dotnet test VisionNodes.slnx --no-build --configuration Release
+
+      # The Python node's isolation, tested on every platform with a real Python: the worker process, its limits,
+      # the Python guard and the SYSTEM sandbox (Windows: Low Integrity and AppContainer; Linux: bubblewrap; macOS:
+      # sandbox-exec). Only these tests: the golden tests of the Python export need opencv-contrib-python as well.
+      - name: Set up Python (Python node tests)
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install numpy and scikit-image
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check numpy scikit-image
+          echo "VISIONNODES_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+
+      - name: Install bubblewrap (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          # Ubuntu 24.04 restricts unprivileged user namespaces (AppArmor); bubblewrap needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Test the Python node's isolation
+        run: dotnet test VisionNodes.slnx --no-build --configuration Release --filter "FullyQualifiedName~Scripting"
+        env:
+          VISIONNODES_EXPECT_SANDBOX: "1" # the system sandbox must really be in place here, not silently missing

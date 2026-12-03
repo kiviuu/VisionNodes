@@ -9,6 +9,8 @@ using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.App.Views;
 using VisionNodes.Core.Registry;
+using VisionNodes.Core.Nodes.Scripting;
+using VisionNodes.Core.Scripting;
 using VisionNodes.Core.Templates;
 
 namespace VisionNodes.App;
@@ -32,6 +34,9 @@ public partial class App : Application
         // when the main window closes. (Mobile/browser have a single view instead.)
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // An exception in UI code (an event handler, a binding, a dispatcher job) that nothing caught. It is only
+            // logged: whether the app survives it stays Avalonia's decision, as before (Handled is not set).
+            Dispatcher.UIThread.UnhandledException += (_, e) => AppLog.Error("Unhandled exception on the UI thread", e.Exception);
             var splash = new SplashWindow();
             splash.Show();
             // Not awaited: this method must return for Avalonia to start its message loop - which is what draws
@@ -57,7 +62,9 @@ public partial class App : Application
         {
             Task minimum = Task.Delay(SplashMinimum);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            MainWindow window = CreateMainWindow();
+            PythonRuntime python = StartPythonRuntime(desktop);
+            MainWindow window = CreateMainWindow(python);
+            AppLog.Info($"OpenCV {OpenCvSharp.Cv2.GetVersionString()} loaded");
             await minimum;
             desktop.MainWindow = window;
             window.Show();
@@ -65,27 +72,55 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            // Nothing could be shown: say why on the console and end, instead of leaving the splash up forever.
+            // Nothing could be shown: say why (console and log file) and end, instead of leaving the splash up forever.
             Console.Error.WriteLine(ex);
+            AppLog.Error("The main window could not be created", ex);
             splash.Close();
             desktop.Shutdown(1);
         }
     }
 
-    private static MainWindow CreateMainWindow()
+    /// <summary>
+    /// The setup of Python nodes, one for the whole app. The stored interpreter is examined in the background (Python
+    /// imports numpy - seconds, not for the splash to wait on); its workers end with the app.
+    /// </summary>
+    private static PythonRuntime StartPythonRuntime(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var python = new PythonRuntime(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes"));
+        desktop.Exit += (_, _) => python.Dispose();
+        PythonNode.Runtime = python; // nodes are created without arguments: they find the setup here
+        foreach (string? problem in new[] { python.SettingsProblem, python.Trust.LoadProblem })
+        {
+            if (problem is not null)
+            {
+                AppLog.Warning($"Python nodes: {problem}");
+            }
+        }
+        _ = Task.Run(() =>
+        {
+            python.Initialize();
+            PythonSettingsViewModel.LogState(python);
+        });
+        return python;
+    }
+
+    private static MainWindow CreateMainWindow(PythonRuntime python)
     {
         // Composition root: the one place where concrete classes are created and wired.
         // The window comes first because the dialog service needs it (dialogs need an owner).
         var window = new MainWindow();
         NodeRegistry registry = NodeRegistry.CreateDefault();
+        var help = new HelpWindowService(window, registry);
+        var recentProjects = new RecentProjectsStore(); // one help window, shared by the main window and the Python settings
         window.DataContext = new MainViewModel(registry, new FileDialogService(window),
-            new MessageDialogService(window), new BatchWindowService(window), new HelpWindowService(window, registry),
-            new RecentProjectsStore(), new ClipboardService(window),
+            new MessageDialogService(window), new BatchWindowService(window), help,
+            recentProjects, new ClipboardService(window),
             // The user's own templates: in the per-user settings folder (next to the recent projects list),
             // NOT with the program - built-in templates are part of the program, own ones are the user's data.
             new UserTemplateStore(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
-            new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window));
+            new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window),
+            new PythonSettingsWindowService(window, python, help, recentProjects));
         return window;
     }
 }
