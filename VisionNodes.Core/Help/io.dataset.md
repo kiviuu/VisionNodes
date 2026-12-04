@@ -48,7 +48,7 @@ COCO: folder/annotations/instances_train.json, instances_val.json
 - Leave the Output node's **Batch: folder** empty to write ONLY the data set (no second copy of every image as a result); measurements.csv then goes into the data set's folder.
 
 ## Correcting the annotations
-The pipeline finds most objects, but rarely all of them, and not only them. **Review annotations...** in the node's parameters opens every image the batch run would write, one by one, with the objects found in it - and you fix what is wrong. A batch run then writes the corrected annotations (also into the augmented copies).
+The pipeline finds most objects, but rarely all of them, and not only them. **Review annotations...** in the node's parameters (or in its right-click menu) opens every image the batch run would write, one by one, with the objects found in it - and you fix what is wrong. A batch run then writes the corrected annotations (also into the augmented copies).
 
 - **Select** a box with a click; **drag** it to move it, drag one of its handles to resize it.
 - **Remove** a box: Delete, the Remove button, or a right-click. A removed box stays dashed and crossed out - the same again brings it back.

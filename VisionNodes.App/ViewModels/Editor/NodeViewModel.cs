@@ -119,6 +119,9 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// <summary>A Python node: the node shows how its code is isolated (<see cref="Isolation"/>).</summary>
     public bool IsPython => Node is PythonNode;
 
+    /// <summary>A Dataset node: its menu offers the review of the annotations.</summary>
+    public bool IsDataset => Node is DatasetNode;
+
     /// <summary>
     /// Python nodes only: the isolation their code runs in - set by the editor when the node is created and whenever
     /// Python's setup changes (one value for all Python nodes: the setup is app-wide). Null for other nodes.

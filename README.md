@@ -139,7 +139,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Reproducible train / val split, with consecutive frames kept together
 * [x] Augmentation of training images (flip, rotation, zoom, shift, brightness, contrast, colour, blur, noise) with the annotations moved along
 * [x] Preview of exactly what will be written
-* [x] Review window: correct what the pipeline found image by image - remove, re-class, move, resize or add boxes, leave bad frames out; corrections are stored in the project and written by the batch run (also into the augmented copies)
+* [x] Review window (Review annotations... in the Dataset node's parameters or right-click menu): correct what the pipeline found image by image - remove, re-class, move, resize or add boxes, leave bad frames out; corrections are stored in the project and written by the batch run (also into the augmented copies)
 * [x] Repeated runs add to the same data set without duplicates between train and val
 
 <p align="center">
@@ -353,6 +353,7 @@ VisionNodes/
 * Command-line runner for saved projects (batch runs without the UI)
 * A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
 * Measuring a pipeline against ground truth (precision / recall / IoU)
+* Colour themes for the user interface (e.g. light / dark, higher contrast)
 
 ## Third-party software
 

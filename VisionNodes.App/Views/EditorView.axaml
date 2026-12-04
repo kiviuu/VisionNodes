@@ -47,6 +47,10 @@
             <MenuItem Header="Save as Python node..." Command="{Binding SaveAsPythonNodeCommand}"
                       IsVisible="{Binding SelectedNode.IsPython, FallbackValue=False}"
                       ToolTip.Tip="Keep this node (name, ports, code, variables) for later: Scripting in the palette lists it" />
+            <!-- Dataset nodes: the review window (also: the button in the node's parameters). -->
+            <MenuItem Header="Review annotations..." Command="{Binding ReviewContextDatasetCommand}"
+                      IsVisible="{Binding SelectedNode.IsDataset, FallbackValue=False}"
+                      ToolTip.Tip="Check and correct the objects the pipeline finds, image by image, before the data set is written" />
             <!-- Click (not Command): a dialog is opened by the view - see EditorView.axaml.cs. -->
             <MenuItem Header="Rename..." InputGesture="F2" Click="OnRenameNodeClick"
                       IsVisible="{Binding SelectedNode.CanRename, FallbackValue=False}" />

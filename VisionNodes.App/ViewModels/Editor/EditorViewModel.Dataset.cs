@@ -1,4 +1,6 @@
+using System.Linq;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Batch;
@@ -25,4 +27,15 @@ public partial class EditorViewModel
         using var viewModel = new DatasetReviewViewModel(review, corrections);
         await _datasetReview.ShowAsync(viewModel);
     }
+
+    /// <summary>
+    /// The node menu's "Review annotations..." (the menu acts on the selected node): the same as the button in the
+    /// parameters - through the node's own Corrections parameter, so the edits are stored, undone and saved the same way.
+    /// </summary>
+    [RelayCommand]
+    private Task ReviewContextDatasetAsync() =>
+        SelectedNode is { IsDataset: true } dataset
+        && dataset.Parameters.OfType<AnnotationCorrectionsParameterViewModel>().FirstOrDefault() is { } corrections
+            ? OpenDatasetReviewAsync(corrections)
+            : Task.CompletedTask;
 }
