@@ -31,12 +31,13 @@
                     <!--
                       Mode=TwoWay: moving the slider writes into Value. (RangeBase.Value is two-way by
                       default anyway; writing it out makes the intent obvious.)
-                      IsSnapToTickEnabled + TickFrequency=1: whole numbers only, for int parameters.
+                      IsSnapToTickEnabled + TickFrequency: whole numbers for int parameters, or the
+                      parameter's own Step (0, 5, 10...).
                     -->
                     <Slider Value="{Binding SliderValue, Mode=TwoWay}"
                             Minimum="{Binding SliderMinimum}" Maximum="{Binding SliderMaximum}"
                             IsVisible="{Binding HasRange}"
-                            IsSnapToTickEnabled="{Binding SnapToTicks}" TickFrequency="1"
+                            IsSnapToTickEnabled="{Binding SnapToTicks}" TickFrequency="{Binding TickFrequency}"
                             Margin="0,0,8,0" />
                     <NumericUpDown Grid.Column="1" MinWidth="120"
                                    Value="{Binding UpDownValue, Mode=TwoWay}"

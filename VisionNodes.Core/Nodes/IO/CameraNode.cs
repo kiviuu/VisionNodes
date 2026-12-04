@@ -20,12 +20,12 @@ namespace VisionNodes.Core.Nodes.IO;
 /// takes the newest frame from the shared <see cref="CameraFeeds"/> when it is evaluated.
 /// </para>
 /// <para>
-/// SWITCHED OFF for now (Hidden): not in the palette, quick add or the add menu, because the live preview is not
-/// fluent enough yet. It stays registered, so projects that contain a Camera node still open and run.
+/// EXPERIMENTAL: with a heavy graph the live preview is not fluent. <see cref="FrameRate"/> lets the user ask for
+/// fewer frames, so the editor stays responsive (every frame recomputes the graph).
 /// </para>
 /// </remarks>
-[Node("io.camera", "Camera", Category = "Input/Output", Hidden = true,
-    Description = "Not available at the moment. A live camera picture: the editor recomputes the pipeline for every new frame.")]
+[Node("io.camera", "Camera", Category = "Input/Output", Experimental = true,
+    Description = "A live camera picture: the editor recomputes the pipeline for every new frame.")]
 public sealed class CameraNode : Node
 {
     public const string OutputPort = "out";
@@ -63,6 +63,22 @@ public sealed class CameraNode : Node
         set => SetParameter(ref _live, value);
     }
     private bool _live = true;
+
+    /// <summary>
+    /// The most frames per second the editor asks for; 0 = none after the first (the picture stays, like Live off).
+    /// </summary>
+    /// <remarks>
+    /// A normal parameter (it bumps the Version, so it is saved and undoable): a change computes the node once more,
+    /// and that evaluation is what starts the frames again after 0 - nothing else would.
+    /// </remarks>
+    [Param("Frame rate", Min = 0, Max = 30, Step = 5,
+        Description = "The most frames per second the preview takes (fewer when the graph is slower). Lower it when a heavy graph makes the editor sluggish; 0 = only one frame (like Live off).")]
+    public int FrameRate
+    {
+        get => _frameRate;
+        set => SetParameter(ref _frameRate, value);
+    }
+    private int _frameRate = 20;
 
     /// <summary>
     /// The next evaluation takes a new frame: <see cref="Node.Invalidate"/> gives the node a new Version, so the cache

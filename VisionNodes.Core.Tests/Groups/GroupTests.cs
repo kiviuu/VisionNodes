@@ -525,10 +525,8 @@ public class GroupTests
     {
         Assert.All(new[] { GroupNode.TypeId, "group.input", "group.output" },
             id => Assert.True(Registry.Find(id)!.IsHidden));
-        // Only the editor's own nodes are hidden: groups with their connection points, and reroute points - plus
-        // the Camera, switched off for now (still registered, so old projects open).
-        Assert.DoesNotContain(Registry.Nodes, d => d.IsHidden && d.Category is not ("Groups" or "Utility")
-                                                   && d.NodeType != typeof(VisionNodes.Core.Nodes.IO.CameraNode));
+        // Only the editor's own nodes are hidden: groups with their connection points, and reroute points.
+        Assert.DoesNotContain(Registry.Nodes, d => d.IsHidden && d.Category is not ("Groups" or "Utility"));
     }
 
     private static HashSet<Guid> AllIds(GraphDocument document) =>

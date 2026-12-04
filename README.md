@@ -66,7 +66,8 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Drop images, videos and folders from the file manager onto the canvas
 * [x] Compare window: two images side by side, with a wipe slider or as a difference map
 * [x] Reset button for every changed parameter
-* [x] Built-in help page for every node (F1) and a getting started guide
+* [x] Built-in help page for every node (F1) and a getting started guide; red, yellow and green boxes for risks, warnings and tips
+* [x] Experimental nodes marked with a small flask in the palette, quick add and on the node
 * [x] Splash screen and an About window with the version, the license and all third-party licenses
 * [x] Log file of errors (one per day, Help > Open log folder)
 
@@ -79,7 +80,8 @@ The list below is what already works in the app. It is kept up to date with ever
 
 ### Image processing
 
-* [x] 66 nodes in 15 categories (see [Available nodes](#available-nodes))
+* [x] 67 nodes in 16 categories (see [Available nodes](#available-nodes))
+* [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
 * [x] Masks stay masks: geometry and filters keep binary masks binary
 * [x] Own implementations only where OpenCV has nothing (e.g. statistics of an existing label map); everything else uses OpenCV
 
@@ -143,7 +145,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 | Category | Nodes |
 | --- | --- |
-| **Input / output** | Load image, Image folder, Video, Output, Dataset |
+| **Input / output** | Load image, Image folder, Video, Camera (experimental), Output, Dataset |
 | **Conversion** | Grayscale |
 | **Point operations** | Brightness / contrast, Gamma correction, Log transform, Tone curve (LUT), Posterize, Bit plane |
 | **Histogram** | Histogram adjust, Histogram plot |
@@ -158,7 +160,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency |
 | **Detection** | Hough lines, Hough circles, Corners, Template matching |
 | **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare |
-| **Scripting** | Python (your own code, e.g. scikit-image); My Python nodes (the ones you saved) |
+| **Scripting** | Python (experimental; your own code, e.g. scikit-image); My Python nodes (the ones you saved) |
 
 ## Quick start
 
@@ -261,13 +263,12 @@ VisionNodes/
 
 * No installer or packaged release yet - the app is built from source.
 * No command-line runner yet: batch runs start from the app (the exported Python script can run without it).
-* The live camera source is implemented but switched off until its preview is fluent enough.
+* Experimental nodes (Python, Camera) work, but may cause problems - their help pages say which. With a heavy graph the camera's live preview stutters; a lower frame rate keeps the editor responsive.
 
 ## Roadmap
 
 * [ ] Manual correction of the annotations before they are written (remove / add boxes)
 * [ ] Example projects and screenshots in this README
-* [ ] Live camera source (back once the live preview is fluent)
 * [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 
 ### Under consideration

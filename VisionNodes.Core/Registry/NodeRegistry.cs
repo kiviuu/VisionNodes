@@ -201,5 +201,11 @@ public sealed class NodeRegistry
         {
             throw new InvalidOperationException($"Parameter {where}: a logarithmic scale needs a number with 0 < Min <= Max < infinity.");
         }
+        // Steps are counted from Min, on a linear slider; an int cannot take a step of 2.5.
+        if (param.Step < 0 || (param.Step > 0 && (!isNumeric || param.Logarithmic || !double.IsFinite(param.Min)
+                                                  || (valueType == typeof(int) && param.Step % 1 != 0))))
+        {
+            throw new InvalidOperationException($"Parameter {where}: a Step needs a linear number with a finite Min (a whole step for an int).");
+        }
     }
 }

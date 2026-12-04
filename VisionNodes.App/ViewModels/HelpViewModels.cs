@@ -132,7 +132,8 @@ public sealed record HelpParameterViewModel(string Name, string Details, string?
                 (false, true) => $" up to {Format(parameter.Max)}",
                 _ => ""
             };
-            return kind + range + (parameter.IsLogarithmic ? " (logarithmic slider)" : "");
+            string step = parameter.Step > 0 ? $" in steps of {Format(parameter.Step)}" : "";
+            return kind + range + step + (parameter.IsLogarithmic ? " (logarithmic slider)" : "");
         }
         if (parameter.ValueType == typeof(bool))
         {

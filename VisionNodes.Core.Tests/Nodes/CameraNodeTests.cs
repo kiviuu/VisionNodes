@@ -110,6 +110,35 @@ public sealed class CameraNodeTests : IDisposable
         Assert.NotEqual(before, camera.Version);
     }
 
+    [Fact]
+    public void IsOfferedAgain_AsAnExperimentalNode()
+    {
+        NodeDescriptor camera = NodeRegistry.CreateDefault().Find("io.camera")!;
+
+        Assert.False(camera.IsHidden);
+        Assert.True(camera.IsExperimental);
+    }
+
+    [Fact]
+    public void FrameRate_GoesFrom0To30_InStepsOf5_And20ByDefault()
+    {
+        ParameterDescriptor frameRate = NodeRegistry.CreateDefault().Find("io.camera")!.Parameters
+            .Single(p => p.Name == nameof(CameraNode.FrameRate));
+
+        Assert.Equal((0, 30, 5), (frameRate.Min, frameRate.Max, frameRate.Step));
+        Assert.Equal(20, new CameraNode().FrameRate);
+    }
+
+    [Fact]
+    public void ChangingTheFrameRate_ComputesTheNodeAgain()
+    {
+        // That evaluation is what starts the frames again after Frame rate 0 (EditorViewModel.ScheduleLiveFrame).
+        var camera = new CameraNode();
+        long before = camera.Version;
+        camera.FrameRate = 0;
+        Assert.NotEqual(before, camera.Version);
+    }
+
     private static string Export()
     {
         var graph = new Graph();
@@ -130,6 +159,16 @@ public sealed class CameraNodeTests : IDisposable
         Assert.Contains("parser.add_argument(\"--camera\", type=int, default=1", code);
         Assert.Contains("capture = _open_camera(args.camera, args.width, args.height)", code);
         Assert.Contains("cv2.imshow(", code);
+    }
+
+    [Fact]
+    public void PythonExport_HasTheFrameRate_AsFps()
+    {
+        string code = Export(); // a camera with the default Frame rate, 20
+
+        Assert.Contains("parser.add_argument(\"--fps\", type=int, default=20,", code);
+        Assert.Contains("import time", code);
+        Assert.Contains("capture.grab()", code); // frames between are dropped, not queued
     }
 
     /// <summary>The live loop cannot run without a camera, but Python can at least compile it.</summary>

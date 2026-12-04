@@ -73,6 +73,20 @@ internal sealed class LogFromZeroNode : PortsOnlyNode
     public double Value { get; set; }
 }
 
+[Node("test.half-step-int", "Half a step on an int")]
+internal sealed class HalfStepIntNode : PortsOnlyNode
+{
+    [Param("Value", Min = 0, Max = 10, Step = 2.5)] // an int cannot be 2.5
+    public int Value { get; set; }
+}
+
+[Node("test.step-on-text", "Step on text")]
+internal sealed class StepOnTextNode : PortsOnlyNode
+{
+    [Param("Value", Step = 5)] // steps only make sense for numbers
+    public string Value { get; set; } = "";
+}
+
 [Node("test.no-default-ctor", "No default ctor")]
 internal sealed class NoDefaultCtorNode : PortsOnlyNode
 {
@@ -256,6 +270,8 @@ public class NodeRegistryTests
     [InlineData(typeof(RangeOnBoolNode))]
     [InlineData(typeof(ReadOnlyParamNode))]
     [InlineData(typeof(LogFromZeroNode))]
+    [InlineData(typeof(HalfStepIntNode))]
+    [InlineData(typeof(StepOnTextNode))]
     [InlineData(typeof(NoDefaultCtorNode))]
     [InlineData(typeof(ImageFilterNode))] // no [Node] attribute
     [InlineData(typeof(PickUnknownParameterNode))]

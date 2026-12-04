@@ -71,6 +71,12 @@ public sealed class ParamAttribute : Attribute
     /// </summary>
     public bool Logarithmic { get; set; }
 
+    /// <summary>
+    /// The slider and the number box move in steps of this size, counted from Min (Min = 0, Step = 5: 0, 5, 10...);
+    /// 0 = no steps (whole numbers for an int, any value for a double). For a linear number with a finite range.
+    /// </summary>
+    public double Step { get; set; }
+
     public ParamKind Kind { get; set; } = ParamKind.Default;
 
     /// <summary>For Kind = FilePath: images (default) or videos - what the file dialog offers.</summary>

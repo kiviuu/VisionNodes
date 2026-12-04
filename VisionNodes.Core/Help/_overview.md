@@ -16,8 +16,10 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - **Move around the canvas**: the mouse wheel zooms, a right drag pans. On a touchpad two fingers pan and a pinch zooms (Ctrl+wheel zooms too).
 - **Load an image into a node**: right-click a Load image node > Load image... (an Image folder node: Choose image folder...).
 - **Drop files**: drag images or folders from Explorer / Finder onto the canvas - each image becomes a Load image node, each folder an Image folder node. Dropped onto an existing Load image node, an image replaces its file.
+- **Live camera**: a **Camera** node shows the camera's picture and recomputes the graph for every new frame - tune a pipeline on a real scene. Its Frame rate limits the frames per second; switch its Live off to keep a still frame.
 - Every change recomputes only the nodes it affects; the status bar shows how many were computed and how many reused.
 - The time in the corner of a node is how long it took to compute; nodes taking 100 ms or more are highlighted.
+- **Experimental nodes** (Python, Camera) carry a small amber flask in the palette, in the search and on the node: they work, but may cause problems. The box at the top of their help page says which.
 - A changed parameter shows a reset button next to it: one click brings back the default value.
 - **Log file**: errors are written to a log file, one per day, the last 14 days kept (on this computer only - nothing is sent anywhere). Help > Open log folder shows them, e.g. to attach one to a bug report.
 

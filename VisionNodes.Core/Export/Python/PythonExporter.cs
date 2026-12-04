@@ -735,6 +735,13 @@ public static class PythonExporter
         /// A camera source: the command line shows the result live in a window (Esc or q quits) - the counterpart of
         /// the editor's live preview. Nothing is saved: a camera has no "every image" to run a batch over.
         /// </summary>
+        /// <remarks>
+        /// --fps is the node's Frame rate (0 = one frame, shown until a key is pressed). Between two frames the loop
+        /// keeps GRABBING the camera's frames without using them: a camera delivers ~30 per second whatever we ask for,
+        /// and the frames not taken wait in the driver's queue - read() would then give a picture seconds old. The
+        /// editor avoids that with a reader thread that keeps only the newest frame; grab() is the simple equivalent
+        /// (it takes a frame without decoding it, so it costs little).
+        /// </remarks>
         private void WriteLiveMain(CodeWriter code, Pipeline pipeline, List<Parameter> images, CameraNode camera)
         {
             Parameter live = images[0];
@@ -743,12 +750,16 @@ public static class PythonExporter
             code.Line($"parser.add_argument(\"--camera\", type=int, default={Int(camera.Device)}, help=\"camera index (0 = the first)\")");
             code.Line($"parser.add_argument(\"--width\", type=int, default={Int(camera.Width)}, help=\"wished width (0 = default)\")");
             code.Line($"parser.add_argument(\"--height\", type=int, default={Int(camera.Height)}, help=\"wished height (0 = default)\")");
+            code.Line($"parser.add_argument(\"--fps\", type=int, default={Int(camera.FrameRate)},");
+            code.Line("                    help=\"most frames per second (0 = one frame, shown until a key is pressed)\")");
             foreach (Parameter extra in images.Skip(1))
             {
                 code.Line($"parser.add_argument(\"--{extra.Name}\", default={String(extra.DefaultPath)},");
                 code.Line($"                    help=\"image file for '{extra.Name}' (the same for every frame)\")");
             }
             code.Line("args = parser.parse_args()");
+            code.Line("if args.fps < 0:");
+            code.Line("    parser.error(\"--fps cannot be negative\")");
             foreach (Parameter extra in images.Skip(1))
             {
                 _parts.UseHelper("_read_image");
@@ -757,7 +768,9 @@ public static class PythonExporter
                 code.Line($"{extra.Name} = _read_image(args.{extra.Name})");
             }
             _parts.UseHelper("_open_camera");
+            _parts.Import("import time");
             code.Line("capture = _open_camera(args.camera, args.width, args.height)");
+            code.Line("next_frame = time.monotonic()");
             code.Line("try:");
             code.Line("    while True:");
             code.Line("        ok, image = capture.read()");
@@ -769,7 +782,18 @@ public static class PythonExporter
             code.Line("        if shown is None:");
             code.Line("            shown = next((v for v in results.values() if isinstance(v, np.ndarray) and v.dtype == np.uint8), image)");
             code.Line("        cv2.imshow(\"VisionNodes\", shown)");
-            code.Line("        if (cv2.waitKey(1) & 0xFF) in (27, ord(\"q\")):");
+            code.Line("        if args.fps == 0:");
+            code.Line("            cv2.waitKey(0)  # one frame: shown until a key is pressed");
+            code.Line("            break");
+            code.Line("        # Until the next frame is due: grab (and drop) the camera's frames, so that the next read()");
+            code.Line("        # gives a fresh picture, not an old one from the driver's queue; the window stays responsive.");
+            // max(..., now): after a frame slower than the interval the next one is due at once - no catching up.
+            code.Line("        next_frame = max(next_frame + 1.0 / args.fps, time.monotonic())");
+            code.Line("        key = cv2.waitKey(1) & 0xFF");
+            code.Line("        while key not in (27, ord(\"q\")) and time.monotonic() < next_frame:");
+            code.Line("            capture.grab()");
+            code.Line("            key = cv2.waitKey(1) & 0xFF");
+            code.Line("        if key in (27, ord(\"q\")):");
             code.Line("            break");
             code.Line("finally:");
             code.Line("    capture.release()");

@@ -27,6 +27,7 @@ public sealed class ParameterDescriptor
         Kind = attribute.Kind;
         Files = attribute.Files;
         IsLogarithmic = attribute.Logarithmic;
+        Step = attribute.Step;
         AffectsResult = attribute.AffectsResult;
         Choices = ValueType.IsEnum ? ReadChoices(ValueType) : [];
     }
@@ -53,6 +54,9 @@ public sealed class ParameterDescriptor
 
     /// <summary>The UI slider should use a logarithmic scale (see <see cref="ParamAttribute.Logarithmic"/>).</summary>
     public bool IsLogarithmic { get; }
+
+    /// <summary>The size of the slider's steps (see <see cref="ParamAttribute.Step"/>); 0 = none.</summary>
+    public double Step { get; }
 
     /// <summary>The outputs depend on it (see <see cref="ParamAttribute.AffectsResult"/>); false only for labels.</summary>
     public bool AffectsResult { get; }

@@ -28,9 +28,16 @@ public sealed class NumberParameterViewModel : ParameterViewModel
         UpDownMinimum = double.IsFinite(descriptor.Min) ? (decimal)descriptor.Min : decimal.MinValue;
         UpDownMaximum = double.IsFinite(descriptor.Max) ? (decimal)descriptor.Max : decimal.MaxValue;
 
-        Increment = IsInteger ? 1m : HasRange ? (decimal)Math.Max((Maximum - Minimum) / 100, 0.001) : 0.1m;
+        Step = descriptor.Step; // the registry guarantees: linear, finite Min, whole for an int
+        _stepFrom = descriptor.Min;
+        _stepTo = descriptor.Max;
+        Increment = Step > 0 ? (decimal)Step
+            : IsInteger ? 1m : HasRange ? (decimal)Math.Max((Maximum - Minimum) / 100, 0.001) : 0.1m;
         FormatString = IsInteger ? "0" : "0.###";
     }
+
+    private readonly double _stepFrom;
+    private readonly double _stepTo;
 
     public bool IsInteger { get; }
 
@@ -43,8 +50,14 @@ public sealed class NumberParameterViewModel : ParameterViewModel
 
     public bool IsLogarithmic { get; }
 
-    /// <summary>Ticks make sense only for whole numbers on a linear slider.</summary>
-    public bool SnapToTicks => IsInteger && !IsLogarithmic;
+    /// <summary>Ticks make sense only for whole numbers or a declared step, on a linear slider.</summary>
+    public bool SnapToTicks => (IsInteger || Step > 0) && !IsLogarithmic;
+
+    /// <summary>[Param(Step = ...)]: the value moves in these steps from Minimum; 0 = no steps.</summary>
+    public double Step { get; }
+
+    /// <summary>The slider's ticks: the step, or 1 (whole numbers).</summary>
+    public double TickFrequency => Step > 0 ? Step : 1;
 
     public double SliderMinimum { get; }
 
@@ -75,6 +88,13 @@ public sealed class NumberParameterViewModel : ParameterViewModel
             // The cast to object must be INSIDE the branch. The conditional operator needs one result
             // type; for "int : double" the compiler picks double and silently converts the int back,
             // so "IsInteger ? (int)x : x" would still box a double.
+            if (Step > 0)
+            {
+                // The number box accepts any typed value (23); the parameter keeps only the steps (25).
+                // Counted from Min, so Min = 1, Step = 2 gives 1, 3, 5...; then kept inside the range again. The
+                // descriptor's limits, not Minimum / Maximum: those are 0 / 1 for the slider when Max is open.
+                value = Math.Clamp(_stepFrom + Math.Round((value - _stepFrom) / Step) * Step, _stepFrom, _stepTo);
+            }
             object typed = IsInteger ? (object)(int)Math.Round(value) : value;
             if (SetValue(typed))
             {
