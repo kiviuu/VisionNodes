@@ -15,6 +15,7 @@ public sealed class NodeDescriptor
         Description = attribute.Description;
         IsHidden = attribute.Hidden;
         IsExperimental = attribute.Experimental;
+        HasConfigurablePorts = attribute.ConfigurablePorts;
         Parameters = parameters;
         Pick = pick;
     }
@@ -34,6 +35,9 @@ public sealed class NodeDescriptor
 
     /// <summary>Not reliable yet (see <see cref="NodeAttribute.Experimental"/>): marked as such in the editor.</summary>
     public bool IsExperimental { get; }
+
+    /// <summary>Each node declares its own ports (see <see cref="NodeAttribute.ConfigurablePorts"/>).</summary>
+    public bool HasConfigurablePorts { get; }
 
     /// <summary>Parameters in declaration order (the order of the UI panel).</summary>
     public IReadOnlyList<ParameterDescriptor> Parameters { get; }

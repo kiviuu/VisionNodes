@@ -181,6 +181,14 @@ public class HelpPageTests
     }
 
     [Fact]
+    public void OnlyThePythonNode_DeclaresItsOwnPorts()
+    {
+        // Its help then says the ports are not fixed instead of listing a new node's defaults as if they were.
+        Assert.Equal(["script.python"],
+            NodeRegistry.CreateDefault().Nodes.Where(d => d.HasConfigurablePorts).Select(d => d.TypeId));
+    }
+
+    [Fact]
     public void ParseInlines_BoldAndCode()
     {
         Assert.Equal(

@@ -158,6 +158,11 @@
                             </ItemsControl>
 
                             <!-- Parameters: generated from [Param] and [Description], so always up to date. -->
+                            <!-- Ports a node declares itself (Python): what a new node gets is only a starting point. -->
+                            <TextBlock Classes="section" Text="Inputs and outputs" IsVisible="{Binding HasConfigurablePorts}" />
+                            <TextBlock TextWrapping="Wrap" IsVisible="{Binding HasConfigurablePorts}"
+                                       Text="Not fixed: every node of this kind declares its own (see above). The parameters below show what a new node starts with." />
+
                             <TextBlock Classes="section" Text="Parameters" IsVisible="{Binding HasParameters}" />
                             <ItemsControl ItemsSource="{Binding Parameters}">
                                 <ItemsControl.ItemsPanel>

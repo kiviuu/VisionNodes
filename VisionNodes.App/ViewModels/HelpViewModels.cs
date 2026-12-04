@@ -93,9 +93,13 @@ public sealed class HelpTopicViewModel
     /// <summary>Inputs and outputs with their type dots; null for the overview.</summary>
     public PaletteItemViewModel? Ports { get; }
 
-    public bool HasInputs => Ports?.Inputs.Count > 0;
+    // A node with configurable ports: the sample's ports are only a new node's defaults - not listed as the node's.
+    public bool HasInputs => !HasConfigurablePorts && Ports?.Inputs.Count > 0;
 
-    public bool HasOutputs => Ports?.Outputs.Count > 0;
+    public bool HasOutputs => !HasConfigurablePorts && Ports?.Outputs.Count > 0;
+
+    /// <summary>Each node declares its own ports (a Python node: its Signature): the page says so instead of listing them.</summary>
+    public bool HasConfigurablePorts => Descriptor?.HasConfigurablePorts == true;
 
     /// <summary>Generated from [Param] attributes, so the page can never disagree with the code.</summary>
     public IReadOnlyList<HelpParameterViewModel> Parameters { get; } = [];

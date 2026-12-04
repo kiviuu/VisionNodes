@@ -64,4 +64,10 @@ public sealed class NodeAttribute : Attribute
     /// add and on the node, and its help page starts with a box saying why (a contract test checks that).
     /// </summary>
     public bool Experimental { get; set; }
+
+    /// <summary>
+    /// The node's ports are not fixed: each node declares its own (a Python node by its Signature). The ports a new
+    /// node gets are only a starting point, so the help page does not list them as if they were the node's.
+    /// </summary>
+    public bool ConfigurablePorts { get; set; }
 }
