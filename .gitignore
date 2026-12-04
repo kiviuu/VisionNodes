@@ -370,3 +370,7 @@ CLAUDE.local.md
 .claude/
 **/.claude/
 .mcp.json
+
+# Example projects: what their batch runs write (results, data sets) stays local
+examples/*/results/
+examples/*/dataset/
