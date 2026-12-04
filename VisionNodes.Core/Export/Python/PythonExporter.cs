@@ -1,6 +1,7 @@
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Groups;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Utility;
@@ -91,7 +92,18 @@ public static class PythonExporter
 
             /// <summary>Set when the parameter is a Camera node's picture: the command line then runs live.</summary>
             public CameraNode? Camera { get; init; }
+
+            /// <summary>How the source node turns 16-bit images into 8 bits (Load image, Image folder).</summary>
+            public DeepImageConversion DeepImages { get; init; }
         }
+
+        /// <summary>", \"full\"" for _read_image's 16-bit argument; nothing for the default (the script stays short).</summary>
+        private static string DeepArgument(DeepImageConversion deep) => deep switch
+        {
+            DeepImageConversion.FullRange => ", \"full\"",
+            DeepImageConversion.Divide => ", \"divide\"",
+            _ => ""
+        };
 
         // Nodes that READ the data the pipeline works on: in pipeline() they become its parameters.
         private static bool IsSource(Node node) => node is LoadImageNode or ImageFolderNode or VideoNode or CameraNode;
@@ -135,7 +147,17 @@ public static class PythonExporter
                         VideoNode video => video.FilePath,
                         _ => null
                     },
-                    (sourceNode as ImageFolderNode)?.Filter) { Video = sourceNode as VideoNode, Camera = sourceNode as CameraNode });
+                    (sourceNode as ImageFolderNode)?.Filter)
+                {
+                    Video = sourceNode as VideoNode,
+                    Camera = sourceNode as CameraNode,
+                    DeepImages = sourceNode switch
+                    {
+                        LoadImageNode load => load.DeepImages,
+                        ImageFolderNode folder => folder.DeepImages,
+                        _ => DeepImageConversion.Stretch
+                    }
+                });
                 return name;
             }
 
@@ -316,7 +338,7 @@ public static class PythonExporter
                 case LoadImageNode load:
                     code.Line($"# {CommentText(title)}");
                     _parts.UseHelper("_read_image");
-                    code.Line($"{outputs[LoadImageNode.OutputPort]} = _read_image({String(load.FilePath)})");
+                    code.Line($"{outputs[LoadImageNode.OutputPort]} = _read_image({String(load.FilePath)}{DeepArgument(load.DeepImages)})");
                     SetAll("read");
                     return;
 
@@ -341,7 +363,7 @@ public static class PythonExporter
                     _parts.UseHelper("_read_image");
                     _parts.UseHelper("_image_files");
                     code.Line($"{outputs[ImageFolderNode.OutputPort]} = _read_image(_image_files({String(folder.Folder)}, " +
-                              $"{String(folder.Filter)})[{Int(folder.PreviewIndex - 1)}])");
+                              $"{String(folder.Filter)})[{Int(folder.PreviewIndex - 1)}]{DeepArgument(folder.DeepImages)})");
                     SetAll("read");
                     return;
             }
@@ -603,7 +625,8 @@ public static class PythonExporter
                 code.Line("if not files:");
                 code.Line("    parser.error(\"no images found\")");
                 code.Line("count = len(files)");
-                code.Line("items = ((path.stem, path.suffix.lstrip(\".\"), path.name, _read_image(path), None, None) for path in files)");
+                code.Line("items = ((path.stem, path.suffix.lstrip(\".\"), path.name, " +
+                          $"_read_image(path{DeepArgument(batch.DeepImages)}), None, None) for path in files)");
             }
             else
             {
@@ -613,7 +636,7 @@ public static class PythonExporter
             foreach (Parameter extra in images.Skip(1))
             {
                 _parts.UseHelper("_read_image");
-                code.Line($"{extra.Name} = _read_image(args.{extra.Name})");
+                code.Line($"{extra.Name} = _read_image(args.{extra.Name}{DeepArgument(extra.DeepImages)})");
             }
             if (dataset is not null)
             {
@@ -725,6 +748,17 @@ public static class PythonExporter
                     "rounding inside warps and colour conversions is not guaranteed to match).", code, line, line));
                 augment = "augment";
             }
+            if (dataset.ParsedCorrections.Items.Count > 0)
+            {
+                // Not ported yet: the script writes what the pipeline finds. Said in the window AND in the script.
+                AnnotationCorrections corrections = dataset.ParsedCorrections;
+                code.Line("# NOTE: the manual corrections of the annotations (the app's review window) are NOT applied here:");
+                code.Line("# this script writes what the pipeline finds. Run the batch in the app for the corrected data set.");
+                _notes.Add(new PendingNote(PythonNoteKind.Warning,
+                    $"Dataset: your corrections ({corrections.EditCount} objects, {corrections.ExcludedCount} images left out) are not " +
+                    "in the script - it writes what the pipeline finds. The app's batch run writes the corrected data set.",
+                    code, code.Count - 1, code.Count));
+            }
             string classes = $"[{string.Join(", ", dataset.Classes.Select(String))}]";
             code.Line($"dataset = _DatasetWriter(args.dataset, {Bool(dataset.Format == DatasetFormat.Coco)}, " +
                       $"{Bool(dataset.Shapes == AnnotationShape.Polygons)}, {classes}, {String(Batch.BatchPlan.ExtensionOf(dataset.ImageFormat))}, " +
@@ -765,7 +799,7 @@ public static class PythonExporter
                 _parts.UseHelper("_read_image");
                 code.Line($"if args.{extra.Name} is None:");
                 code.Line($"    parser.error(\"give an image for '{extra.Name}'\")");
-                code.Line($"{extra.Name} = _read_image(args.{extra.Name})");
+                code.Line($"{extra.Name} = _read_image(args.{extra.Name}{DeepArgument(extra.DeepImages)})");
             }
             _parts.UseHelper("_open_camera");
             _parts.Import("import time");

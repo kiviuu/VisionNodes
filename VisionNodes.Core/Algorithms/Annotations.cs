@@ -16,13 +16,21 @@ public static class Annotations
     /// The objects of several classes: one label map per class (null = no objects of that class), class by class,
     /// each sorted by label.
     /// </summary>
-    public static IReadOnlyList<ClassedObject> Extract(IReadOnlyList<Mat?> labelsPerClass, bool polygons)
+    public static IReadOnlyList<ClassedObject> Extract(IReadOnlyList<Mat?> labelsPerClass, bool polygons) =>
+        Extract(labelsPerClass, Enumerable.Range(0, labelsPerClass.Count).ToList(), polygons);
+
+    /// <summary>
+    /// The objects of label maps that each say their class (<paramref name="classOfMap"/>): the class maps plus the
+    /// extra layers of corrected objects (<see cref="AnnotationCorrections.Apply"/>), map by map.
+    /// </summary>
+    public static IReadOnlyList<ClassedObject> Extract(IReadOnlyList<Mat?> maps, IReadOnlyList<int> classOfMap, bool polygons)
     {
         var objects = new List<ClassedObject>();
-        for (int c = 0; c < labelsPerClass.Count; c++)
+        for (int i = 0; i < maps.Count; i++)
         {
-            if (labelsPerClass[c] is { } labels)
+            if (maps[i] is { } labels)
             {
+                int c = classOfMap[i];
                 objects.AddRange(Extract(labels, polygons).Select(o => new ClassedObject(c, o)));
             }
         }

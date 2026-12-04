@@ -143,6 +143,54 @@ public sealed class DatasetTests : IDisposable
     }
 
     [Fact]
+    public async Task Corrections_AreWritten_AndALeftOutImageIsNot()
+    {
+        // img00: its first square (2, 4) 10 x 8 removed, a box drawn; img01 left out of the data set.
+        AnnotationCorrections corrections = AnnotationCorrections.None
+            .With(new ItemCorrection("img00", [new ObjectEdit(0, new AnnotationBox(2, 4, 10, 8), Removed: true)],
+                [new AddedObject(0, new AnnotationBox(40, 2, 12, 6))]))
+            .With(new ItemCorrection("img01", [], [], Excluded: true));
+
+        await Run(Pipeline(d => d.Corrections = corrections.ToJson()));
+
+        string[] images = [.. Files("images", "train"), .. Files("images", "val")];
+        Assert.Equal(ImageCount - 1, images.Length);
+        Assert.DoesNotContain("img01.jpg", images);
+        string split = Files("images", "train").Contains("img00.jpg") ? "train" : "val";
+        // The found square that stays, then the drawn box: center (46, 5), 12 x 6 in 60 x 40.
+        Assert.Equal(["0 0.55 0.65 0.1 0.3", "0 0.766667 0.125 0.2 0.15"],
+            File.ReadAllLines(Path.Combine(DatasetFolder, "labels", split, "img00.txt")));
+    }
+
+    [Fact]
+    public void PythonExport_SaysPlainly_ThatTheCorrectionsAreNotInTheScript()
+    {
+        string corrections = AnnotationCorrections.None.With(new ItemCorrection("img01", [], [], Excluded: true)).ToJson();
+        Graph graph = Pipeline(d => d.Corrections = corrections);
+
+        PythonExportResult result = PythonExporter.Export(graph, graph, [], NodeRegistry.CreateDefault());
+
+        Assert.Contains("manual corrections of the annotations (the app's review window) are NOT applied", result.Code);
+        Assert.Contains(result.Notes, n => n.Kind == PythonNoteKind.Warning && n.Message.Contains("1 images left out"));
+    }
+
+    [Fact]
+    public void Review_ComputesAnItem_AsTheBatchWould_WithoutTouchingTheGraph()
+    {
+        Graph graph = Pipeline(_ => { });
+        DatasetReview? review = DatasetReview.TryCreate(graph.CreateSnapshot(), out string? error);
+        Assert.True(review is not null, error);
+        Assert.Equal(ImageCount, review.Items.Count);
+
+        using ReviewItem item = review.Evaluate(3, CancellationToken.None);
+
+        Assert.Equal("img03", item.Stem);
+        Assert.Equal(new Size(60, 40), item.Image.Size());
+        Assert.Equal([new Rect(5, 4, 10, 8), new Rect(33, 20, 6, 12)], item.Found.Select(o => o.Object.Box));
+        Assert.Equal(1, graph.Nodes.OfType<ImageFolderNode>().Single().PreviewIndex); // the editor's preview stays
+    }
+
+    [Fact]
     public async Task Coco_WritesOneJsonPerSplit_WithBoxesAndPolygons()
     {
         await Run(Pipeline(d => { d.Format = DatasetFormat.Coco; d.Shapes = AnnotationShape.Polygons; d.ImageFormat = OutputFormat.Png; }));

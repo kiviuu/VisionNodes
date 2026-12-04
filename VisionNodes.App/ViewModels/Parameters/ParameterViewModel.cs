@@ -76,6 +76,7 @@ public abstract partial class ParameterViewModel : ViewModelBase
             { Kind: ParamKind.Code } => new CodeParameterViewModel(node, descriptor, changed),
             { Kind: ParamKind.CodeVariables } => new CodeVariablesParameterViewModel(node, descriptor, changed),
             { Kind: ParamKind.Ports } => new PortsParameterViewModel(node, descriptor, changed),
+            { Kind: ParamKind.AnnotationCorrections } => new AnnotationCorrectionsParameterViewModel(node, descriptor, changed),
             { IsNumeric: true } => new NumberParameterViewModel(node, descriptor, changed),
             _ when type == typeof(bool) => new BoolParameterViewModel(node, descriptor, changed),
             _ when type.IsEnum => new ChoiceParameterViewModel(node, descriptor, changed),

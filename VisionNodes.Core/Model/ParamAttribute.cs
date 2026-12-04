@@ -35,7 +35,13 @@ public enum ParamKind
     /// A node's ports, stored as one text ("image: Image, mask: Mask? -> result: Image") and edited as a list: a row
     /// per port with its name, type and (for an input) whether it may stay unconnected.
     /// </summary>
-    Ports
+    Ports,
+
+    /// <summary>
+    /// A Dataset node's manual corrections of its annotations: stored as one JSON text, shown as a summary with the
+    /// button that opens the review window (they are made there, not typed).
+    /// </summary>
+    AnnotationCorrections
 }
 
 /// <summary>

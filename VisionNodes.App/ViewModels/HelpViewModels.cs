@@ -153,6 +153,7 @@ public sealed record HelpParameterViewModel(string Name, string Details, string?
             ParamKind.FolderPath => "folder",
             ParamKind.Kernel => "matrix, one row per line",
             ParamKind.Ports => "list of inputs and outputs",
+            ParamKind.AnnotationCorrections => "made in the review window",
             _ => "text"
         };
     }

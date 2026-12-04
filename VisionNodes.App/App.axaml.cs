@@ -121,6 +121,7 @@ public partial class App : Application
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Templates")),
             new TemplateDialogService(window), new CompareWindowService(window), new PythonExportWindowService(window),
             new PythonSettingsWindowService(window, python, help, recentProjects), new PythonCodeWindowService(window),
+            new DatasetReviewWindowService(window),
             // The user's saved Python nodes: their own folder next to the templates, for the same reason.
             new SavedPythonNodesViewModel(new PythonNodeLibrary(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "PythonNodes")), registry));

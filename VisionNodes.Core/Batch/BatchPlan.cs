@@ -51,6 +51,9 @@ public sealed record DatasetExport(Guid NodeId, OutputRef Image, IReadOnlyList<O
     /// <summary>The node's seed: the split and every augmented copy are drawn from it.</summary>
     public int Seed { get; init; }
 
+    /// <summary>The user's corrections of the annotations (review window), by item file name.</summary>
+    public AnnotationCorrections Corrections { get; init; } = AnnotationCorrections.None;
+
     /// <summary>How many augmented images the run adds (copies of the training items).</summary>
     public int AugmentedCount => Copies * (IsValidation.Count - ValidationCount);
 
@@ -317,7 +320,8 @@ public sealed class BatchPlan
         {
             Copies = node.AugmentCopies,
             Augment = node.AugmentCopies > 0 ? node.AugmentSettings() : null,
-            Seed = node.Seed
+            Seed = node.Seed,
+            Corrections = node.ParsedCorrections
         };
 
         // "a_aug1" is the name of a copy of "a": a source file of that very name would be overwritten by it.

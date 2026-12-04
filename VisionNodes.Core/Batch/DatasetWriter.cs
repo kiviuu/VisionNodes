@@ -113,19 +113,27 @@ internal sealed class DatasetWriter
     {
         string split = dataset.SplitOf(item);
         string stem = DatasetExport.StemOf(item);
-        RemoveEarlierFiles(dataset, stem, dataset.ImagePath(item));
+        ItemCorrection? correction = dataset.Corrections.Find(stem);
+        // Left out by the user: also what an earlier run wrote of it goes (with no image path to keep).
+        RemoveEarlierFiles(dataset, stem, correction is { Excluded: true } ? "" : dataset.ImagePath(item));
+        if (correction is { Excluded: true })
+        {
+            return [];
+        }
 
-        var entries = new List<DatasetEntry> { WriteImage(dataset, item.Index, 0, split, stem, image, labels, jpegQuality) };
+        // The user's corrections become part of the label maps: augmentation and both formats see corrected objects.
+        using LabelLayers layers = AnnotationCorrections.Apply(labels, correction, image.Size());
+        var entries = new List<DatasetEntry> { WriteImage(dataset, item.Index, 0, split, stem, image, layers.Maps, layers.Classes, jpegQuality) };
         if (split == DatasetExport.Train && dataset.Augment is { } settings)
         {
             for (int copy = 1; copy <= dataset.Copies; copy++)
             {
                 (Mat augmented, IReadOnlyList<Mat?> moved) =
-                    Augmentation.Apply(image, labels, settings, CopySeed(dataset.Seed, item.Index, copy));
+                    Augmentation.Apply(image, layers.Maps, settings, CopySeed(dataset.Seed, item.Index, copy));
                 try
                 {
                     entries.Add(WriteImage(dataset, item.Index, copy, split, DatasetExport.CopyStem(stem, copy), augmented,
-                        moved, jpegQuality));
+                        moved, layers.Classes, jpegQuality));
                 }
                 finally
                 {
@@ -142,10 +150,10 @@ internal sealed class DatasetWriter
 
     /// <summary>Saves one image of the data set with its annotations (YOLO: its .txt; COCO: kept in the entry).</summary>
     private static DatasetEntry WriteImage(DatasetExport dataset, int index, int copy, string split, string stem, Mat image,
-        IReadOnlyList<Mat?> labels, int jpegQuality)
+        IReadOnlyList<Mat?> labels, IReadOnlyList<int> classOfMap, int jpegQuality)
     {
         string imagePath = Path.Combine(dataset.Folder, "images", split, stem + BatchPlan.ExtensionOf(dataset.ImageFormat));
-        IReadOnlyList<ClassedObject> objects = Annotations.Extract(labels, dataset.Shapes == AnnotationShape.Polygons);
+        IReadOnlyList<ClassedObject> objects = Annotations.Extract(labels, classOfMap, dataset.Shapes == AnnotationShape.Polygons);
         ImageFile.Save(image, imagePath, jpegQuality);
         if (dataset.Format == DatasetFormat.Yolo)
         {

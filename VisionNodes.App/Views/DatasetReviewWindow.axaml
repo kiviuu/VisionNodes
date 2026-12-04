@@ -1,0 +1,112 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        xmlns:controls="using:VisionNodes.App.Controls"
+        x:Class="VisionNodes.App.Views.DatasetReviewWindow"
+        x:DataType="vm:DatasetReviewViewModel"
+        Title="Review annotations"
+        Width="1200" Height="820" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterOwner">
+
+    <!--
+      The review of a Dataset node's annotations: the batch's images one by one (top: where you are), the picture with
+      its objects (AnnotationCanvas: select, draw, move, resize, right-click removes), and on the right the classes,
+      the selected object, the image's flags and the list of objects. Every change goes into the node at once.
+    -->
+
+    <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,270" Margin="10">
+
+        <!-- Navigation and filters -->
+        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <Button Content="◀" Command="{Binding PreviousCommand}" ToolTip.Tip="Previous image (Left arrow)" Padding="12,4" />
+            <Button Content="▶" Command="{Binding NextCommand}" ToolTip.Tip="Next image (Right arrow). The image you leave counts as reviewed." Padding="12,4" />
+            <TextBlock Text="{Binding PositionText}" FontWeight="SemiBold" VerticalAlignment="Center" MinWidth="80" />
+            <TextBox Text="{Binding GoToText}" Width="70" VerticalAlignment="Center" PlaceholderText="#"
+                     ToolTip.Tip="Number of the image, then Enter">
+                <TextBox.KeyBindings>
+                    <KeyBinding Gesture="Enter" Command="{Binding GoToCommand}" />
+                </TextBox.KeyBindings>
+            </TextBox>
+            <Button Content="Go" Command="{Binding GoToCommand}" />
+            <Separator Width="1" Height="20" Background="#40808080" Margin="6,0" />
+            <CheckBox Content="Only unreviewed" IsChecked="{Binding OnlyUnreviewed}"
+                      ToolTip.Tip="The arrows skip images you have already reviewed" />
+            <CheckBox Content="Only with objects" IsChecked="{Binding OnlyWithObjects}"
+                      ToolTip.Tip="The arrows skip images in which nothing was found (each is computed to find out)" />
+            <TextBlock Text="computing..." IsVisible="{Binding IsBusy}" Opacity="0.6" VerticalAlignment="Center" Margin="8,0,0,0" />
+        </StackPanel>
+
+        <!-- The picture -->
+        <controls:AnnotationCanvas x:Name="Canvas" Grid.Row="1" Source="{Binding Image}" Objects="{Binding Objects}"
+                                   Selected="{Binding SelectedObject}" Editor="{Binding}"
+                                   DrawColor="{Binding CurrentClass.Color}" />
+
+        <!-- The side panel -->
+        <ScrollViewer Grid.Row="1" Grid.Column="1" Margin="10,0,0,0">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{Binding ItemText}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+
+                <TextBlock Text="Class" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <TextBlock Text="New boxes get it; with an object selected, a click changes its class." TextWrapping="Wrap"
+                           FontSize="11" Opacity="0.6" />
+                <ItemsControl ItemsSource="{Binding Classes}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ReviewClassViewModel">
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,1"
+                                    Command="{Binding $parent[Window].((vm:DatasetReviewViewModel)DataContext).PickClassCommand}"
+                                    CommandParameter="{Binding}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Brush}" />
+                                    <TextBlock Text="{Binding Key}" Opacity="0.6" Width="10" />
+                                    <TextBlock Text="{Binding Name}" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="New boxes:" Opacity="0.7" VerticalAlignment="Center" />
+                    <Border Width="12" Height="12" CornerRadius="3" Background="{Binding CurrentClass.Brush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding CurrentClass.Name}" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <TextBlock Text="Selected object" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <TextBlock Text="Click a box to select it; drag it to move, drag a handle to resize. Drag on empty picture to draw a new box."
+                           TextWrapping="Wrap" FontSize="11" Opacity="0.6" IsVisible="{Binding !HasSelection}" />
+                <StackPanel IsVisible="{Binding HasSelection}" Spacing="4">
+                    <TextBlock Text="{Binding SelectedObject.Text, FallbackValue=''}" />
+                    <Button Content="{Binding SelectedRemoveText}" Command="{Binding ToggleSelectedRemovedCommand}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                </StackPanel>
+
+                <TextBlock Text="This image" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <CheckBox Content="Leave it out of the data set (E)" IsChecked="{Binding IsExcluded}" />
+                <CheckBox Content="Reviewed" IsChecked="{Binding IsReviewed}"
+                          ToolTip.Tip="Set when you leave the image with the arrows" />
+
+                <TextBlock Text="Objects" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <ListBox ItemsSource="{Binding Objects}" SelectedItem="{Binding SelectedObject}" MaxHeight="260">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ReviewObjectViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border Width="10" Height="10" CornerRadius="2" Background="{Binding Class.Brush}" />
+                                <TextBlock Text="{Binding Text}" FontSize="12" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock TextWrapping="Wrap" FontSize="11" Opacity="0.6" Margin="0,6,0,0"
+                           Text="Keys: Left / Right - images · 1-9 - class · Delete - remove / restore · right-click - remove / restore · E - leave the image out · Esc - deselect" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Progress and messages -->
+        <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Close" Click="OnClose" MinWidth="90" HorizontalContentAlignment="Center" />
+            <TextBlock Text="{Binding ProgressText}" VerticalAlignment="Center" Opacity="0.75" />
+            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}" Foreground="#D29922" VerticalAlignment="Center"
+                       Margin="16,0,0,0" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </Grid>
+</Window>

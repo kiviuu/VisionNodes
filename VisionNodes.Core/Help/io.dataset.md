@@ -47,6 +47,19 @@ COCO: folder/annotations/instances_train.json, instances_val.json
 - A bypassed Dataset node is switched off: the run then only writes the Output node's results.
 - Leave the Output node's **Batch: folder** empty to write ONLY the data set (no second copy of every image as a result); measurements.csv then goes into the data set's folder.
 
+## Correcting the annotations
+The pipeline finds most objects, but rarely all of them, and not only them. **Review annotations...** in the node's parameters opens every image the batch run would write, one by one, with the objects found in it - and you fix what is wrong. A batch run then writes the corrected annotations (also into the augmented copies).
+
+- **Select** a box with a click; **drag** it to move it, drag one of its handles to resize it.
+- **Remove** a box: Delete, the Remove button, or a right-click. A removed box stays dashed and crossed out - the same again brings it back.
+- **Another class**: select the box and click a class (or press its number, 1-9).
+- **Add** a box: drag on empty picture. It gets the class picked on the right.
+- **Leave an image out** (E): a bad frame does not go into the data set at all.
+- **Left / Right** go through the images. An image you leave counts as reviewed; **Only unreviewed** skips those, **Only with objects** skips images in which nothing was found.
+- Every correction is stored in the project at once: closing the window loses nothing, and Ctrl+Z in the editor undoes it. The **Corrections** parameter shows how many there are; its reset arrow clears them all.
+- Corrections follow the objects, not exact pixels: a corrected object is recognised again when the pipeline finds it at about the same place (overlap of at least half). After a bigger change of the pipeline, review again - an object it no longer finds has nothing to correct.
+- The Python export does NOT apply the corrections yet (the export window and the script say so): run the batch in the app for the corrected data set.
+
 ## Tips
 - The Python export computes the Preview and the count like the app, and its command line writes the same data set as a batch run: `python pipeline.py photos --dataset dataset/` - the same train / val split, the same files. Augmented copies are marked "may differ" there (in tests they come out the same with the tested OpenCV version).
 - [Ultralytics: dataset format](https://docs.ultralytics.com/datasets/detect/) - [COCO: data format](https://cocodataset.org/#format-data)

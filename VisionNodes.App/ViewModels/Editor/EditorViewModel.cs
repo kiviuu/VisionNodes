@@ -87,8 +87,9 @@ public partial class EditorViewModel : ViewModelBase
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
         IPythonExportWindowService pythonExport, IPythonCodeWindowService pythonCode, SavedPythonNodesViewModel savedPythonNodes,
-        IPythonSettingsWindowService pythonSettings)
+        IPythonSettingsWindowService pythonSettings, IDatasetReviewWindowService datasetReview)
     {
+        _datasetReview = datasetReview;
         _savedPythonNodes = savedPythonNodes;
         _pythonSettings = pythonSettings;
         _pythonExport = pythonExport;
@@ -594,6 +595,10 @@ public partial class EditorViewModel : ViewModelBase
             {
                 code.OpenEditor = parameter => OpenPythonCodeEditorAsync(viewModel, parameter);
             }
+        }
+        foreach (AnnotationCorrectionsParameterViewModel corrections in viewModel.Parameters.OfType<AnnotationCorrectionsParameterViewModel>())
+        {
+            corrections.OpenReview = OpenDatasetReviewAsync;
         }
         return viewModel;
     }

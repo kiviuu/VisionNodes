@@ -86,6 +86,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 * [x] 67 nodes in 16 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
+* [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Masks stay masks: geometry and filters keep binary masks binary
 * [x] Own implementations only where OpenCV has nothing (e.g. statistics of an existing label map); everything else uses OpenCV
 
@@ -110,6 +111,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Reproducible train / val split, with consecutive frames kept together
 * [x] Augmentation of training images (flip, rotation, zoom, shift, brightness, contrast, colour, blur, noise) with the annotations moved along
 * [x] Preview of exactly what will be written
+* [x] Review window: correct what the pipeline found image by image - remove, re-class, move, resize or add boxes, leave bad frames out; corrections are stored in the project and written by the batch run (also into the augmented copies)
 * [x] Repeated runs add to the same data set without duplicates between train and val
 
 ### Export to Python
@@ -177,6 +179,13 @@ The list below is what already works in the app. It is kept up to date with ever
 
 To process a whole folder, replace **Load image** with **Image folder**, set **Batch: folder** on the Output node and
 choose **Batch > Run on image folder** (Ctrl+B).
+
+## Example project
+
+[`examples/nuclei`](examples/nuclei) counts cell nuclei in 20 fluorescence microscopy images (16-bit, public domain
+data set BBBC039, with ground truth): Otsu threshold, mask clean-up, distance transform seeds and watershed to split
+touching nuclei, a table per nucleus and a YOLO data set. Open `nuclei.vnproj` and browse the images; its README
+explains every step, what to try and how well it does against the ground truth (F1 0.81).
 
 ## Keyboard shortcuts
 
@@ -260,7 +269,8 @@ VisionNodes/
 │   ├── Nodes/                All node types, by category
 │   ├── Serialization/        Project files
 │   └── Templates/            Built-in and user templates
-└── VisionNodes.Core.Tests/   Tests of the engine, nodes, batch runs and Python export
+├── VisionNodes.Core.Tests/   Tests of the engine, nodes, batch runs and Python export
+└── examples/                 Example projects with their data (see each folder's README)
 ```
 
 ## Known limitations
@@ -271,8 +281,10 @@ VisionNodes/
 
 ## Roadmap
 
-* [ ] Manual correction of the annotations before they are written (remove / add boxes)
-* [ ] Example projects and screenshots in this README
+* [ ] Recording from the camera into a video file (then processed like any video)
+* [ ] Manual corrections in the exported Python script (today only the app's batch run applies them)
+* [ ] More example projects, screenshots in this README and documentation
+* [ ] Code review and extensive manual testing before the first release
 * [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 
 ### Under consideration

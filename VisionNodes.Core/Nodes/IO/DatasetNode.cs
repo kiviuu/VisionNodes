@@ -192,6 +192,30 @@ public sealed class DatasetNode : Node
     }
     private int _seed = 1;
 
+    /// <summary>
+    /// The user's corrections of what the pipeline found (Review annotations...): stored as JSON in the project, one
+    /// undo step per edit. See <see cref="AnnotationCorrections"/>.
+    /// </summary>
+    [Param("Corrections", Kind = ParamKind.AnnotationCorrections,
+        Description = "Your corrections of the found objects - removed, re-classed, moved, added, images left out. Made in the " +
+                      "review window (Review annotations...); a batch run writes the corrected annotations.")]
+    public string Corrections
+    {
+        get => _corrections;
+        set
+        {
+            if (SetParameter(ref _corrections, value ?? ""))
+            {
+                _parsedCorrections = null; // read again when asked
+            }
+        }
+    }
+    private string _corrections = "";
+    private AnnotationCorrections? _parsedCorrections;
+
+    /// <summary>The corrections as objects (read from the JSON once per change).</summary>
+    public AnnotationCorrections ParsedCorrections => _parsedCorrections ??= AnnotationCorrections.Parse(_corrections);
+
     // ---- augmentation: extra copies of the training images, with their objects moved along ----
 
     [Param("Aug: copies", Min = 0, Max = 20,

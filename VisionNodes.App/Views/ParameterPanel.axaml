@@ -211,6 +211,17 @@
             </Grid>
         </DataTemplate>
 
+        <!-- A Dataset node's corrections: what there is, and the window where they are made. -->
+        <DataTemplate DataType="p:AnnotationCorrectionsParameterViewModel">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                <Button Content="Review annotations..." Command="{Binding ReviewCommand}" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        ToolTip.Tip="Every image of the batch with the objects found in it: remove, re-class, move or add boxes, leave images out" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="p:TextParameterViewModel">
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />

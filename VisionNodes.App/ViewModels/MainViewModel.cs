@@ -37,7 +37,7 @@ public partial class MainViewModel : ViewModelBase
         IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
         IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings, IPythonCodeWindowService pythonCode,
-        SavedPythonNodesViewModel savedPythonNodes)
+        IDatasetReviewWindowService datasetReview, SavedPythonNodesViewModel savedPythonNodes)
     {
         _pythonSettings = pythonSettings;
         _fileDialogs = fileDialogs;
@@ -50,7 +50,7 @@ public partial class MainViewModel : ViewModelBase
 
         Palette = BuildPalette(registry, savedPythonNodes);
         Editor = new EditorViewModel(registry, fileDialogs, clipboard, userTemplates, templateDialogs, compareWindows, pythonExport, pythonCode,
-            savedPythonNodes, pythonSettings);
+            savedPythonNodes, pythonSettings, datasetReview);
 
         // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
         Editor.PropertyChanged += OnEditorPropertyChanged;
