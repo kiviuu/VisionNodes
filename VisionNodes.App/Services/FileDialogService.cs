@@ -103,6 +103,25 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         return file?.TryGetLocalPath();
     }
 
+    public async Task<string?> SaveVideoAsync(string suggestedFileName)
+    {
+        // The formats VisionNodes can write on every platform (VideoFormat); the chosen type sets the extension.
+        IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Record camera to video",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = "mp4",
+            ShowOverwritePrompt = true,
+            FileTypeChoices =
+            [
+                new FilePickerFileType("MP4 (MPEG-4, small files)") { Patterns = ["*.mp4"], MimeTypes = ["video/mp4"] },
+                new FilePickerFileType("AVI (Motion JPEG, nearly lossless)") { Patterns = ["*.avi"], MimeTypes = ["video/x-msvideo"] },
+                new FilePickerFileType("MKV (FFV1, lossless)") { Patterns = ["*.mkv"], MimeTypes = ["video/x-matroska"] }
+            ]
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<string?> OpenPythonInterpreterAsync()
     {
         IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions

@@ -51,6 +51,10 @@
             <MenuItem Header="Review annotations..." Command="{Binding ReviewContextDatasetCommand}"
                       IsVisible="{Binding SelectedNode.IsDataset, FallbackValue=False}"
                       ToolTip.Tip="Check and correct the objects the pipeline finds, image by image, before the data set is written" />
+            <!-- Camera nodes: record the raw picture into a video (stopped from the status bar). -->
+            <MenuItem Header="Record to video..." Command="{Binding RecordContextCameraCommand}"
+                      IsVisible="{Binding SelectedNode.IsCamera, FallbackValue=False}"
+                      ToolTip.Tip="Write everything the camera delivers into a video file, in real time - then process it with a Video node. Stop it in the status bar." />
             <!-- Click (not Command): a dialog is opened by the view - see EditorView.axaml.cs. -->
             <MenuItem Header="Rename..." InputGesture="F2" Click="OnRenameNodeClick"
                       IsVisible="{Binding SelectedNode.CanRename, FallbackValue=False}" />

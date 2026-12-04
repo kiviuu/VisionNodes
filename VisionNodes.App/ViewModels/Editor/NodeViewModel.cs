@@ -122,6 +122,9 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// <summary>A Dataset node: its menu offers the review of the annotations.</summary>
     public bool IsDataset => Node is DatasetNode;
 
+    /// <summary>A Camera node: its menu offers recording the camera into a video.</summary>
+    public bool IsCamera => Node is CameraNode;
+
     /// <summary>
     /// Python nodes only: the isolation their code runs in - set by the editor when the node is created and whenever
     /// Python's setup changes (one value for all Python nodes: the setup is app-wide). Null for other nodes.

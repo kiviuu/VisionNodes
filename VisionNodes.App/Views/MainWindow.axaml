@@ -159,6 +159,14 @@
         <Border DockPanel.Dock="Bottom" Padding="8,4" BorderBrush="#30808080" BorderThickness="0,1,0,0">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Right" Text="{Binding Editor.EvaluationInfo}" Opacity="0.7" />
+                <!-- A camera recording: always in sight, with its Stop (the Camera node may be gone or in a closed group). -->
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0"
+                            IsVisible="{Binding Editor.IsRecording}">
+                    <TextBlock Text="&#x25CF;" Foreground="#E53935" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Editor.RecordingText}" VerticalAlignment="Center" />
+                    <Button Content="Stop" Padding="10,0" VerticalAlignment="Center" Command="{Binding Editor.StopRecordingCommand}"
+                            ToolTip.Tip="Stop recording and finish the video file" />
+                </StackPanel>
                 <TextBlock Text="{Binding Editor.StatusText}" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>

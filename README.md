@@ -109,6 +109,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 * [x] 67 nodes in 16 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
+* [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Skeleton analysis: line ends and forks (crossing number) as ready-made Hit-or-miss patterns - e.g. the minutiae of a fingerprint
 * [x] Masks stay masks: geometry and filters keep binary masks binary
@@ -130,6 +131,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 * [x] Run the pipeline on every image of a folder (file filters, output file name patterns, PNG / JPEG / TIFF / BMP)
 * [x] Run it on every n-th frame of a video (the video is read once, frames are processed in parallel)
+* [x] Results as one video (MP4, AVI or lossless MKV), in order and at the real speed - a film with the result drawn in, or a time-lapse of a folder
 * [x] Parallel workers with progress, cancellation and a list of failed items
 * [x] `measurements.csv` (one row per image) and `objects.csv` (one row per object)
 
@@ -153,7 +155,7 @@ The list below is what already works in the app. It is kept up to date with ever
 ### Export to Python
 
 * [x] The selection or the whole graph as a standalone Python script (numpy + opencv-contrib-python)
-* [x] Groups exported as functions, an optional command line that processes a file, a folder or a video like the batch run
+* [x] Groups exported as functions, an optional command line that processes a file, a folder or a video like the batch run (a video result included)
 * [x] Golden tests: every node type and option is run in Python and compared with the app pixel by pixel
 * [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files
 * [x] Steps whose results may differ slightly are marked in the window and commented in the script
@@ -340,9 +342,7 @@ VisionNodes/
 
 ## Roadmap
 
-* [ ] Video output: the processed frames written as a video file (a batch run over a video gives a film with the result drawn in)
 * [ ] Parameter sweep: run the batch for every combination of chosen parameter values and compare the numbers it gives
-* [ ] Recording from the camera into a video file (then processed like any video)
 * [ ] Manual corrections in the exported Python script (today only the app's batch run applies them)
 * [ ] Documentation
 * [ ] Code review and extensive manual testing before the first release

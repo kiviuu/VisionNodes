@@ -39,6 +39,15 @@ public sealed class CameraFeed : IDisposable
     private volatile bool _stopRequested;
     private long _lastUsed = Environment.TickCount64;
 
+    // The recording (if any): written by the reader thread, started / stopped from others. A lock of its own, so
+    // encoding a frame never makes GetFrame wait.
+    private readonly object _recordGate = new();
+    private CameraRecording? _recording;
+    private double _framesPerSecond = DefaultFramesPerSecond;
+
+    /// <summary>A recording's frame rate when the camera does not tell its own.</summary>
+    private const double DefaultFramesPerSecond = 30;
+
     /// <param name="open">Opens the source; called on the feed's thread (opening a camera can take a second).</param>
     public CameraFeed(Func<VideoCapture> open, TimeSpan idleTimeout)
     {
@@ -105,10 +114,74 @@ public sealed class CameraFeed : IDisposable
         }
     }
 
+    /// <summary>The recording's state; null when this feed never recorded.</summary>
+    public CameraRecordingStatus? Recording
+    {
+        get
+        {
+            lock (_recordGate)
+            {
+                return _recording?.Status;
+            }
+        }
+    }
+
+    public bool IsRecording
+    {
+        get
+        {
+            lock (_recordGate)
+            {
+                return _recording is { IsActive: true };
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts writing every frame the camera delivers into <paramref name="filePath"/>, in real time (see
+    /// <see cref="FramePacer"/>). The feed keeps running while it records, also when nobody shows the camera.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Already recording, or the feed has stopped.</exception>
+    public void StartRecording(int device, string filePath, VideoFormat format)
+    {
+        lock (_recordGate)
+        {
+            if (_recording is { IsActive: true })
+            {
+                throw new InvalidOperationException($"Camera {device} is already recording.");
+            }
+            if (!IsRunning)
+            {
+                throw new InvalidOperationException($"Camera {device} is not running.");
+            }
+            _recording = new CameraRecording(device, filePath, format);
+        }
+    }
+
+    /// <summary>Stops the recording and finishes its file; the state after it (null when there was none).</summary>
+    public CameraRecordingStatus? StopRecording(string? error = null)
+    {
+        lock (_recordGate)
+        {
+            _recording?.Stop(error);
+            return _recording?.Status;
+        }
+    }
+
+    /// <summary>On the reader thread, with the frame still its own (before it becomes the shared latest one).</summary>
+    private void Record(Mat frame)
+    {
+        lock (_recordGate)
+        {
+            _recording?.Add(frame, _framesPerSecond);
+        }
+    }
+
     private void ReadLoop()
     {
         VideoCapture? capture = null;
         Mat buffer = new();
+        string? recordingEnd = null;
         try
         {
             capture = _open();
@@ -117,24 +190,29 @@ public sealed class CameraFeed : IDisposable
                 Stop("The camera cannot be opened: is it connected, and not used by another application?");
                 return;
             }
+            // What the driver says; webcams often say 30 whatever they deliver - the pacer keeps the real time anyway.
+            double fps = capture.Fps;
+            _framesPerSecond = double.IsFinite(fps) && fps is > 0 and <= 240 ? fps : DefaultFramesPerSecond;
             int failed = 0;
             while (!_stopRequested)
             {
-                if (Environment.TickCount64 - Interlocked.Read(ref _lastUsed) > IdleTimeout.TotalMilliseconds)
+                if (Environment.TickCount64 - Interlocked.Read(ref _lastUsed) > IdleTimeout.TotalMilliseconds && !IsRecording)
                 {
-                    break; // nobody watches: free the camera
+                    break; // nobody watches and nothing records: free the camera
                 }
                 if (!capture.Read(buffer) || buffer.Empty())
                 {
                     if (++failed >= MaxFailedReads)
                     {
-                        Stop("The camera stopped delivering pictures (unplugged, or taken by another application?).");
+                        recordingEnd = "The camera stopped delivering pictures (unplugged, or taken by another application?).";
+                        Stop(recordingEnd);
                         return;
                     }
                     Thread.Sleep(10);
                     continue;
                 }
                 failed = 0;
+                Record(buffer);
                 lock (_gate)
                 {
                     if (_stopRequested)
@@ -151,10 +229,12 @@ public sealed class CameraFeed : IDisposable
         }
         catch (Exception ex)
         {
-            Stop($"The camera failed: {ex.Message}");
+            recordingEnd = $"The camera failed: {ex.Message}";
+            Stop(recordingEnd);
         }
         finally
         {
+            StopRecording(recordingEnd); // the file is finished whatever ended the feed
             capture?.Dispose(); // releases the device (the camera's light goes off)
             buffer.Dispose();
         }
@@ -206,24 +286,7 @@ public static class CameraFeeds
     /// <exception cref="InvalidOperationException">The camera cannot be opened or delivers nothing.</exception>
     public static Mat GetFrame(int device, Size requested, CancellationToken cancellationToken)
     {
-        CameraFeed feed;
-        CameraFeed? replaced = null;
-        lock (Gate)
-        {
-            if (Feeds.TryGetValue(device, out var existing) && existing.Feed.IsRunning && existing.Requested == requested)
-            {
-                feed = existing.Feed;
-            }
-            else
-            {
-                // Not running any more (idle, failed) or another resolution: start again.
-                replaced = existing.Feed;
-                feed = new CameraFeed(() => Open(device, requested), IdleTimeout);
-                Feeds[device] = (feed, requested);
-            }
-        }
-        // Outside the lock: stopping can wait for the driver; other cameras must not wait for it.
-        replaced?.Dispose();
+        CameraFeed feed = Feed(device, requested);
         try
         {
             return feed.GetFrame(OpenTimeout, cancellationToken);
@@ -233,6 +296,67 @@ public static class CameraFeeds
             // "Cannot be opened" alone does not help: say which cameras DO open and where the permission is.
             throw new InvalidOperationException($"{ex.Message} {CameraDiagnostics.Explain(device)}", ex);
         }
+    }
+
+    /// <summary>The running feed of the camera at that resolution; started (again) when there is none.</summary>
+    /// <exception cref="InvalidOperationException">The camera records at another resolution (restarting would end the recording).</exception>
+    private static CameraFeed Feed(int device, Size requested)
+    {
+        CameraFeed feed;
+        CameraFeed? replaced = null;
+        lock (Gate)
+        {
+            if (Feeds.TryGetValue(device, out var existing) && existing.Feed.IsRunning && existing.Requested == requested)
+            {
+                return existing.Feed;
+            }
+            if (existing.Feed is { IsRecording: true })
+            {
+                throw new InvalidOperationException(
+                    $"Camera {device} is recording at another resolution. Stop the recording before changing Width / Height.");
+            }
+            // Not running any more (idle, failed) or another resolution: start again.
+            replaced = existing.Feed;
+            feed = new CameraFeed(() => Open(device, requested), IdleTimeout);
+            Feeds[device] = (feed, requested);
+        }
+        // Outside the lock: stopping can wait for the driver; other cameras must not wait for it.
+        replaced?.Dispose();
+        return feed;
+    }
+
+    /// <summary>
+    /// Records camera <paramref name="device"/> - its raw picture, every frame, in real time - into a video file. The
+    /// camera is opened if it is not running; it keeps running until the recording is stopped.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Already recording, or another resolution is recording.</exception>
+    /// <exception cref="IOException">The file cannot be written (e.g. open in a player).</exception>
+    public static void StartRecording(int device, Size requested, string filePath, VideoFormat format)
+    {
+        VideoFileWriter.EnsureWritable(filePath);
+        Feed(device, requested).StartRecording(device, filePath, format);
+    }
+
+    /// <summary>Stops the recording of camera <paramref name="device"/>; its final state, or null when it had none.</summary>
+    public static CameraRecordingStatus? StopRecording(int device)
+    {
+        CameraFeed? feed;
+        lock (Gate)
+        {
+            feed = Feeds.TryGetValue(device, out var existing) ? existing.Feed : null;
+        }
+        return feed?.StopRecording();
+    }
+
+    /// <summary>Every camera's recording - running, or the last one (how it ended) - by camera number.</summary>
+    public static IReadOnlyList<CameraRecordingStatus> Recordings()
+    {
+        List<CameraFeed> feeds;
+        lock (Gate)
+        {
+            feeds = Feeds.Values.Select(f => f.Feed).ToList();
+        }
+        return feeds.Select(f => f.Recording).OfType<CameraRecordingStatus>().OrderBy(r => r.Device).ToList();
     }
 
     private static VideoCapture Open(int device, Size requested)
