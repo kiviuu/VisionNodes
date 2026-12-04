@@ -36,7 +36,8 @@ public enum PythonSandboxKind
 }
 
 /// <summary>A port of a Python node: the parameter (or result) name in the user's code and its kind.</summary>
-public sealed record PythonPort(string Name, PythonPortType Type);
+/// <param name="Optional">An input that may stay unconnected ("mask: Mask?"): the code then gets None there.</param>
+public sealed record PythonPort(string Name, PythonPortType Type, bool Optional = false);
 
 /// <summary>Limits of one worker. Defaults: generous for image processing, small enough to protect the computer.</summary>
 public sealed record PythonWorkerOptions
@@ -290,8 +291,13 @@ public sealed class PythonWorker : IDisposable
     /// <exception cref="OperationCanceledException">Cancelled; the worker was killed.</exception>
     /// <exception cref="InvalidOperationException">The worker died or broke the protocol; it was killed.</exception>
     /// <param name="timeout">This call's time limit (a node's own setting); null = the worker's <see cref="PythonWorkerOptions.Timeout"/>.</param>
+    /// <param name="variables">
+    /// The code's module variables to set before process() runs (the panel's values, see PythonVariables): name and a
+    /// double, long, bool or string. Only declared names: the worker sets exactly these, nothing else of the module.
+    /// </param>
     public PythonCallResult Run(string code, IReadOnlyList<(PythonPort Port, object? Value)> inputs,
-        IReadOnlyList<PythonPort> outputs, bool rgb, CancellationToken cancellationToken, TimeSpan? timeout = null)
+        IReadOnlyList<PythonPort> outputs, bool rgb, CancellationToken cancellationToken, TimeSpan? timeout = null,
+        IReadOnlyList<(string Name, object Value)>? variables = null)
     {
         if (!IsAlive)
         {
@@ -322,12 +328,27 @@ public sealed class PythonWorker : IDisposable
                     throw new ArgumentException($"Input '{port.Name}': unsupported value {value.GetType().Name}.", nameof(inputs));
             }
         }
+        // [name, type, value] - with the type spelled out: JSON writes 2.0 as 2, and the code's float must stay a float.
+        var variableSpecs = new JsonArray();
+        foreach ((string name, object value) in variables ?? [])
+        {
+            string type = value switch
+            {
+                double => "float",
+                long => "int",
+                bool => "bool",
+                string => "str",
+                _ => throw new ArgumentException($"Variable '{name}': unsupported value {value.GetType().Name}.", nameof(variables))
+            };
+            variableSpecs.Add(new JsonArray(name, type, JsonValue.Create(value)));
+        }
         var request = new JsonObject
         {
             ["op"] = "run",
             ["code"] = code,
             ["rgb"] = rgb,
             ["inputs"] = inputSpecs,
+            ["variables"] = variableSpecs,
             ["outputs"] = new JsonArray(outputs.Select(o => (JsonNode)new JsonObject { ["name"] = o.Name, ["type"] = o.Type.ToString() }).ToArray()),
             ["blobs"] = arrays.Count
         };

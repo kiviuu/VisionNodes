@@ -104,6 +104,24 @@
                         <TextBox Text="{Binding PipCommand, Mode=OneWay}" Classes="code" />
                     </DockPanel>
 
+                    <!--
+                      Installing with pip from here (after a confirmation with the exact command): the box holds what is
+                      missing, or any package the user types (e.g. scikit-learn). Not for a Python the system manages
+                      (PEP 668): pip refuses there, the venv command above is the way.
+                    -->
+                    <StackPanel Spacing="6" IsVisible="{Binding CanInstallPackages}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Cancel" Margin="8,0,0,0" Command="{Binding CancelInstallCommand}"
+                                    IsVisible="{Binding IsInstalling}" />
+                            <Button DockPanel.Dock="Right" Content="Install" Margin="8,0,0,0" Command="{Binding InstallCommand}"
+                                    ToolTip.Tip="Runs pip in this interpreter - after you confirm the command. Like running it in a terminal: outside the sandbox." />
+                            <TextBox Text="{Binding PackagesToInstall, Mode=TwoWay}" Classes="code"
+                                     PlaceholderText="Packages to install, e.g. scikit-image scikit-learn" />
+                        </DockPanel>
+                        <TextBox Text="{Binding InstallOutput, Mode=OneWay}" IsVisible="{Binding HasInstallOutput}" Classes="code"
+                                 IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="220" CaretIndex="{Binding InstallOutput.Length, Mode=OneWay}" />
+                    </StackPanel>
+
                     <TextBlock Text="System sandbox" Classes="section" />
                     <TextBlock Text="{Binding SandboxText}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding SandboxWarning}" Classes="warning" IsVisible="{Binding HasSandboxWarning}" />

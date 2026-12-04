@@ -293,6 +293,7 @@ public class NodeRegistryTests
     /// <summary>
     /// Runs once per parameter of every built-in node, so a new node with a forgotten
     /// SetParameter fails here immediately, with its name in the test list.
+    /// A parameter marked AffectsResult = false (a label) must NOT bump it - the mark has to tell the truth too.
     /// </summary>
     [Theory]
     [MemberData(nameof(BuiltInParameters))]
@@ -300,8 +301,9 @@ public class NodeRegistryTests
     {
         string[] parts = id.Split('/');
         NodeDescriptor descriptor = NodeRegistry.CreateDefault().Find(parts[0])!;
+        ParameterDescriptor parameter = descriptor.FindParameter(parts[1])!;
 
-        Assert.True(ChangingBumpsVersion(descriptor, descriptor.FindParameter(parts[1])!));
+        Assert.Equal(parameter.AffectsResult, ChangingBumpsVersion(descriptor, parameter));
     }
 
     [Fact]

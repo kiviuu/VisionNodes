@@ -52,6 +52,9 @@ internal sealed class NodeEmitContext
     /// <summary>An extra import line ("import math").</summary>
     public void Import(string line) => _script.Import(line);
 
+    /// <summary>A module-level constant (see <see cref="ScriptParts.Constant"/>); returns its name.</summary>
+    public string Constant(string wanted, IReadOnlyList<string> value) => _script.Constant(wanted, value);
+
     public void MayDiffer(string why) => MayDifferReason = why;
 
     /// <summary>The node cannot run with its parameters (the app would fail too): the script raises the same error.</summary>
@@ -67,8 +70,33 @@ internal sealed class ScriptParts
 {
     private readonly List<string> _imports = ["import cv2", "import numpy as np"];
     private readonly List<PythonHelper> _helpers = new();
+    private readonly List<IReadOnlyList<string>> _constants = new();
+    private readonly HashSet<string> _constantNames = new(StringComparer.Ordinal);
 
     public IReadOnlyList<string> Imports => _imports;
+
+    /// <summary>Module-level constants, each as its lines ("NAME = ..." first), in the order they were added.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Constants => _constants;
+
+    /// <summary>
+    /// A constant at the top of the script, written WITHOUT indentation - for text that must stay exactly as it is,
+    /// like a Python node's code in a multi-line string (inside pipeline() every line would get 4 spaces more).
+    /// The name is UPPER_CASE (PEP 8 for constants): variables of the functions are always lower case, so it never
+    /// clashes with them. <paramref name="value"/>: the value's lines; the first follows "NAME = ".
+    /// </summary>
+    public string Constant(string wanted, IReadOnlyList<string> value)
+    {
+        string name = PythonCode.Identifier(wanted).ToUpperInvariant();
+        string candidate = name;
+        for (int n = 2; !_constantNames.Add(candidate); n++)
+        {
+            candidate = $"{name}_{n}";
+        }
+        var lines = new List<string> { $"{candidate} = {value[0]}" };
+        lines.AddRange(value.Skip(1));
+        _constants.Add(lines);
+        return candidate;
+    }
 
     /// <summary>In an order where every helper comes after the ones it uses.</summary>
     public IReadOnlyList<PythonHelper> Helpers => _helpers;

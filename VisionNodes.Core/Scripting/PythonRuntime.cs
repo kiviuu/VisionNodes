@@ -42,6 +42,13 @@ public sealed class PythonRuntime : IDisposable
     private PythonWorkerPool? _pool;
     private bool _disposed;
 
+    // FindMissingModulesAsync: one check at a time (many nodes ask at once when a project opens), and what is known,
+    // for the interpreter it was learned from - a new interpreter (also the same one examined again after "pip
+    // install": Recheck makes a new PythonInterpreter) starts with nothing known.
+    private readonly SemaphoreSlim _moduleCheck = new(1, 1);
+    private readonly Dictionary<string, bool> _moduleFound = new(StringComparer.Ordinal);
+    private PythonInterpreter? _modulesOf;
+
     /// <param name="folder">The per-user folder for the settings and the list of approved code.</param>
     /// <param name="options">Limits of every worker; null = the defaults.</param>
     /// <param name="maxWorkers">0 = the pool's default.</param>
@@ -283,6 +290,51 @@ public sealed class PythonRuntime : IDisposable
         string temporary = file + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(settings, Json));
         File.Move(temporary, file, overwrite: true);
+    }
+
+    /// <summary>
+    /// Which of <paramref name="modules"/> (top-level names a node's code imports - see <see cref="PythonImports"/>) the
+    /// interpreter does not have. A module is asked about once per interpreter: the answers are kept, so opening a
+    /// project with many Python nodes starts Python once, not once per node. Empty when no interpreter is chosen or it
+    /// did not answer: then there is nothing reliable to say (the node's own error after a run still explains it).
+    /// </summary>
+    public async Task<IReadOnlyList<string>> FindMissingModulesAsync(IReadOnlyCollection<string> modules,
+        CancellationToken cancellationToken = default)
+    {
+        if (modules.Count == 0 || Interpreter is not { } interpreter)
+        {
+            return [];
+        }
+        await _moduleCheck.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(_modulesOf, interpreter))
+            {
+                _moduleFound.Clear();
+                _modulesOf = interpreter;
+            }
+            List<string> unknown = modules.Where(m => PythonImports.IsModuleName(m) && !_moduleFound.ContainsKey(m))
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (unknown.Count > 0)
+            {
+                // A process start: on a thread-pool thread, not on the caller's (the UI's).
+                IReadOnlyList<string> missing = await Task.Run(() => interpreter.FindMissingModules(unknown), cancellationToken)
+                    .ConfigureAwait(false);
+                foreach (string module in unknown)
+                {
+                    _moduleFound[module] = !missing.Contains(module, StringComparer.Ordinal);
+                }
+            }
+            return modules.Where(m => _moduleFound.TryGetValue(m, out bool found) && !found).Distinct(StringComparer.Ordinal).ToList();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        {
+            return []; // not kept: the next call asks again
+        }
+        finally
+        {
+            _moduleCheck.Release();
+        }
     }
 
     /// <summary>Ends the idle workers; busy ones end when their call returns. Called when the app closes.</summary>

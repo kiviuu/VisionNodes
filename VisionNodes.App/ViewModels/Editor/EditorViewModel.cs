@@ -86,9 +86,13 @@ public partial class EditorViewModel : ViewModelBase
 
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
-        IPythonExportWindowService pythonExport)
+        IPythonExportWindowService pythonExport, IPythonCodeWindowService pythonCode, SavedPythonNodesViewModel savedPythonNodes,
+        IPythonSettingsWindowService pythonSettings)
     {
+        _savedPythonNodes = savedPythonNodes;
+        _pythonSettings = pythonSettings;
         _pythonExport = pythonExport;
+        _pythonCode = pythonCode;
         _compareWindows = compareWindows;
         _session.MaxParallelism = DefaultParallelism; // independent branches at the same time (Profile tab: change)
         _registry = registry;
@@ -98,9 +102,10 @@ public partial class EditorViewModel : ViewModelBase
         _templateDialogs = templateDialogs;
         _builtInTemplates = BuiltInTemplates.Create(registry);
         PendingConnection = new PendingConnectionViewModel(this);
-        QuickAdd = new QuickAddViewModel(registry, AddFromQuickAdd);
+        QuickAdd = new QuickAddViewModel(registry, () => _savedPythonNodes.PaletteItems, AddFromQuickAdd);
         SelectedItems.CollectionChanged += OnSelectedItemsChanged;
         ReloadTemplates(); // reads the user's templates and builds the menus that list them (CanvasMenu too)
+        WatchPythonSetup(); // before the first nodes: Python nodes get their isolation badge when created
 
         ReplaceGraph(CreateDefaultGraph());
 
@@ -517,13 +522,18 @@ public partial class EditorViewModel : ViewModelBase
 
     // ---- adding nodes ----
 
-    /// <summary>Adds a node in the visible part of the canvas (palette button / double-click).</summary>
-    public void AddNode(NodeDescriptor descriptor)
+    /// <summary>
+    /// Adds a palette entry's node (a node type, or a saved Python node) in the visible part of the canvas (palette
+    /// button / double-click).
+    /// </summary>
+    public void AddNode(PaletteItemViewModel item) => AddNodeInView(item.DisplayName, item.Create());
+
+    /// <summary>Adds <paramref name="node"/> in the visible part of the canvas, as one undo step.</summary>
+    private void AddNodeInView(string name, Node node)
     {
         // Cascade new nodes a little, so several added in a row do not hide each other.
         double offset = 40 + 30 * (Nodes.Count() % 8);
-        Edit($"Add {descriptor.DisplayName}",
-            () => AddNode(descriptor.Create(), ViewportLocation + new Point(offset + 200, offset)));
+        Edit($"Add {name}", () => AddNode(node, ViewportLocation + new Point(offset + 200, offset)));
     }
 
     /// <summary>Context menu: adds the node exactly where the user right-clicked.</summary>
@@ -574,12 +584,23 @@ public partial class EditorViewModel : ViewModelBase
         {
             viewModel.AppendParameters(ExposedParameters(group));
         }
+        if (viewModel.IsPython)
+        {
+            viewModel.Isolation = _pythonIsolation;
+            viewModel.PythonCodeChanged = CheckPythonPackages;
+            viewModel.InstallPackages = node => _pythonSettings.Show(node.PackagesToInstall);
+            CheckPythonPackages(viewModel);
+            foreach (CodeParameterViewModel code in viewModel.Parameters.OfType<CodeParameterViewModel>())
+            {
+                code.OpenEditor = parameter => OpenPythonCodeEditorAsync(viewModel, parameter);
+            }
+        }
         return viewModel;
     }
 
     /// <summary>A palette entry was dropped on the canvas at <paramref name="location"/> (canvas coordinates).</summary>
-    public void AddNodeAt(NodeDescriptor descriptor, Point location) =>
-        Edit($"Add {descriptor.DisplayName}", () => AddNode(descriptor.Create(), location));
+    public void AddNodeAt(PaletteItemViewModel item, Point location) =>
+        Edit($"Add {item.DisplayName}", () => AddNode(item.Create(), location));
 
     /// <summary>
     /// Files / folders dropped on the canvas from the system (Explorer, Finder): every image becomes a Load image

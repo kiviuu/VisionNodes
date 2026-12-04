@@ -96,7 +96,62 @@
                     </StackPanel>
                 </Border>
                 <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Classes="code" />
-                <TextBlock Text="Applied when you leave the box or press Ctrl+Enter." FontSize="11" Opacity="0.6" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Open editor..." Command="{Binding OpenEditorWindowCommand}"
+                            Padding="8,2" Margin="6,0,0,0"
+                            ToolTip.Tip="A large editor: line numbers, colours, search (Ctrl+F), what the node printed and its error with a jump to the line" />
+                    <TextBlock Text="Applied when you leave the box or press Ctrl+Enter." FontSize="11" Opacity="0.6"
+                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <!--
+          The variables a Python node's code declares - like a script's public fields in Unity's inspector: one row per
+          variable, its editor chosen by its type (the IsNumber / IsBool / ... flags switch the controls on). Each row has
+          its own reset button (back to the value in the code); the row's ↺ of the whole parameter resets all of them.
+        -->
+        <DataTemplate DataType="p:CodeVariablesParameterViewModel">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+                <TextBlock IsVisible="{Binding HasNoVariables}" TextWrapping="Wrap" FontSize="11" Opacity="0.6"
+                           Text="Declare a variable at the top of the code to set it here, e.g.  sigma: float = 2.0  # 0..10" />
+                <ItemsControl ItemsSource="{Binding Variables}" IsVisible="{Binding HasVariables}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="p:CodeVariableViewModel">
+                            <Grid ColumnDefinitions="*,26" ToolTip.Tip="{Binding ToolTip}" Background="Transparent">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding Name}" FontSize="12" IsVisible="{Binding !IsBool}"
+                                               FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+                                    <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsNumber}">
+                                        <Slider Value="{Binding Number, Mode=TwoWay}" Minimum="{Binding Minimum}"
+                                                Maximum="{Binding Maximum}" IsVisible="{Binding HasRange}"
+                                                IsSnapToTickEnabled="{Binding IsInteger}" TickFrequency="1" Margin="0,0,8,0" />
+                                        <NumericUpDown Grid.Column="1" MinWidth="110" Value="{Binding NumberBox, Mode=TwoWay}"
+                                                       Increment="{Binding Increment}" FormatString="{Binding FormatString}" />
+                                    </Grid>
+                                    <CheckBox IsVisible="{Binding IsBool}" IsChecked="{Binding IsChecked, Mode=TwoWay}">
+                                        <TextBlock Text="{Binding Name}"
+                                                   FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+                                    </CheckBox>
+                                    <ComboBox IsVisible="{Binding IsChoice}" ItemsSource="{Binding Choices}"
+                                              SelectedItem="{Binding Choice, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                                    <TextBox IsVisible="{Binding IsText}"
+                                             Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="↺" Command="{Binding ResetCommand}"
+                                        IsVisible="{Binding IsChanged}" ToolTip.Tip="Back to the value in the code"
+                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="5,0"
+                                        Opacity="0.7" Background="Transparent" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
         </DataTemplate>
 

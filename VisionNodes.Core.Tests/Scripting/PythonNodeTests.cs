@@ -148,6 +148,54 @@ public sealed class PythonNodeTests
     }
 
     [Fact]
+    public void TheDefaultCode_ShowsOneVariableOfEachKind()
+    {
+        // A new node teaches the variables at once: a slider, a drop-down and a check box in its parameters.
+        IReadOnlyList<PythonVariable> variables = new PythonNode().Variables;
+
+        Assert.Equal(["amount", "channel", "enabled"], variables.Select(v => v.Name));
+        Assert.Equal(PythonVariableType.Float, variables[0].Type);
+        Assert.Equal((0.0, 1.0), (variables[0].Min, variables[0].Max));
+        Assert.Equal(["all", "red", "green", "blue"], variables[1].Choices);
+        Assert.Equal(PythonVariableType.Bool, variables[2].Type);
+    }
+
+    [Fact]
+    public void AnEarlierDefaultCode_IsStillApproved()
+    {
+        // Projects saved before the default changed: their untouched default code must not ask for a review.
+        const string earlier = "import numpy as np\n# scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure\n\n" +
+                               "def process(image):\n    # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.\n" +
+                               "    # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.\n    return 255 - image"; // (a C# raw string ends without the last line break)
+
+        Assert.True(PythonNode.IsDefaultCode(earlier));
+        Assert.True(PythonNode.IsApproved(earlier, runtime: null));
+    }
+
+    [PythonNodeFact]
+    public void TheDefaultCode_Computes_WithItsVariables()
+    {
+        PythonNodeTestRuntime.Install();
+        var node = new PythonNode(); // the default code: approved as part of the app
+        using var colour = new Mat(4, 5, MatType.CV_8UC3, new Scalar(10, 20, 30)); // B, G, R
+
+        Assert.Equal(new Vec3b(245, 235, 225), Compute(node, colour)); // all channels inverted
+        node.SetVariable("channel", "red");
+        Assert.Equal(new Vec3b(10, 20, 225), Compute(node, colour)); // only red (RGB in the code, BGR here)
+        node.SetVariable("amount", 0.5);
+        Assert.Equal(new Vec3b(10, 20, 127), Compute(node, colour)); // half way: (30 + 225) / 2, truncated
+        node.SetVariable("enabled", false);
+        Assert.Equal(new Vec3b(10, 20, 30), Compute(node, colour)); // switched off: unchanged
+
+        static Vec3b Compute(PythonNode node, Mat image)
+        {
+            using EvaluationCache cache = Evaluate(node, out _, image);
+            Assert.Equal(NodeStatus.Succeeded, cache.GetOutcome(node.Id)!.Status);
+            return cache.GetImage(node.Id, "result.image")!.At<Vec3b>(1, 1);
+        }
+    }
+
+    [Fact]
     public void SignatureCodeAndWires_SurviveSavingAndLoading()
     {
         var graph = new Graph();
@@ -218,6 +266,52 @@ public sealed class PythonNodeTests
         Assert.Contains("-m pip install no_such_package_xyz", message);
     }
 
+    [Fact]
+    public void AnOptionalInput_IsMarkedWithAQuestionMark_OnInputsOnly()
+    {
+        PythonSignature signature = PythonSignature.Parse("image: Gray, mask: Mask?, extra? -> result: Image");
+
+        Assert.Equal([false, true, true], signature.Inputs.Select(p => p.Optional));
+        Assert.Equal(PythonPortType.Image, signature.Inputs[2].Type); // "extra?" - no type: an Image
+        Assert.Equal("image: Gray, mask: Mask?, extra: Image? -> result: Image", signature.ToString());
+        Assert.Contains("an output cannot be optional", Assert.Throws<FormatException>(() => PythonSignature.Parse("image -> result: Image?")).Message);
+
+        var node = new PythonNode { Signature = "image: Gray, mask: Mask? -> result: Image" };
+        Assert.Equal([false, true], node.Inputs.Select(p => p.Optional));
+    }
+
+    [Fact]
+    public void MakingAnInputOptional_KeepsItsWire()
+    {
+        var graph = new Graph();
+        var source = graph.AddNode(new PythonNode { Signature = "-> a: Mask" });
+        var node = graph.AddNode(new PythonNode { Signature = "image: Image, mask: Mask -> result: Image" });
+        Assert.True(graph.Connect(source.Id, "a.mask", node.Id, "mask.mask").IsSuccess);
+
+        node.Signature = "image: Image, mask: Mask? -> result: Image";
+        graph.DisconnectMissingPorts();
+
+        Assert.NotNull(graph.GetInputConnection(node.Id, "mask.mask")); // the same port: only "may stay open" changed
+    }
+
+    [PythonNodeFact]
+    public void AnOptionalInputLeftOpen_IsNone_InTheCode()
+    {
+        PythonNode node = PythonNodeTestRuntime.Node("image: Gray, mask: Mask?, k: Number? -> result: Image, open: Number", """
+            def process(image, mask, k):
+                return image, float((mask is None) + (k is None))
+            """);
+        var graph = new Graph();
+        graph.AddNode(node);
+        var source = graph.AddNode(new ConstantNode(PortType.GrayImage, new Mat(4, 4, MatType.CV_8UC1, Scalar.All(9))));
+        Assert.True(graph.Connect(source.Id, "out", node.Id, "image.gray").IsSuccess);
+
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+
+        Assert.True(cache.GetOutcome(node.Id)!.Status == NodeStatus.Succeeded, cache.GetOutcome(node.Id)!.Message);
+        Assert.Equal(2, cache.GetNumber(node.Id, "open.number")); // both optional inputs: None
+    }
+
     [PythonNodeFact]
     public void WhatTheCodePrints_IsShownOnTheNode()
     {
@@ -254,6 +348,37 @@ public sealed class PythonNodeTests
         using EvaluationCache cache = Evaluate(node, out _);
 
         Assert.Null(cache.GetOutcome(node.Id)!.Message);
+    }
+
+    [Fact]
+    public void TheLineOfAnError_IsTheLastLineOfTheUsersCode()
+    {
+        const string traceback = """
+            ZeroDivisionError: division by zero
+            Traceback (most recent call last):
+              File "<node code>", line 9, in process
+              File "<node code>", line 4, in helper
+            Printed:
+            line 77 of something else
+            """;
+        Assert.Equal(4, PythonNode.LineOfError(traceback));
+        Assert.Equal(3, PythonNode.LineOfError("SyntaxError: invalid syntax (<node code>, line 3)"));
+        Assert.Null(PythonNode.LineOfError("The Python code did not finish within 30 s; its worker was stopped."));
+        Assert.Null(PythonNode.LineOfError(null));
+    }
+
+    [PythonNodeFact]
+    public void TheLineOfARealError_PointsIntoTheCode()
+    {
+        PythonNode failing = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature,
+            "def helper(x):\n    return x / undefined_name\n\ndef process(image):\n    return helper(image)\n");
+        PythonNode broken = PythonNodeTestRuntime.Node(PythonNode.DefaultSignature, "def process(image):\n    return image\n\nx = = 1\n");
+
+        using EvaluationCache first = Evaluate(failing, out _);
+        using EvaluationCache second = Evaluate(broken, out _);
+
+        Assert.Equal(2, PythonNode.LineOfError(first.GetOutcome(failing.Id)!.Message)); // in helper, not in process
+        Assert.Equal(4, PythonNode.LineOfError(second.GetOutcome(broken.Id)!.Message));
     }
 
     [Fact]

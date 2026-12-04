@@ -203,7 +203,10 @@ def _norm(path):
     return os.path.normcase(os.path.realpath(path))
 
 _LIB_ROOTS = tuple({_norm(p) for p in [sys.prefix, sys.base_prefix, sys.exec_prefix, *site.getsitepackages(), *EXTRA_SITES] if p})
-_SITE_ROOTS = tuple({_norm(p) for p in [*site.getsitepackages(), *EXTRA_SITES] if p})
+# Only the folders installed packages live in. On Windows site.getsitepackages() also returns the installation itself
+# (C:\...\Python312, with the standard library and DLLs\sqlite3.dll...): that must not count as "a package's own".
+_SITE_ROOTS = tuple({_norm(p) for p in [*site.getsitepackages(), *EXTRA_SITES]
+                     if p and os.path.basename(os.path.normpath(p)).lower() in ("site-packages", "dist-packages")})
 _WORK = _norm(WORK_DIR)
 
 def _inside(path, roots):
@@ -214,7 +217,7 @@ def _inside(path, roots):
     return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
 
 _BLOCKED = ("socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
-            "os.startfile", "os.kill", "os.killpg", "pty.", "winreg.", "_winapi.", "msvcrt.", "webbrowser.",
+            "os.startfile", "os.kill", "os.killpg", "pty.", "_winapi.", "msvcrt.", "webbrowser.",
             "urllib.", "http.", "ftplib.", "smtplib.", "poplib.", "imaplib.", "nntplib.", "telnetlib.", "sqlite3.")
 _PATH_EVENTS = {"os.remove", "os.rmdir", "os.mkdir", "os.rename", "os.chmod", "os.chown", "os.truncate", "os.utime",
                 "os.link", "os.symlink", "shutil.rmtree", "shutil.copyfile", "shutil.copytree", "shutil.copymode",
@@ -224,10 +227,56 @@ _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 class SecurityBlocked(PermissionError):
     pass
 
+def _where():
+    # The installed package that did the refused thing - "import pandas" alone does not say that python-dateutil,
+    # deep inside, touched the registry. The nearest frame in site-packages, going up from the refused call: the
+    # standard library in between (ctypes, multiprocessing) only carries it out for that package. Nothing when the
+    # node's own code is reached first: then the traceback already shows the line.
+    # Frames: 0 _where, 1 _deny, 2 a checker (_guard / _registry...), then up to the caller of the audited function.
+    frame = sys._getframe(2)
+    own = _where.__code__.co_filename
+    while frame is not None:
+        name = frame.f_code.co_filename
+        if name == "<node code>":
+            return ""
+        if name != own and _inside(name, _SITE_ROOTS):
+            name = name.replace("\\", "/")
+            name = name.split("site-packages/")[-1] if "site-packages/" in name else os.path.basename(name)
+            return f" (in {name}, line {frame.f_lineno})"
+        frame = frame.f_back
+    return ""
+
 def _deny(what):
-    raise SecurityBlocked(f"VisionNodes: {what} is not allowed in a Python node.")
+    raise SecurityBlocked(f"VisionNodes: {what} is not allowed in a Python node{_where()}.")
+
+# The Windows registry: READING the local one is allowed - libraries do it while importing (python-dateutil reads the
+# time zones, so pandas could not be imported at all otherwise). Changing it, another computer's registry, and saving
+# or loading whole hives stay refused. (The system sandbox refuses registry writes too: Low Integrity and AppContainer.)
+_REGISTRY_READ = {"winreg.EnumKey", "winreg.EnumValue", "winreg.QueryInfoKey", "winreg.QueryValue",
+                  "winreg.QueryReflectionKey", "winreg.ExpandEnvironmentStrings", "winreg.OpenKey/result",
+                  "winreg.PyHKEY.Detach"}
+# Rights a key may be opened with: KEY_READ (= KEY_EXECUTE), the 32 / 64-bit views, GENERIC_READ. Anything else
+# (KEY_SET_VALUE, KEY_CREATE_SUB_KEY, DELETE, WRITE_DAC, GENERIC_WRITE, MAXIMUM_ALLOWED...) means "to change it".
+_KEY_READ_ONLY = 0x20019 | 0x0100 | 0x0200 | 0x80000000
+
+def _registry(event, args):
+    if event in _REGISTRY_READ:
+        return
+    if event == "winreg.ConnectRegistry":
+        if args and args[0] is None:  # None = this computer; a name = another one, over the network
+            return
+        _deny("the registry of another computer")
+    if event == "winreg.OpenKey":
+        access = args[2] if len(args) > 2 else 0x20019
+        if isinstance(access, int) and access & ~_KEY_READ_ONLY == 0:
+            return
+        _deny("opening a registry key to change it")
+    _deny(f"'{event}' (changing the registry)")
 
 def _guard(event, args):
+    if event.startswith("winreg."):
+        _registry(event, args)
+        return
     if event.startswith(_BLOCKED) or event == "os.system":
         kind = "network access" if event.startswith(("socket.", "urllib.", "http.", "ftplib.", "smtplib.", "poplib.",
                                                      "imaplib.", "nntplib.", "telnetlib.")) else f"'{event}'"
@@ -282,6 +331,11 @@ def _function(code):
         _compiled[key] = function
     return _compiled[key]
 
+_VARIABLE_TYPES = {"float": float, "int": int, "bool": bool, "str": str}
+
+def _variables(specs):
+    return {name: _VARIABLE_TYPES[kind](value) for name, kind, value in specs}
+
 def _to_python(spec, blob, rgb):
     kind = spec["kind"]
     if kind == "none":
@@ -309,7 +363,11 @@ def _run(header, blobs, printed):
             index += 1
         inputs[spec["name"]] = _to_python(spec, blob, rgb)
     with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
-        result = _function(header["code"])(**inputs)
+        function = _function(header["code"])
+        # The panel's values of the code's declared variables: set in the module before every call (the module is
+        # compiled once per code, its top-level code ran with the values written in it).
+        function.__globals__.update(_variables(header.get("variables", [])))
+        result = function(**inputs)
     outputs = header["outputs"]
     values = _node_results(result, [o["name"] for o in outputs])
     specs, out_blobs = [], []

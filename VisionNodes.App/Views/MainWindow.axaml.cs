@@ -19,7 +19,7 @@ public partial class MainWindow : Window
 
     // Palette drag: the press is remembered, the drag starts only once the mouse has really moved.
     private PointerPressedEventArgs? _palettePress;
-    private NodeDescriptor? _paletteDragItem;
+    private PaletteItemViewModel? _paletteDragItem;
     private Point _palettePressPosition;
 
     public MainWindow()
@@ -103,7 +103,7 @@ public partial class MainWindow : Window
         // Which palette entry is under the mouse? The event comes from some element INSIDE the item
         // (a TextBlock...), so walk up the visual tree to its TreeViewItem and take its DataContext.
         // Categories are TreeViewItems too, but their DataContext is not a PaletteItemViewModel.
-        if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is PaletteItemViewModel { Descriptor: var item })
+        if ((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is PaletteItemViewModel item)
         {
             _palettePress = e;
             _paletteDragItem = item;
@@ -129,9 +129,10 @@ public partial class MainWindow : Window
         }
         _palettePress = null; // start only once per press
 
-        // The dragged data: the NodeDescriptor itself, in an in-process format (see DragFormats).
+        // The dragged data: the palette entry itself, in an in-process format (see DragFormats) - a node type or a
+        // saved Python node, the drop creates whichever it is.
         var data = new DataTransfer();
-        data.Add(DataTransferItem.Create(DragFormats.NodeType, item));
+        data.Add(DataTransferItem.Create(DragFormats.PaletteItem, item));
         try
         {
             // Completes when the user drops (on the canvas: EditorView.OnDrop) or cancels with Escape.

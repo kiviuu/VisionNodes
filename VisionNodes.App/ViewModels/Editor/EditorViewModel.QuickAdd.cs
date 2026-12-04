@@ -55,8 +55,11 @@ public partial class EditorViewModel
         ? connector.Port.Type
         : _graph.GetOutputType(connector.Node.Node.Id, connector.Port.Id); // current type: follows the inputs
 
-    /// <summary>Called by the search box: adds the chosen node and, when it came from a wire, connects it.</summary>
-    private void AddFromQuickAdd(NodeDescriptor descriptor, Point location, ConnectorViewModel? source)
+    /// <summary>
+    /// Called by the search box: adds the chosen entry's node (a node type, or a saved Python node) and, when it came
+    /// from a wire, connects it.
+    /// </summary>
+    private void AddFromQuickAdd(PaletteItemViewModel item, Point location, ConnectorViewModel? source)
     {
         // The wire's node may have been deleted meanwhile (the box stays open while the user thinks).
         if (source is not null && !Nodes.Contains(source.Node))
@@ -76,9 +79,9 @@ public partial class EditorViewModel
             _ => new Point(location.X - NodeWidth, location.Y - ConnectorOffset)
         };
 
-        Edit($"Add {descriptor.DisplayName}", () =>
+        Edit($"Add {item.DisplayName}", () =>
         {
-            NodeViewModel added = AddNode(descriptor.Create(), at);
+            NodeViewModel added = AddNode(item.Create(), at);
             if (source is not null)
             {
                 ConnectNewNode(source, added);

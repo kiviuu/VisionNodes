@@ -41,9 +41,15 @@
             <MenuItem Header="Open group  (double-click)" Command="{Binding OpenGroupCommand}"
                       IsVisible="{Binding SelectedNode.IsGroup, FallbackValue=False}"
                       ToolTip.Tip="Show the nodes inside the group and edit them" />
+            <!-- Python nodes: the large code editor (also: double-click the node). -->
+            <MenuItem Header="Edit code...  (double-click)" Command="{Binding EditContextPythonCodeCommand}"
+                      IsVisible="{Binding SelectedNode.IsPython, FallbackValue=False}" />
+            <MenuItem Header="Save as Python node..." Command="{Binding SaveAsPythonNodeCommand}"
+                      IsVisible="{Binding SelectedNode.IsPython, FallbackValue=False}"
+                      ToolTip.Tip="Keep this node (name, ports, code, variables) for later: Scripting in the palette lists it" />
             <!-- Click (not Command): a dialog is opened by the view - see EditorView.axaml.cs. -->
-            <MenuItem Header="Rename group..." InputGesture="F2" Click="OnRenameGroupClick"
-                      IsVisible="{Binding SelectedNode.IsGroup, FallbackValue=False}" />
+            <MenuItem Header="Rename..." InputGesture="F2" Click="OnRenameNodeClick"
+                      IsVisible="{Binding SelectedNode.CanRename, FallbackValue=False}" />
             <MenuItem Header="{Binding ContextPortHeader}" Click="OnRenamePortClick" IsVisible="{Binding HasContextPort}"
                       ToolTip.Tip="Also: double-click the port's name" />
             <MenuItem Header="Group" Command="{Binding GroupSelectionCommand}" InputGesture="Ctrl+G"
@@ -259,6 +265,20 @@
             <Setter Property="Fill" Value="#8B949E" />
         </Style>
 
+        <!-- The isolation shield of Python nodes: the same colours as the status dot (grey = not set up). -->
+        <Style Selector="Path.isolation">
+            <Setter Property="Fill" Value="#8B949E" />
+        </Style>
+        <Style Selector="Path.isolation.full">
+            <Setter Property="Fill" Value="#3FB950" />
+        </Style>
+        <Style Selector="Path.isolation.partial">
+            <Setter Property="Fill" Value="#D29922" />
+        </Style>
+        <Style Selector="Path.isolation.none">
+            <Setter Property="Fill" Value="#F85149" />
+        </Style>
+
         <!-- Computation time in the node header: quiet, unless the node is slow. -->
         <Style Selector="TextBlock.duration">
             <Setter Property="FontSize" Value="11" />
@@ -382,6 +402,16 @@
                           the header as wide as the body (150), so the time sits in the top-right corner.
                         -->
                         <DockPanel MinWidth="150">
+                            <!--
+                              Python nodes: the Python logo in the top-right corner, with its "TM" - the PSF's trademark
+                              policy wants the mark next to the logo (the logo itself is App.axaml's PythonLogo, unchanged).
+                            -->
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0,0,0" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsPython}" Background="Transparent"
+                                        ToolTip.Tip="Runs Python code.&#10;&quot;Python&quot; and the Python logos are trademarks of the Python Software Foundation; VisionNodes is not affiliated with the PSF.">
+                                <Image Source="{StaticResource PythonLogo}" Width="13" Height="15" />
+                                <TextBlock Text="™" FontSize="7" VerticalAlignment="Top" Opacity="0.7" />
+                            </StackPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Classes="duration"
                                        Classes.slow="{Binding IsSlow}" Margin="8,0,0,0" VerticalAlignment="Center"
                                        ToolTip.Tip="Time of the last computation of this node" />
@@ -400,6 +430,32 @@
                     <StackPanel Width="150" Spacing="4">
                         <Image Source="{Binding Thumbnail}" MaxHeight="120" Stretch="Uniform"
                                IsVisible="{Binding Thumbnail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <!--
+                          Python nodes: how their code is isolated - a shield in the colour of the level (green: a
+                          sandbox without network and files, amber: partial, red: none, grey: not set up) and its
+                          name; the tooltip says what is and is not protected (PythonIsolation.Description).
+                        -->
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsPython}"
+                                    Background="Transparent" ToolTip.Tip="{Binding Isolation.Description}">
+                            <Path Classes="isolation"
+                                  Classes.full="{Binding IsolationFull}"
+                                  Classes.partial="{Binding IsolationPartial}"
+                                  Classes.none="{Binding IsolationNone}"
+                                  Data="M 5,0 L 10,2 L 10,5.5 C 10,8.5 8,10.5 5,12 C 2,10.5 0,8.5 0,5.5 L 0,2 Z"
+                                  VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Isolation.Label}" FontSize="11" Opacity="0.75" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <!--
+                          Python nodes whose code imports a package the interpreter lacks (found before the code runs):
+                          which one, and Install... - Tools > Python nodes with it filled in (pip only after a confirm).
+                        -->
+                        <DockPanel IsVisible="{Binding HasMissingPackages}" Background="Transparent"
+                                   ToolTip.Tip="{Binding MissingPackagesToolTip}">
+                            <Button DockPanel.Dock="Right" Content="Install..." Command="{Binding InstallMissingPackagesCommand}"
+                                    FontSize="11" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding MissingPackagesText}" FontSize="11" Foreground="#E0A030"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
                         <TextBlock Text="{Binding Values}" FontSize="11" TextWrapping="Wrap"
                                    IsVisible="{Binding Values, Converter={x:Static ObjectConverters.IsNotNull}}" />
                         <TextBlock Text="{Binding Message}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"

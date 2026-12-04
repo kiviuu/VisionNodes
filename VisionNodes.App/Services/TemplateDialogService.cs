@@ -11,8 +11,8 @@ namespace VisionNodes.App.Services;
 public sealed class TemplateDialogService(Window owner) : ITemplateDialogService
 {
     public Task<TemplateDetails?> AskDetailsAsync(string title, string name, string description,
-        IReadOnlyCollection<string> existingNames, bool allowReplace, string? ownName = null) =>
-        new TemplateDetailsDialog(title, name, description, existingNames, allowReplace, ownName)
+        IReadOnlyCollection<string> existingNames, bool allowReplace, string? ownName = null, DetailsTexts? texts = null) =>
+        new TemplateDetailsDialog(title, name, description, existingNames, allowReplace, ownName, texts ?? DetailsTexts.Template)
             .ShowDialog<TemplateDetails?>(ActiveOwner());
 
     public async Task<bool> ConfirmAsync(string title, string message, string confirmText) =>
@@ -20,6 +20,9 @@ public sealed class TemplateDialogService(Window owner) : ITemplateDialogService
 
     public Task ShowManagerAsync(TemplateManagerViewModel manager) =>
         new TemplateManagerWindow { DataContext = manager }.ShowDialog(owner);
+
+    public Task ShowPythonNodeManagerAsync(PythonNodeManagerViewModel manager) =>
+        new PythonNodeManagerWindow { DataContext = manager }.ShowDialog(owner);
 
     /// <summary>
     /// The window a NEW dialog belongs to: the topmost dialog that is open (e.g. "My templates" when renaming

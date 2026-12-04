@@ -802,6 +802,14 @@ public static class PythonExporter
                 script.Line();
                 script.Block(helper.Code);
             }
+            // Constants (the code of Python nodes): after the helpers, before the functions that use them. Indent is 0
+            // here, so the lines go in exactly as given - a multi-line string keeps its content.
+            foreach (IReadOnlyList<string> constant in _parts.Constants)
+            {
+                script.Line();
+                script.Line();
+                script.AddLines(constant);
+            }
             foreach ((GroupNode _, CodeWriter function) in _functions)
             {
                 script.Line();

@@ -74,6 +74,7 @@ public abstract partial class ParameterViewModel : ViewModelBase
         {
             { Kind: ParamKind.FilePath or ParamKind.FolderPath } => new PathParameterViewModel(node, descriptor, dialogs, changed),
             { Kind: ParamKind.Code } => new CodeParameterViewModel(node, descriptor, changed),
+            { Kind: ParamKind.CodeVariables } => new CodeVariablesParameterViewModel(node, descriptor, changed),
             { IsNumeric: true } => new NumberParameterViewModel(node, descriptor, changed),
             _ when type == typeof(bool) => new BoolParameterViewModel(node, descriptor, changed),
             _ when type.IsEnum => new ChoiceParameterViewModel(node, descriptor, changed),

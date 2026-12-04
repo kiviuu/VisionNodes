@@ -9,6 +9,7 @@ using VisionNodes.App.ViewModels.Parameters;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Groups;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Nodes.Utility;
 using VisionNodes.Core.Serialization;
 
@@ -525,9 +526,24 @@ public partial class EditorViewModel
     public static bool CanRenamePort(ConnectorViewModel connector) =>
         !connector.IsAddPort && (connector.Node.IsGroup || connector.Node.IsConnectionPoint);
 
-    /// <summary>Rename dialog (F2, node menu): the group's name - the same as its Name parameter. One undo step.</summary>
-    public void RenameGroup(NodeViewModel node, string name)
+    /// <summary>Rename dialog (F2, node menu): a group's or a Python node's name - its Name parameter. One undo step.</summary>
+    public void RenameNode(NodeViewModel node, string name)
     {
+        if (node.Node is PythonNode python)
+        {
+            if (name.Trim() == python.Title)
+            {
+                return;
+            }
+            Edit("Rename node", () =>
+            {
+                python.Title = name;
+                node.ReloadParameters();
+                node.NotifyTitleChanged();
+            });
+            StatusText = python.Title.Length > 0 ? $"The node is now called '{python.Title}'." : "The node is called Python again.";
+            return;
+        }
         if (node.Node is not GroupNode group || name == group.Name)
         {
             return;

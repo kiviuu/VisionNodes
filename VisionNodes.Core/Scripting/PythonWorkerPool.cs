@@ -120,12 +120,13 @@ public sealed class PythonWorkerPool : IDisposable
         EndIdle(olderThan: TimeSpan.Zero);
     }
 
-    private void Return(PythonWorker worker, long generation)
+    /// <param name="reusable">False: the worker's Python is not to be used again (see <see cref="Lease.Discard"/>).</param>
+    private void Return(PythonWorker worker, long generation, bool reusable = true)
     {
         bool keep;
         lock (_gate)
         {
-            keep = !_disposed && worker.IsAlive && generation == _generation;
+            keep = reusable && !_disposed && worker.IsAlive && generation == _generation;
             if (keep)
             {
                 _idle.Add(new IdleWorker(worker, generation, DateTime.UtcNow));
@@ -190,6 +191,19 @@ public sealed class PythonWorkerPool : IDisposable
             if (Interlocked.Exchange(ref _returned, 1) == 0)
             {
                 _pool.Return(Worker, _generation);
+            }
+        }
+
+        /// <summary>
+        /// Ends the worker instead of giving it back: its Python is alive, but its state cannot be trusted - e.g. a
+        /// failed import left half of a package in sys.modules, and every later import of it fails strangely. The next
+        /// rent starts a fresh Python. Disposing the lease afterwards does nothing.
+        /// </summary>
+        public void Discard()
+        {
+            if (Interlocked.Exchange(ref _returned, 1) == 0)
+            {
+                _pool.Return(Worker, _generation, reusable: false);
             }
         }
     }

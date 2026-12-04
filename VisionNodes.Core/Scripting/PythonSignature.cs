@@ -8,7 +8,8 @@ namespace VisionNodes.Core.Scripting;
 /// </summary>
 /// <remarks>
 /// Types: Image (colour or grey), Gray, Mask, Labels, Number - case does not matter; a name without a type is an
-/// Image. Names are Python identifiers, so they can be used as process()'s parameters as they are.
+/// Image. Names are Python identifiers, so they can be used as process()'s parameters as they are. An input ending
+/// with "?" is optional ("mask: Mask?"): it may stay unconnected, and the code gets None there.
 /// </remarks>
 public sealed partial record PythonSignature(IReadOnlyList<PythonPort> Inputs, IReadOnlyList<PythonPort> Outputs)
 {
@@ -44,7 +45,7 @@ public sealed partial record PythonSignature(IReadOnlyList<PythonPort> Inputs, I
     public override string ToString() =>
         $"{string.Join(", ", Inputs.Select(Text))} -> {string.Join(", ", Outputs.Select(Text))}";
 
-    private static string Text(PythonPort port) => $"{port.Name}: {port.Type}";
+    private static string Text(PythonPort port) => $"{port.Name}: {port.Type}{(port.Optional ? "?" : "")}";
 
     private static List<PythonPort> Side(string text, string kind)
     {
@@ -59,7 +60,13 @@ public sealed partial record PythonSignature(IReadOnlyList<PythonPort> Inputs, I
                 }
                 throw new FormatException($"An empty {kind} in the signature (two commas, or a comma at the end?).");
             }
-            string[] pieces = part.Split(':', StringSplitOptions.TrimEntries);
+            // "?" at the end: an input that may stay unconnected ("mask: Mask?", or "image?" without a type).
+            bool optional = part.EndsWith('?');
+            if (optional && kind == "output")
+            {
+                throw new FormatException($"'{part}': an output cannot be optional - process() returns every output.");
+            }
+            string[] pieces = (optional ? part[..^1].TrimEnd() : part).Split(':', StringSplitOptions.TrimEntries);
             if (pieces.Length > 2)
             {
                 throw new FormatException($"'{part}': one name and one type, like image: Image.");
@@ -79,7 +86,7 @@ public sealed partial record PythonSignature(IReadOnlyList<PythonPort> Inputs, I
             {
                 throw new FormatException($"Two {kind}s are called '{name}'.");
             }
-            ports.Add(new PythonPort(name, type));
+            ports.Add(new PythonPort(name, type, optional));
         }
         if (ports.Count > MaxPorts)
         {

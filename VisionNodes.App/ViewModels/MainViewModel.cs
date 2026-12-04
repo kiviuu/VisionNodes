@@ -36,7 +36,8 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(NodeRegistry registry, IFileDialogService fileDialogs, IMessageDialogService messages,
         IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
-        IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings)
+        IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings, IPythonCodeWindowService pythonCode,
+        SavedPythonNodesViewModel savedPythonNodes)
     {
         _pythonSettings = pythonSettings;
         _fileDialogs = fileDialogs;
@@ -47,8 +48,9 @@ public partial class MainViewModel : ViewModelBase
         _recentPaths = recentStore.Load().ToList();
         RebuildRecentMenu();
 
-        Palette = BuildPalette(registry);
-        Editor = new EditorViewModel(registry, fileDialogs, clipboard, userTemplates, templateDialogs, compareWindows, pythonExport);
+        Palette = BuildPalette(registry, savedPythonNodes);
+        Editor = new EditorViewModel(registry, fileDialogs, clipboard, userTemplates, templateDialogs, compareWindows, pythonExport, pythonCode,
+            savedPythonNodes, pythonSettings);
 
         // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
         Editor.PropertyChanged += OnEditorPropertyChanged;
@@ -68,7 +70,7 @@ public partial class MainViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(AddNodeCommand))]
     public partial object? SelectedPaletteItem { get; set; }
 
-    private static IReadOnlyList<object> BuildPalette(NodeRegistry registry)
+    private static IReadOnlyList<object> BuildPalette(NodeRegistry registry, SavedPythonNodesViewModel savedPythonNodes)
     {
         // Output is not in the palette: there is exactly one, created by the editor and never deleted.
         // The other Input/Output nodes are the sources every pipeline starts with, so they sit on top,
@@ -84,8 +86,20 @@ public partial class MainViewModel : ViewModelBase
         palette.AddRange(visible
             .Where(d => !IsSource(d))
             .GroupBy(d => d.Category)
-            .Select(g => new PaletteCategoryViewModel(g.Key, g.Select(d => new PaletteItemViewModel(d)).ToList())));
+            .Select(g => new PaletteCategoryViewModel(g.Key, Entries(g.Key, g))));
         return palette;
+
+        // A category's node types; Scripting also gets the user's saved Python nodes - a nested, expandable list,
+        // the same object for the whole session (it refreshes its own items after a save or a delete).
+        List<object> Entries(string category, IEnumerable<NodeDescriptor> descriptors)
+        {
+            List<object> entries = descriptors.Select(d => (object)new PaletteItemViewModel(d)).ToList();
+            if (category == savedPythonNodes.ParentCategory)
+            {
+                entries.Add(savedPythonNodes.PaletteCategory);
+            }
+            return entries;
+        }
 
         static bool IsSource(NodeDescriptor d) => d.Category == "Input/Output";
     }
@@ -111,7 +125,7 @@ public partial class MainViewModel : ViewModelBase
     // ---- nodes ----
 
     [RelayCommand(CanExecute = nameof(CanAddNode))]
-    private void AddNode() => Editor.AddNode(((PaletteItemViewModel)SelectedPaletteItem!).Descriptor);
+    private void AddNode() => Editor.AddNode((PaletteItemViewModel)SelectedPaletteItem!);
 
     private bool CanAddNode() => SelectedPaletteItem is PaletteItemViewModel;
 

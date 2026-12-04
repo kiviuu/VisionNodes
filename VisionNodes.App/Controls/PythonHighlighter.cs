@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace VisionNodes.App.Controls;
 
@@ -14,11 +16,31 @@ public enum PythonToken
 }
 
 /// <summary>
-/// A small syntax highlighter for the generated scripts: keywords, strings (docstrings across lines too),
-/// comments, numbers and the names after "def". Not a full Python tokenizer - enough for code we generate.
+/// A small syntax highlighter for the generated scripts and the Python node's code editor: keywords, strings
+/// (docstrings across lines too), comments, numbers and the names after "def". Not a full Python tokenizer.
 /// </summary>
 public static class PythonHighlighter
 {
+    /// <summary>The colours of the tokens (Plain: none - the theme's text colour), for a dark or a light background.</summary>
+    public static IReadOnlyDictionary<PythonToken, IBrush> Colours(bool dark) => dark ? Dark : Light;
+
+    private static readonly Dictionary<PythonToken, IBrush> Dark = new()
+    {
+        [PythonToken.Keyword] = Brush("#569CD6"), [PythonToken.String] = Brush("#CE9178"),
+        [PythonToken.Comment] = Brush("#6A9955"), [PythonToken.Number] = Brush("#B5CEA8"),
+        [PythonToken.Function] = Brush("#DCDCAA")
+    };
+
+    private static readonly Dictionary<PythonToken, IBrush> Light = new()
+    {
+        [PythonToken.Keyword] = Brush("#0000FF"), [PythonToken.String] = Brush("#A31515"),
+        [PythonToken.Comment] = Brush("#008000"), [PythonToken.Number] = Brush("#098658"),
+        [PythonToken.Function] = Brush("#795E26")
+    };
+
+    // Immutable brushes: shared by every window, from any thread.
+    private static IBrush Brush(string colour) => new ImmutableSolidColorBrush(Color.Parse(colour));
+
     private static readonly HashSet<string> Keywords =
     [
         "False", "None", "True", "and", "as", "assert", "break", "class", "continue", "def", "del", "elif", "else",

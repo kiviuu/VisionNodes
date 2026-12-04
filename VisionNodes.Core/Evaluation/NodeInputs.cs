@@ -31,6 +31,9 @@ public sealed class NodeInputs
     /// <summary>Returns the number connected to a Number input port.</summary>
     public double GetNumber(string portId) => Get<double>(portId);
 
+    /// <summary>The number at an OPTIONAL input, or null when nothing is connected there.</summary>
+    public double? TryGetNumber(string portId) => _values.ContainsKey(portId) ? Get<double>(portId) : null;
+
     /// <summary>Returns the table connected to a Table input port.</summary>
     public MeasurementTable GetTable(string portId) => Get<MeasurementTable>(portId);
 

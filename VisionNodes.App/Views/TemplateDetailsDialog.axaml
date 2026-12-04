@@ -7,19 +7,21 @@
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
 
-    <!-- Like FrameEditDialog: no ViewModel, the code-behind fills the fields and returns TemplateDetails. -->
+    <!--
+      Like FrameEditDialog: no ViewModel, the code-behind fills the fields and returns TemplateDetails.
+      The labels come from DetailsTexts: the same dialog names templates and saved Python nodes.
+    -->
 
     <StackPanel Margin="20" Spacing="10">
-        <TextBlock Text="Name (shown in the Templates menu and as the frame's title)" />
+        <TextBlock x:Name="NameLabel" />
         <TextBox x:Name="NameBox" TextChanged="OnNameChanged" />
         <!-- The warning or error about the name; its text and colour are set by the code-behind. -->
         <TextBlock x:Name="NameNote" TextWrapping="Wrap" FontSize="12" IsVisible="False" />
 
-        <TextBlock Text="Description (what it does, what to connect)" />
+        <TextBlock x:Name="DescriptionLabel" />
         <TextBox x:Name="DescriptionBox" AcceptsReturn="True" TextWrapping="Wrap" Height="80" />
 
-        <TextBlock Text="File and folder paths of the nodes are not stored - only the nodes, their parameters and the wires between them."
-                   TextWrapping="Wrap" FontSize="12" Opacity="0.7" />
+        <TextBlock x:Name="Footnote" TextWrapping="Wrap" FontSize="12" Opacity="0.7" />
 
         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button x:Name="OkButton" Content="Save" IsDefault="True" Click="OnOk" />

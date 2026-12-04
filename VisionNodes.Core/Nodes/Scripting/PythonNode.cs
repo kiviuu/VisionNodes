@@ -1,4 +1,8 @@
 using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
@@ -39,12 +43,44 @@ public enum ColorOrder
 /// </remarks>
 [Node("script.python", "Python", Category = "Scripting",
     Description = "Your own Python code (numpy, scikit-image) as a step: process() gets the inputs as arrays and returns the outputs. Runs isolated, and only after you approve the code.")]
-public sealed class PythonNode : Node
+public sealed partial class PythonNode : Node
 {
     public const string DefaultSignature = "image: Image -> result: Image";
 
-    /// <summary>The code of a new node: approved by being part of the app.</summary>
+    /// <summary>
+    /// The code of a new node: approved by being part of the app. It shows the three things to know at once - the
+    /// variables that appear in the parameters (one of each kind: a slider, a drop-down, a check box), process() and
+    /// what it gets and returns.
+    /// </summary>
     public const string DefaultCode = """
+        import numpy as np
+        # scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure
+
+        # Variables at the top (not indented, with a type) appear in the node's parameters - change them there.
+        # The comment gives a range ("0..1" -> a slider) or choices ("a | b" -> a drop-down); the rest is the tooltip.
+        amount: float = 1.0    # 0..1 how much of the inverted image is mixed in
+        channel: str = "all"   # all | red | green | blue
+        enabled: bool = True   # off: the image passes unchanged
+
+        def process(image):
+            # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.
+            # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.
+            if not enabled:
+                return image
+            out = image.astype(np.float32)
+            # Which channels to invert: all of them (also for a grey image), or one of R, G, B.
+            part = (...,) if channel == "all" or image.ndim == 2 else (..., ["red", "green", "blue"].index(channel))
+            out[part] = (1 - amount) * out[part] + amount * (255 - out[part])
+            return out.astype(np.uint8)
+        """;
+
+    /// <summary>
+    /// Default codes of earlier versions: a node saved with one of them is still the app's own code (approved) - a
+    /// project must not ask for a review only because the app's default changed.
+    /// </summary>
+    private static readonly string[] EarlierDefaultCodes =
+    [
+        """
         import numpy as np
         # scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure
 
@@ -52,7 +88,8 @@ public sealed class PythonNode : Node
             # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.
             # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.
             return 255 - image
-        """;
+        """
+    ];
 
     /// <summary>The app's (or the command-line run's) setup of Python nodes; null = Python nodes cannot run here.</summary>
     public static PythonRuntime? Runtime { get; set; }
@@ -107,7 +144,7 @@ public sealed class PythonNode : Node
         }
         foreach (PythonPort port in signature.Inputs)
         {
-            AddInput(PortId(port), port.Name, PortTypeOf(port.Type));
+            AddInput(PortId(port), port.Name, PortTypeOf(port.Type), optional: port.Optional);
         }
         foreach (PythonPort port in signature.Outputs)
         {
@@ -115,9 +152,108 @@ public sealed class PythonNode : Node
         }
     }
 
+    /// <summary>The node's own name for its header ("Watershed"); empty: the type's name, "Python".</summary>
+    [Param("Name", Description = "The node's own name, shown in its header (F2 renames it too). Empty: Python.",
+        AffectsResult = false)]
+    public string Title
+    {
+        get => _title;
+        // Not SetParameter (AffectsResult = false): a new Version would mean "run the code again" - seconds of work
+        // for a change the result does not depend on. Saving and undo still see the name: they read the parameters.
+        set => _title = (value ?? "").Trim();
+    }
+    private string _title = "";
+
+    /// <summary>
+    /// The panel's values of the code's variables (see <see cref="Variables"/>), as JSON - only those that differ from
+    /// the code: {"sigma": 3.5, "invert": true}. A stored value no longer fitting its variable is ignored.
+    /// </summary>
+    /// <remarks>
+    /// One parameter for all of them: the set of variables follows the code, but [Param] properties are fixed per node
+    /// type. As one parameter it is saved, undone, copied and shown on a group like any other. Declared first: the
+    /// variables are what is tuned most often, so they are at the top of the panel - like Unity's inspector.
+    /// </remarks>
+    [Param("Variables", Kind = ParamKind.CodeVariables,
+        Description = "The code's variables: declare one at the top of the code, e.g. sigma: float = 2.0  # 0..10 (a name starting with _ stays hidden).")]
+    public string VariableValues
+    {
+        get => _variableValues;
+        set => SetParameter(ref _variableValues, value ?? "");
+    }
+    private string _variableValues = "";
+
+    /// <summary>The variables the code declares for the panel - read from the text, the code is not run.</summary>
+    public IReadOnlyList<PythonVariable> Variables
+    {
+        get
+        {
+            // Parsed once per code text: the panel and every evaluation ask for it.
+            (string Code, IReadOnlyList<PythonVariable> Variables) parsed = _parsedVariables;
+            if (!ReferenceEquals(parsed.Code, _code))
+            {
+                parsed = (_code, PythonVariables.Parse(_code));
+                _parsedVariables = parsed;
+            }
+            return parsed.Variables;
+        }
+    }
+    private (string Code, IReadOnlyList<PythonVariable> Variables) _parsedVariables = ("", []);
+
+    /// <summary>The value the code gets for this variable: the panel's, or the one written in the code.</summary>
+    public object ValueOf(PythonVariable variable) =>
+        StoredValues().TryGetPropertyValue(variable.Name, out JsonNode? stored) && variable.Accept(Scalar(stored)) is { } value
+            ? value
+            : variable.Default;
+
+    /// <summary>Sets a variable's value (null: back to the code's own) - see <see cref="WithVariable"/>.</summary>
+    public void SetVariable(string name, object? value) => VariableValues = WithVariable(name, value);
+
+    /// <summary>
+    /// The <see cref="VariableValues"/> text with this variable set (null: back to the code's own) - without changing
+    /// the node: the panel writes it through the parameter's normal path (undo, re-evaluation). Values equal to the
+    /// code's, and values of variables the code no longer declares, are not kept: the text holds only real changes.
+    /// </summary>
+    public string WithVariable(string name, object? value)
+    {
+        var values = new JsonObject();
+        foreach (PythonVariable variable in Variables)
+        {
+            object? next = variable.Name == name ? (value is null ? null : variable.Accept(value)) : ValueOf(variable);
+            if (next is not null && !Equals(next, variable.Default))
+            {
+                values[variable.Name] = JsonValue.Create(next);
+            }
+        }
+        return values.Count == 0 ? "" : values.ToJsonString();
+    }
+
+    private JsonObject StoredValues()
+    {
+        if (_variableValues.Length == 0)
+        {
+            return [];
+        }
+        try
+        {
+            return JsonNode.Parse(_variableValues) as JsonObject ?? [];
+        }
+        catch (JsonException)
+        {
+            return []; // a damaged project file: the code's own values
+        }
+    }
+
+    /// <summary>A stored JSON value as double / long / bool / string (Accept converts between the numbers).</summary>
+    private static object? Scalar(JsonNode? node) => node is not JsonValue value ? null
+        : value.TryGetValue(out bool b) ? b
+        : value.TryGetValue(out long l) ? l
+        : value.TryGetValue(out double d) ? d
+        : value.TryGetValue(out string? s) ? s
+        : null;
+
     [Param("Signature",
         Description = "The ports: inputs -> outputs, each \"name: Type\" (Image, Gray, Mask, Labels, Number). The input names are " +
-                      "process()'s parameters; several outputs are returned as a tuple in this order (or a dict by name).")]
+                      "process()'s parameters; \"mask: Mask?\" may stay unconnected (None). Several outputs: a tuple in this order (or a dict by name).")]
     public string Signature
     {
         get => _signature;
@@ -157,11 +293,34 @@ public sealed class PythonNode : Node
     }
     private int _timeLimit = 30;
 
-    /// <summary>The code may run: it is the app's default, or the user approved exactly this text.</summary>
+    /// <summary>The code may run: it is the app's default or one of its examples, or the user approved exactly this text.</summary>
     public static bool IsApproved(string code, PythonRuntime? runtime) =>
-        PythonCodeTrust.Hash(code) == DefaultCodeHash || runtime?.Trust.IsTrusted(code) == true;
+        IsDefaultCode(code) || PythonExamples.IsExample(code) || runtime?.Trust.IsTrusted(code) == true;
 
-    private static readonly string DefaultCodeHash = PythonCodeTrust.Hash(DefaultCode);
+    /// <summary>The app's default code - today's or an earlier version's (line endings do not count).</summary>
+    public static bool IsDefaultCode(string code) => DefaultCodeHashes.Contains(PythonCodeTrust.Hash(code));
+
+    private static readonly HashSet<string> DefaultCodeHashes =
+        [PythonCodeTrust.Hash(DefaultCode), .. EarlierDefaultCodes.Select(PythonCodeTrust.Hash)];
+
+    /// <summary>
+    /// The line of the code a node's error points at: the last line number of the user's code in it - a traceback
+    /// frame ('File "&lt;node code&gt;", line 7') or a syntax error ('invalid syntax (&lt;node code&gt;, line 3)'). The
+    /// last one is where it failed (the frames go from the call down). Null: the error names no line of the code.
+    /// </summary>
+    public static int? LineOfError(string? message)
+    {
+        if (message is null)
+        {
+            return null;
+        }
+        MatchCollection matches = NodeCodeLine().Matches(message);
+        return matches.Count == 0 ? null : int.Parse(matches[^1].Groups[1].Value, CultureInfo.InvariantCulture);
+    }
+
+    // "<node code>" is the file name the worker compiles the code under (PythonWorkerScript).
+    [GeneratedRegex("""<node code>"?, line (\d+)""")]
+    private static partial Regex NodeCodeLine();
 
     /// <summary>How many of the last printed lines the node shows - it is 150 px wide, not a console.</summary>
     public const int PrintedLines = 12;
@@ -202,18 +361,37 @@ public sealed class PythonNode : Node
         var values = new List<(PythonPort, object?)>(signature.Inputs.Count);
         foreach (PythonPort port in signature.Inputs)
         {
-            values.Add((port, port.Type == PythonPortType.Number ? inputs.GetNumber(PortId(port)) : inputs.GetImage(PortId(port))));
+            // An optional input that is not connected: None in the code (the evaluator ran the node without it).
+            string id = PortId(port);
+            object? value = port.Type == PythonPortType.Number
+                ? port.Optional ? inputs.TryGetNumber(id) : inputs.GetNumber(id)
+                : port.Optional ? inputs.TryGetImage(id) : inputs.GetImage(id);
+            values.Add((port, value));
         }
         PythonCallResult result;
-        using (PythonWorkerPool.Lease lease = runtime.Rent(cancellationToken))
+        for (int attempt = 1; ; attempt++)
         {
+            using PythonWorkerPool.Lease lease = runtime.Rent(cancellationToken);
             try
             {
                 result = lease.Worker.Run(_code, values, signature.Outputs, _colors == ColorOrder.Rgb, cancellationToken,
-                    TimeSpan.FromSeconds(_timeLimit));
+                    TimeSpan.FromSeconds(_timeLimit), Variables.Select(v => (v.Name, ValueOf(v))).ToList());
+                break;
             }
             catch (PythonCodeException ex)
             {
+                // A failed import (or one the guard stopped half-way) leaves half a package in the worker's Python: it
+                // is ended, not reused (see PythonImports.SpoilsTheWorker). "partially initialized module" means a
+                // reused worker already had such a leftover (e.g. from before the missing package was installed): once
+                // more in a fresh Python - an error that is really in the code comes back the same, and is reported then.
+                if (PythonImports.SpoilsTheWorker(ex.Message))
+                {
+                    lease.Discard();
+                    if (attempt == 1 && PythonImports.IsHalfImported(ex.Message))
+                    {
+                        continue;
+                    }
+                }
                 // The message the node shows: the error and the user's part of the traceback (where in THEIR code).
                 // A missing package is not a mistake in the code: say why it is missing and how to install it - FIRST,
                 // before the traceback, where the node's error box shows it.

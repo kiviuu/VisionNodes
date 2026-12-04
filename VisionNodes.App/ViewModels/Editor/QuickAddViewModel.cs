@@ -24,25 +24,33 @@ namespace VisionNodes.App.ViewModels.Editor;
 /// Opened from a dragged wire (<see cref="Source"/> is set), only node types with a port that fits the wire
 /// are listed, and the new node gets connected to it.
 /// </para>
+/// <para>
+/// Besides the node types it lists the user's saved Python nodes (My Python nodes), read again at every opening -
+/// they change when one is saved or deleted. A saved node fits a wire by its own ports (its signature).
+/// </para>
 /// </remarks>
 public partial class QuickAddViewModel : ViewModelBase
 {
     // How many nodes added by quick add are offered first while the box is still empty.
     private const int RecentCount = 5;
 
-    private readonly IReadOnlyList<PaletteItemViewModel> _all;
-    private readonly Action<NodeDescriptor, Point, ConnectorViewModel?> _add;
-    private readonly List<NodeDescriptor> _recent = new();
+    private readonly IReadOnlyList<PaletteItemViewModel> _types;
+    private readonly Func<IEnumerable<PaletteItemViewModel>> _saved;
+    private readonly Action<PaletteItemViewModel, Point, ConnectorViewModel?> _add;
+    private readonly List<string> _recent = new(); // PaletteItemViewModel.Key: survives re-reading the saved nodes
 
     // The candidates for the current opening: everything, or what fits the dragged wire.
     private IReadOnlyList<PaletteItemViewModel> _candidates = [];
 
-    /// <param name="add">Adds the chosen node type at a canvas point, connected to the wire if there is one.</param>
-    public QuickAddViewModel(NodeRegistry registry, Action<NodeDescriptor, Point, ConnectorViewModel?> add)
+    /// <param name="saved">The palette entries of the user's saved Python nodes, as they are now.</param>
+    /// <param name="add">Adds the chosen entry's node at a canvas point, connected to the wire if there is one.</param>
+    public QuickAddViewModel(NodeRegistry registry, Func<IEnumerable<PaletteItemViewModel>> saved,
+        Action<PaletteItemViewModel, Point, ConnectorViewModel?> add)
     {
+        _saved = saved;
         _add = add;
         // One palette item (with its throwaway sample node) per type, made once: the search runs on every key.
-        _all = registry.Nodes
+        _types = registry.Nodes
             .Where(d => d.NodeType != typeof(OutputNode) && !d.IsHidden) // Output and groups: created by the editor
             .Select(d => new PaletteItemViewModel(d))
             .ToList();
@@ -93,17 +101,19 @@ public partial class QuickAddViewModel : ViewModelBase
         Location = location;
         Anchor = anchor;
         Source = source;
+        // The node types, then the saved Python nodes (at the end: with an empty box the types come first).
+        List<PaletteItemViewModel> all = _types.Concat(_saved()).ToList();
 
         if (source is null || sourceType is not { } type)
         {
-            _candidates = _all;
+            _candidates = all;
             Header = "Add node";
         }
         else
         {
             // Dragged from an OUTPUT: nodes with an input that takes this data. From an INPUT (wire dragged
             // backwards): nodes with an output that can feed it.
-            _candidates = _all
+            _candidates = all
                 .Where(item => source.IsInput
                     ? PortMatching.OutputsFeeding(item.Sample, type).Count > 0
                     : PortMatching.InputsAccepting(item.Sample, type).Count > 0)
@@ -142,8 +152,8 @@ public partial class QuickAddViewModel : ViewModelBase
         // Close BEFORE adding: the popup is gone when the new node appears and the canvas takes the focus back.
         ConnectorViewModel? source = Source;
         Close();
-        Remember(item.Descriptor);
-        _add(item.Descriptor, Location, source);
+        Remember(item.Key);
+        _add(item, Location, source);
     }
 
     /// <summary>Escape, or a click outside the box.</summary>
@@ -164,14 +174,14 @@ public partial class QuickAddViewModel : ViewModelBase
 
     private void Update()
     {
-        IReadOnlyList<NodeDescriptor> ranked = NodeSearch.Rank(_candidates.Select(c => c.Descriptor), Query);
-        Dictionary<NodeDescriptor, PaletteItemViewModel> byDescriptor = _candidates.ToDictionary(c => c.Descriptor);
-        IEnumerable<PaletteItemViewModel> items = ranked.Select(d => byDescriptor[d]);
+        // Ranked as palette entries, not descriptors: every saved Python node has the Python node's descriptor.
+        IEnumerable<PaletteItemViewModel> items = NodeSearch.Rank(_candidates, c => c.SearchEntry, Query);
 
         // Nothing typed yet: the last few added this way first - adding the same kinds again is common.
         if (string.IsNullOrWhiteSpace(Query))
         {
-            List<PaletteItemViewModel> recent = _recent.Where(byDescriptor.ContainsKey).Select(d => byDescriptor[d]).ToList();
+            Dictionary<string, PaletteItemViewModel> byKey = _candidates.ToDictionary(c => c.Key);
+            List<PaletteItemViewModel> recent = _recent.Where(byKey.ContainsKey).Select(k => byKey[k]).ToList();
             items = recent.Concat(items.Except(recent));
         }
 
@@ -182,10 +192,10 @@ public partial class QuickAddViewModel : ViewModelBase
             : "No node matches. Try fewer letters, or initials (\"cc\" = Connected components).";
     }
 
-    private void Remember(NodeDescriptor descriptor)
+    private void Remember(string key)
     {
-        _recent.Remove(descriptor);
-        _recent.Insert(0, descriptor);
+        _recent.Remove(key);
+        _recent.Insert(0, key);
         if (_recent.Count > RecentCount)
         {
             _recent.RemoveAt(_recent.Count - 1);

@@ -1,5 +1,5 @@
 using Avalonia.Input;
-using VisionNodes.Core.Registry;
+using VisionNodes.App.ViewModels;
 
 namespace VisionNodes.App.Views;
 
@@ -12,6 +12,7 @@ namespace VisionNodes.App.Views;
 /// </remarks>
 public static class DragFormats
 {
-    public static readonly DataFormat<NodeDescriptor> NodeType =
-        DataFormat.CreateInProcessFormat<NodeDescriptor>("VisionNodes.NodeType");
+    /// <summary>A palette entry: a node type, or one of the user's saved Python nodes.</summary>
+    public static readonly DataFormat<PaletteItemViewModel> PaletteItem =
+        DataFormat.CreateInProcessFormat<PaletteItemViewModel>("VisionNodes.PaletteItem");
 }

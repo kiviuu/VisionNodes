@@ -56,20 +56,7 @@ public partial class PythonExportWindow : Window
         {
             return;
         }
-        bool dark = ActualThemeVariant == ThemeVariant.Dark;
-        Dictionary<PythonToken, IBrush> colours = dark
-            ? new()
-            {
-                [PythonToken.Keyword] = Brush("#569CD6"), [PythonToken.String] = Brush("#CE9178"),
-                [PythonToken.Comment] = Brush("#6A9955"), [PythonToken.Number] = Brush("#B5CEA8"),
-                [PythonToken.Function] = Brush("#DCDCAA")
-            }
-            : new()
-            {
-                [PythonToken.Keyword] = Brush("#0000FF"), [PythonToken.String] = Brush("#A31515"),
-                [PythonToken.Comment] = Brush("#008000"), [PythonToken.Number] = Brush("#098658"),
-                [PythonToken.Function] = Brush("#795E26")
-            };
+        IReadOnlyDictionary<PythonToken, IBrush> colours = PythonHighlighter.Colours(ActualThemeVariant == ThemeVariant.Dark);
         IBrush mayDiffer = new SolidColorBrush(Color.FromArgb(0x50, 0xF0, 0x88, 0x3E));
         var highlighted = new HashSet<int>(_export.MayDifferLines.SelectMany(r => Enumerable.Range(r.First, r.Last - r.First + 1)));
 
@@ -103,6 +90,4 @@ public partial class PythonExportWindow : Window
         CodeText.Inlines = inlines;
         LineNumbers.Text = string.Join("\n", Enumerable.Range(1, lines.Count));
     }
-
-    private static IBrush Brush(string colour) => new SolidColorBrush(Color.Parse(colour));
 }

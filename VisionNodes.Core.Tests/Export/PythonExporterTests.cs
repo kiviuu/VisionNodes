@@ -267,6 +267,37 @@ public class PythonExportEndToEndTests : IDisposable
     }
 
     [PythonFact]
+    public void APythonNode_WithAnOptionalInputLeftOpen_GetsNone_InTheScriptToo()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "images"));
+        string first = WriteImage(Path.Combine("images", "a.png"), 0);
+        Scripting.PythonNodeTestRuntime.Install();
+        var graph = new Graph();
+        var load = graph.AddNode(new LoadImageNode { FilePath = first });
+        var python = graph.AddNode(Scripting.PythonNodeTestRuntime.Node("image: Image, mask: Mask? -> result: Image", """
+            def process(image, mask):
+                return 255 - image if mask is None else image
+            """));
+        var output = graph.AddNode(new OutputNode { FileName = "{name}_out" });
+        Connect(graph, load, LoadImageNode.OutputPort, python, "image.image");
+        Connect(graph, python, "result.image", output, OutputNode.InputPort);
+
+        string script = Path.Combine(_folder, "optional.py");
+        File.WriteAllText(script, PythonExporter.Export(graph, graph, [], Registry).Code);
+        string results = Path.Combine(_folder, "results");
+        (int exit, string printed) = PythonEnvironment.Run(PythonEnvironment.Executable!, [script, Path.Combine(_folder, "images"), "-o", results],
+            TimeSpan.FromMinutes(2));
+
+        Assert.True(exit == 0, printed);
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+        Mat expected = cache.GetImage(python.Id, "result.image")!;
+        using Mat actual = Cv2.ImRead(Path.Combine(results, "a_out.png"));
+        Assert.Equal(0, Cv2.Norm(expected, actual, NormTypes.L1)); // inverted in both: the code got None for the mask
+        using Mat original = Cv2.ImRead(first);
+        Assert.NotEqual(0, Cv2.Norm(original, actual, NormTypes.L1));
+    }
+
+    [PythonFact]
     public void ScriptWithoutCommandLine_IsImportable_AndValidPython()
     {
         var graph = new Graph();

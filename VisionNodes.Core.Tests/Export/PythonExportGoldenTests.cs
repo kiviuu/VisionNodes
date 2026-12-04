@@ -139,6 +139,18 @@ internal static class GoldenCases
             def process(mask):
                 return ~mask, float(mask.mean())
             """));
+        // The panel's values of the code's variables reach the script too (each type; one left at the code's value).
+        cases.Add(PythonCase("variables", "image: Gray -> result: Image, used: Number", """
+            level: int = 100        # 0..255
+            gain: float = 1.0       # 0..4
+            invert: bool = False
+            mode: str = "above"     # above | below
+
+            def process(image):
+                mask = image > level if mode == "above" else image < level
+                out = mask * gain * 100.0
+                return (255 - out if invert else out).clip(0, 255).astype("uint8"), float(isinstance(gain, float))
+            """, n => { n.SetVariable("level", 60L); n.SetVariable("gain", 2L); n.SetVariable("mode", "below"); }));
 
         // Geometry: real rectangles and corners, sizes, and a mask in (it must come out as a mask: 0 / 255 only).
         cases.Add(Special<CropNode>("box", n => { n.X = 10; n.Y = 8; n.Width = 30; n.Height = 20; }));
