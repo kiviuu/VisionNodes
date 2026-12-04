@@ -1,0 +1,70 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.SweepWindow"
+        x:DataType="vm:SweepViewModel"
+        Title="Parameter sweep"
+        Width="980" Height="640" MinWidth="640" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <!--
+      Top: what to vary. Middle: run with progress. Bottom (filling the rest): the table, one row per setting.
+      Modal like the batch window: the sweep works on a snapshot, and Apply writes back into the graph.
+    -->
+    <DockPanel Margin="16">
+
+        <!-- What to vary: two rows of "parameter + values". -->
+        <StackPanel DockPanel.Dock="Top" Spacing="8">
+            <TextBlock TextWrapping="Wrap" Opacity="0.8"
+                       Text="Runs the pipeline on every image for every combination of the values below and shows the mean of each number of the graph. With Ground truth + Evaluate segmentation the best F1 comes out on top." />
+            <!-- The axes are shown by the DataTemplate for SweepAxisViewModel below. -->
+            <ContentControl Content="{Binding First}" />
+            <ContentControl Content="{Binding Second}" />
+            <TextBlock Text="{Binding PlanText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Images at the same time:" VerticalAlignment="Center" />
+                <NumericUpDown Value="{Binding Parallelism}" Minimum="1" Maximum="{Binding MaxParallelism}"
+                               Increment="1" FormatString="0" MinWidth="110" IsEnabled="{Binding !RunCommand.IsRunning}" />
+                <Button Content="Run" Command="{Binding RunCommand}" IsDefault="True" Margin="16,0,0,0" />
+                <Button Content="Cancel" Command="{Binding RunCancelCommand}" IsVisible="{Binding RunCommand.IsRunning}" />
+            </StackPanel>
+            <ProgressBar Minimum="0" Maximum="{Binding Total}" Value="{Binding Completed}" Height="8" />
+            <TextBlock Text="{Binding ProgressText}" Opacity="0.8" FontSize="12" />
+            <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Export CSV..." Command="{Binding ExportCommand}"
+                    ToolTip.Tip="The whole table: one row per setting, the mean of every number" />
+            <Button Content="Close" Click="OnClose" IsCancel="True" />
+        </StackPanel>
+
+        <!-- The result: columns built in the code-behind (they depend on the graph), Apply in the first one. -->
+        <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Margin="0,12,0,0" IsVisible="{Binding HasResult}">
+            <TableView x:Name="Table" ItemsSource="{Binding Rows}" CanUserResizeColumns="True" />
+        </Border>
+    </DockPanel>
+
+    <Window.DataTemplates>
+        <!-- One axis: "Vary [parameter] values [....]" and what is wrong with the values. -->
+        <DataTemplate DataType="vm:SweepAxisViewModel">
+            <Grid ColumnDefinitions="60,340,*" RowDefinitions="Auto,Auto" Margin="0,2">
+                <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}"
+                          HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SweepParameterOption">
+                            <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBox Grid.Column="2" Margin="8,0,0,0" Text="{Binding ValuesText}" IsEnabled="{Binding HasParameter}"
+                         PlaceholderText="values, e.g. 0.3; 0.4; 0.5"
+                         ToolTip.Tip="Separate the values with ; (or spaces). Numbers with a dot; choices by name; true / false." />
+                <TextBlock Grid.Row="1" Grid.Column="2" Margin="8,2,0,0" Text="{Binding Error}" Foreground="#E53935"
+                           FontSize="12" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </Grid>
+        </DataTemplate>
+    </Window.DataTemplates>
+</Window>

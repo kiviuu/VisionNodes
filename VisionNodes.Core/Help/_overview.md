@@ -82,6 +82,15 @@ A **Video** node works the same way: a batch run processes every n-th frame of t
 
 To build a **training data set** (e.g. for YOLO), add a **Dataset** node: it gets the image and the objects (labels) of each class, its Preview shows the annotations, and the batch run saves the images split into train and val together with YOLO or COCO annotations - with augmented copies of the training images if you want them.
 
+## Parameter sweep
+Which threshold, which kernel size? **Batch > Parameter sweep...** (Ctrl+Shift+B) answers it with numbers instead of by eye:
+- **Choose one or two parameters** of the graph's nodes and their values (e.g. 64; 96; 128 - separated by ; , or spaces). When a parameter is chosen, a few values around its current one are suggested.
+- **Run** computes the graph on every image of the source (Image folder or Video, as a batch run would) for every combination of the values - nothing is written to disk. The part of the graph before the swept node is computed once per image and reused.
+- **The table** has one row per combination and the mean of every number the graph gives (the numbers a batch run puts in measurements.csv) over the images. Click a column header to sort by it.
+- **Apply** sets the row's values in the graph (one undo step); **Export CSV...** saves the table.
+
+To compare against the correct answer, add **Ground truth** (the hand-made masks or label images that belong to the images) and **Evaluate segmentation**: the sweep then shows F1, precision, recall and IoU for every combination and sorts by F1 - the best setting is on top.
+
 ## Export to Python
 Turns nodes into a ready-to-run Python script - e.g. to prepare training data with exactly the processing you tuned here.
 - **Export**: select nodes and press Ctrl+Shift+E (or right-click > Export to Python..., or File > Export to Python...). With nothing selected: the whole graph - or, inside a group, the whole group.
@@ -109,6 +118,7 @@ One difference in behaviour: where the app shows a red (failed) node and goes on
 - Backspace (on the canvas): out of the open group
 - Ctrl+Shift+C: copy the previewed image to the clipboard
 - Ctrl+B: batch run
+- Ctrl+Shift+B: parameter sweep
 - F1: help for the selected node
 
 ## Learn more

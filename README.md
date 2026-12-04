@@ -107,7 +107,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 ### Image processing
 
-* [x] 67 nodes in 16 categories (see [Available nodes](#available-nodes))
+* [x] 69 nodes in 16 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
 * [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
@@ -134,6 +134,8 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Results as one video (MP4, AVI or lossless MKV), in order and at the real speed - a film with the result drawn in, or a time-lapse of a folder
 * [x] Parallel workers with progress, cancellation and a list of failed items
 * [x] `measurements.csv` (one row per image) and `objects.csv` (one row per object)
+* [x] Parameter sweep (Batch > Parameter sweep..., Ctrl+Shift+B): one or two parameters, a list of values each, every combination run on every image; a table with the mean of every number per combination, sortable, exported to CSV, the chosen row applied to the graph in one click
+* [x] Measuring a pipeline against ground truth: Ground truth node (masks or label images matched to each image by name) and Evaluate segmentation node (precision, recall, F1, mean and pixel IoU, a picture of correct / wrong / missed objects) - in the editor, in batch runs and in the sweep
 
 ### Training data sets
 
@@ -201,7 +203,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 | Category | Nodes |
 | --- | --- |
-| **Input / output** | Load image, Image folder, Video, Camera (experimental), Output, Dataset |
+| **Input / output** | Load image, Image folder, Video, Camera (experimental), Output, Dataset, Ground truth |
 | **Conversion** | Grayscale |
 | **Point operations** | Brightness / contrast, Gamma correction, Log transform, Tone curve (LUT), Posterize, Bit plane |
 | **Histogram** | Histogram adjust, Histogram plot |
@@ -215,7 +217,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Geometry** | Crop, Resize, Flip / rotate 90, Rotate, Pad, Perspective |
 | **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency |
 | **Detection** | Hough lines, Hough circles, Corners, Template matching |
-| **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare |
+| **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare, Evaluate segmentation |
 | **Scripting** | Python (experimental; your own code, e.g. scikit-image); My Python nodes (the ones you saved) |
 
 ## Quick start
@@ -260,6 +262,7 @@ what to try.
 | Group / ungroup | Ctrl+G / Ctrl+Shift+G |
 | Arrange nodes | Ctrl+L |
 | Batch run | Ctrl+B |
+| Parameter sweep | Ctrl+Shift+B |
 | Export image / to Python | Ctrl+E / Ctrl+Shift+E |
 | Copy the preview image | Ctrl+Shift+C |
 | Help for the selected node | F1 |
@@ -342,7 +345,6 @@ VisionNodes/
 
 ## Roadmap
 
-* [ ] Parameter sweep: run the batch for every combination of chosen parameter values and compare the numbers it gives
 * [ ] Manual corrections in the exported Python script (today only the app's batch run applies them)
 * [ ] Documentation
 * [ ] Code review and extensive manual testing before the first release
@@ -352,7 +354,6 @@ VisionNodes/
 
 * Command-line runner for saved projects (batch runs without the UI)
 * A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
-* Measuring a pipeline against ground truth (precision / recall / IoU)
 * Colour themes for the user interface (e.g. light / dark, higher contrast)
 
 ## Third-party software

@@ -48,6 +48,7 @@
         <KeyBinding Gesture="Ctrl+Shift+G" Command="{Binding Editor.UngroupSelectionCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+C" Command="{Binding Editor.CopyPreviewImageCommand}" />
         <KeyBinding Gesture="Ctrl+B" Command="{Binding RunBatchCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+B" Command="{Binding RunSweepCommand}" />
         <KeyBinding Gesture="F1" Command="{Binding ShowHelpCommand}" />
     </Window.KeyBindings>
 
@@ -133,6 +134,8 @@
             </MenuItem>
             <MenuItem Header="_Batch">
                 <MenuItem Header="_Run on image folder..." Command="{Binding RunBatchCommand}" InputGesture="Ctrl+B" />
+                <MenuItem Header="Parameter _sweep..." Command="{Binding RunSweepCommand}" InputGesture="Ctrl+Shift+B"
+                          ToolTip.Tip="Run the pipeline for every combination of values of one or two parameters and compare the numbers (e.g. F1)" />
             </MenuItem>
             <MenuItem Header="T_ools">
                 <MenuItem Header="_Python nodes..." Command="{Binding ShowPythonSettingsCommand}" />

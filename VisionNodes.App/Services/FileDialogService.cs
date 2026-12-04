@@ -103,6 +103,19 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         return file?.TryGetLocalPath();
     }
 
+    public async Task<string?> SaveCsvAsync(string suggestedFileName)
+    {
+        IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export table",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = "csv",
+            ShowOverwritePrompt = true,
+            FileTypeChoices = [new FilePickerFileType("CSV table") { Patterns = ["*.csv"], MimeTypes = ["text/csv"] }]
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<string?> SaveVideoAsync(string suggestedFileName)
     {
         // The formats VisionNodes can write on every platform (VideoFormat); the chosen type sets the extension.

@@ -68,6 +68,14 @@ public sealed class GraphSnapshot
     /// The changed copy gets a new Version (SetParameter), so a cache that saw the previous file
     /// recomputes this node and everything downstream - and still reuses independent branches.
     /// </remarks>
+    /// <summary>
+    /// A new snapshot with some nodes replaced by the given copies (same ids). A caller that keeps its copies and
+    /// passes the SAME copy again gets the same Version again - and so the cache's result of it (a parameter sweep:
+    /// one copy per value, reused for every setting with that value).
+    /// </summary>
+    internal GraphSnapshot WithNodes(IReadOnlyDictionary<Guid, Node> replacements) =>
+        new(Nodes.Select(node => replacements.GetValueOrDefault(node.Id, node)).ToList(), Connections, OutputAliases, GroupMembers);
+
     internal GraphSnapshot WithChangedNode<TNode>(Guid nodeId, Action<TNode> change) where TNode : Node
     {
         var nodes = Nodes

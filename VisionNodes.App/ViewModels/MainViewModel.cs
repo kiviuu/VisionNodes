@@ -26,6 +26,8 @@ public partial class MainViewModel : ViewModelBase
     private readonly IFileDialogService _fileDialogs;
     private readonly IMessageDialogService _messages;
     private readonly IBatchWindowService _batchWindow;
+    private readonly ISweepWindowService _sweepWindow;
+    private readonly NodeRegistry _registry;
     private readonly IHelpService _help;
     private readonly IPythonSettingsWindowService _pythonSettings;
     private readonly IRecentProjectsStore _recentStore;
@@ -37,8 +39,10 @@ public partial class MainViewModel : ViewModelBase
         IBatchWindowService batchWindow, IHelpService help, IRecentProjectsStore recentStore, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
         IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings, IPythonCodeWindowService pythonCode,
-        IDatasetReviewWindowService datasetReview, SavedPythonNodesViewModel savedPythonNodes)
+        IDatasetReviewWindowService datasetReview, SavedPythonNodesViewModel savedPythonNodes, ISweepWindowService sweepWindow)
     {
+        _sweepWindow = sweepWindow;
+        _registry = registry;
         _pythonSettings = pythonSettings;
         _fileDialogs = fileDialogs;
         _messages = messages;
@@ -151,6 +155,14 @@ public partial class MainViewModel : ViewModelBase
         BatchPlan? plan = BatchPlan.TryCreate(Editor.CreateSnapshot(), out string? problem);
         return _batchWindow.ShowAsync(new BatchViewModel(plan, problem));
     }
+
+    /// <summary>
+    /// Batch > Parameter sweep: a snapshot of the graph now, the window to choose what to vary - and Apply writes the
+    /// chosen setting back into the editor as one undo step.
+    /// </summary>
+    [RelayCommand]
+    private Task RunSweepAsync() =>
+        _sweepWindow.ShowAsync(new SweepViewModel(Editor.CreateSnapshot(), _registry, _fileDialogs, Editor.ApplySweepSetting));
 
     // ---- help ----
 

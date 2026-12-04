@@ -161,7 +161,8 @@ public partial class App : Application
             new DatasetReviewWindowService(window),
             // The user's saved Python nodes: their own folder next to the templates, for the same reason.
             new SavedPythonNodesViewModel(new PythonNodeLibrary(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "PythonNodes")), registry));
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "PythonNodes")), registry),
+            new SweepWindowService(window));
         return window;
     }
 }

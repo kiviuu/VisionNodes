@@ -169,39 +169,11 @@ public sealed class BatchPlan
     {
         plan = null;
 
-        // The source: an image folder OR a video - exactly one of them.
-        List<Node> sources = snapshot.Nodes.Where(n => n is ImageFolderNode or VideoNode).ToList();
-        if (sources.Count != 1)
+        string? sourceProblem = PlanSource(snapshot, out Node source, out List<(string Path, int? Frame)> sourceItems,
+            out string sourceFolder);
+        if (sourceProblem is not null)
         {
-            return sources.Count == 0
-                ? "Add an 'Image folder' node (or a 'Video' node): a batch run processes every image of its folder (or frames of the video)."
-                : $"The graph has {sources.Count} 'Image folder' / 'Video' nodes; a batch run needs exactly one.";
-        }
-        Node source = sources[0];
-        // A camera has no list of images to go through, and every worker would just get "the current picture".
-        if (snapshot.Nodes.Any(n => n is CameraNode && !n.IsBypassed))
-        {
-            return "A batch run cannot read a Camera node. Record a video and use a Video node, or bypass the Camera node.";
-        }
-        // Python code runs on every item: only approved code, and only with Python set up - checked once, before
-        // anything starts, instead of the same error for every image.
-        List<PythonNode> python = snapshot.Nodes.OfType<PythonNode>().Where(n => !n.IsBypassed).ToList();
-        if (python.Count > 0)
-        {
-            if (PythonNode.Runtime?.NotReadyReason is { } notReady)
-            {
-                return notReady;
-            }
-            if (PythonNode.Runtime is null)
-            {
-                return "Python nodes cannot run here (no Python set up).";
-            }
-            int unapproved = python.Count(n => !PythonNode.IsApproved(n.Code, PythonNode.Runtime));
-            if (unapproved > 0)
-            {
-                return $"{unapproved} Python node{(unapproved == 1 ? " has" : "s have")} code that is not approved. Select " +
-                       $"{(unapproved == 1 ? "it" : "them")}, read the code and approve it in the parameters - or bypass {(unapproved == 1 ? "it" : "them")}.";
-            }
+            return sourceProblem;
         }
 
         List<OutputNode> outputNodes = snapshot.Nodes.OfType<OutputNode>().ToList();
@@ -233,33 +205,6 @@ public sealed class BatchPlan
                    "(Or clear its 'Batch: folder' when the run should only write a data set.)";
         }
         bool savesResults = feeding is not null;
-
-        // What to process: the folder's files, or the video's frames - one (path, frame) per item.
-        List<(string Path, int? Frame)> sourceItems;
-        string sourceFolder;
-        try
-        {
-            if (source is VideoNode video)
-            {
-                string path = Path.GetFullPath(video.FilePath ?? "");
-                sourceItems = video.PlanFrames().Select(frame => (path, (int?)frame)).ToList();
-                sourceFolder = Path.GetDirectoryName(path)!;
-            }
-            else
-            {
-                var folder = (ImageFolderNode)source;
-                sourceItems = folder.GetFiles().Select(file => (file, (int?)null)).ToList();
-                if (sourceItems.Count == 0)
-                {
-                    return $"Image folder: no matching images in '{folder.Folder}'.";
-                }
-                sourceFolder = Path.GetFullPath(folder.Folder!);
-            }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-        {
-            return $"{(source is VideoNode ? "Video" : "Image folder")}: {ex.Message}";
-        }
 
         // No result images: the names are still planned (the data set uses them, so they must be unique), in the
         // data set's folder - where measurements.csv goes then.
@@ -355,6 +300,79 @@ public sealed class BatchPlan
             .Replace("{index}", "", StringComparison.Ordinal)
             .Replace("{frame}", "", StringComparison.Ordinal)
             .Trim();
+    }
+
+    /// <summary>
+    /// The source of a run (a batch or a sweep): exactly one Image folder or Video, no live camera, only approved Python
+    /// code - and what it gives, one (path, frame) per item.
+    /// </summary>
+    internal static string? PlanSource(GraphSnapshot snapshot, out Node source, out List<(string Path, int? Frame)> sourceItems,
+        out string sourceFolder)
+    {
+        source = null!;
+        sourceItems = [];
+        sourceFolder = "";
+        // The source: an image folder OR a video - exactly one of them.
+        List<Node> sources = snapshot.Nodes.Where(n => n is ImageFolderNode or VideoNode).ToList();
+        if (sources.Count != 1)
+        {
+            return sources.Count == 0
+                ? "Add an 'Image folder' node (or a 'Video' node): a batch run processes every image of its folder (or frames of the video)."
+                : $"The graph has {sources.Count} 'Image folder' / 'Video' nodes; a batch run needs exactly one.";
+        }
+        source = sources[0];
+        // A camera has no list of images to go through, and every worker would just get "the current picture".
+        if (snapshot.Nodes.Any(n => n is CameraNode && !n.IsBypassed))
+        {
+            return "A batch run cannot read a Camera node. Record a video and use a Video node, or bypass the Camera node.";
+        }
+        // Python code runs on every item: only approved code, and only with Python set up - checked once, before
+        // anything starts, instead of the same error for every image.
+        List<PythonNode> python = snapshot.Nodes.OfType<PythonNode>().Where(n => !n.IsBypassed).ToList();
+        if (python.Count > 0)
+        {
+            if (PythonNode.Runtime?.NotReadyReason is { } notReady)
+            {
+                return notReady;
+            }
+            if (PythonNode.Runtime is null)
+            {
+                return "Python nodes cannot run here (no Python set up).";
+            }
+            int unapproved = python.Count(n => !PythonNode.IsApproved(n.Code, PythonNode.Runtime));
+            if (unapproved > 0)
+            {
+                return $"{unapproved} Python node{(unapproved == 1 ? " has" : "s have")} code that is not approved. Select " +
+                       $"{(unapproved == 1 ? "it" : "them")}, read the code and approve it in the parameters - or bypass {(unapproved == 1 ? "it" : "them")}.";
+            }
+        }
+
+        // What to process: the folder's files, or the video's frames - one (path, frame) per item.
+        try
+        {
+            if (source is VideoNode video)
+            {
+                string path = Path.GetFullPath(video.FilePath ?? "");
+                sourceItems = video.PlanFrames().Select(frame => (path, (int?)frame)).ToList();
+                sourceFolder = Path.GetDirectoryName(path)!;
+            }
+            else
+            {
+                var folder = (ImageFolderNode)source;
+                sourceItems = folder.GetFiles().Select(file => (file, (int?)null)).ToList();
+                if (sourceItems.Count == 0)
+                {
+                    return $"Image folder: no matching images in '{folder.Folder}'.";
+                }
+                sourceFolder = Path.GetFullPath(folder.Folder!);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return $"{(source is VideoNode ? "Video" : "Image folder")}: {ex.Message}";
+        }
+
+        return null;
     }
 
     /// <summary>The Dataset node's settings, checked, with the split of every item; none when there is no active node.</summary>
@@ -580,7 +598,7 @@ public sealed class BatchPlan
     /// Every Number output in the graph becomes a column, in the order of the nodes in the graph.
     /// Nodes of the same kind are numbered ("Measure objects #2 / Objects") so headers stay unique.
     /// </summary>
-    private static IReadOnlyList<MeasurementColumn> MeasurementColumns(GraphSnapshot snapshot)
+    internal static IReadOnlyList<MeasurementColumn> MeasurementColumns(GraphSnapshot snapshot)
     {
         var columns = new List<MeasurementColumn>();
         var seen = new Dictionary<string, int>();

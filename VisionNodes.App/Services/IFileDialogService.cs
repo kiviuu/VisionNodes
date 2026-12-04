@@ -30,6 +30,9 @@ public interface IFileDialogService
     /// <summary>Asks where to export an image (the extension chooses the format). Null when cancelled.</summary>
     Task<string?> SaveImageAsync(string suggestedFileName);
 
+    /// <summary>Where to save a CSV table (a sweep's results); null = cancelled.</summary>
+    Task<string?> SaveCsvAsync(string suggestedFileName);
+
     /// <summary>Where to save a video (a camera recording); the extension chooses the format. Null = cancelled.</summary>
     Task<string?> SaveVideoAsync(string suggestedFileName);
 
