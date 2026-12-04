@@ -1,0 +1,397 @@
+{
+  "formatVersion": 1,
+  "nodes": [
+    {
+      "id": "43135d44-e3e6-446a-af1f-5a0ac94ab210",
+      "typeId": "io.image-folder",
+      "x": 212,
+      "y": 36,
+      "state": {
+        "folder": "images",
+        "filter": "",
+        "deepImages": "Stretch",
+        "previewIndex": 1
+      }
+    },
+    {
+      "id": "64cb1590-a8e4-40c7-9bb1-ed451aef0129",
+      "typeId": "convert.grayscale",
+      "x": 535,
+      "y": 127,
+      "state": {}
+    },
+    {
+      "id": "dcd66b50-b10e-4e8b-ad83-c399bcddc7b8",
+      "typeId": "filter.gaussian-blur",
+      "x": 901,
+      "y": 90,
+      "state": {
+        "sigma": 1,
+        "kernelRadius": 0
+      }
+    },
+    {
+      "id": "0249827f-e099-47e2-ae03-70f1aa538100",
+      "typeId": "threshold.otsu",
+      "x": 1293,
+      "y": -218,
+      "state": {
+        "invert": false
+      }
+    },
+    {
+      "id": "3066caea-6af0-4398-8f8e-25169543e5f9",
+      "typeId": "morphology.basic",
+      "x": 1733,
+      "y": -218,
+      "state": {
+        "operation": "Open",
+        "shape": "Ellipse",
+        "radius": 1,
+        "iterations": 1
+      }
+    },
+    {
+      "id": "a865a21e-e863-45e7-a213-1d87e31f4602",
+      "typeId": "morphology.fill-holes",
+      "x": 2173,
+      "y": -218,
+      "state": {}
+    },
+    {
+      "id": "ea1bbe3d-1981-4625-9dc0-84f617b3ed2b",
+      "typeId": "segmentation.remove-small-objects",
+      "x": 2613,
+      "y": -218,
+      "state": {
+        "minimumArea": 30,
+        "connectivity": "Eight"
+      }
+    },
+    {
+      "id": "f7e3547c-34b7-4e12-90fa-8cd9c83da91f",
+      "typeId": "segmentation.distance-transform",
+      "x": 1289,
+      "y": 366,
+      "state": {
+        "metric": "Euclidean",
+        "normalize": false,
+        "scale": 1
+      }
+    },
+    {
+      "id": "db7af4e3-ac28-49f1-97c9-6075e47bf212",
+      "typeId": "threshold.fixed",
+      "x": 1729,
+      "y": 366,
+      "state": {
+        "invert": false,
+        "threshold": 6
+      }
+    },
+    {
+      "id": "855d6fe8-d1a3-431b-8c3a-fd32ae12f24e",
+      "typeId": "segmentation.connected-components",
+      "x": 2169,
+      "y": 366,
+      "state": {
+        "connectivity": "Eight"
+      }
+    },
+    {
+      "id": "004df434-897a-4f72-a814-0fef85f43b57",
+      "typeId": "segmentation.watershed",
+      "x": 2609,
+      "y": 366,
+      "state": {}
+    },
+    {
+      "id": "dd19b2a7-319a-406b-8d1a-8ec69c19bb75",
+      "typeId": "segmentation.label-overlay",
+      "x": 3033,
+      "y": -68,
+      "state": {
+        "opacity": 0.35,
+        "outline": 1,
+        "numbers": false
+      }
+    },
+    {
+      "id": "16ede649-0dc3-41d9-b36a-2917b7307a2c",
+      "typeId": "io.output",
+      "x": 3406,
+      "y": -71,
+      "state": {
+        "folder": "results",
+        "fileName": "{name}",
+        "format": "Png",
+        "writeCsv": true
+      }
+    },
+    {
+      "id": "318a6ac5-4d0f-446f-b399-0fcef47d206d",
+      "typeId": "analysis.object-features",
+      "x": 3033,
+      "y": 272,
+      "state": {
+        "huMoments": false
+      }
+    },
+    {
+      "id": "1c3a015c-c6d4-4349-9bc7-dd6e3d88b564",
+      "typeId": "io.dataset",
+      "x": 3403,
+      "y": 199,
+      "state": {
+        "folder": "dataset",
+        "format": "Yolo",
+        "shapes": "Polygons",
+        "className": "nucleus",
+        "imageFormat": "Jpeg",
+        "validationPercent": 20,
+        "keepTogether": 1,
+        "seed": 1,
+        "corrections": "[{\u0022item\u0022:\u0022u2os_01\u0022,\u0022edits\u0022:[{\u0022box\u0022:{\u0022x\u0022:198,\u0022y\u0022:156,\u0022width\u0022:24,\u0022height\u0022:38},\u0022newBox\u0022:{\u0022x\u0022:198,\u0022y\u0022:156,\u0022width\u0022:26,\u0022height\u0022:40}}],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_02\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_03\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_04\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_05\u0022,\u0022edits\u0022:[{\u0022box\u0022:{\u0022x\u0022:23,\u0022y\u0022:55,\u0022width\u0022:34,\u0022height\u0022:35},\u0022newBox\u0022:{\u0022x\u0022:21,\u0022y\u0022:44,\u0022width\u0022:62,\u0022height\u0022:58}}],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_06\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_07\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_08\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_09\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_10\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_11\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_12\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true},{\u0022item\u0022:\u0022u2os_13\u0022,\u0022edits\u0022:[],\u0022added\u0022:[],\u0022reviewed\u0022:true}]",
+        "augmentCopies": 0,
+        "augmentFlip": true,
+        "augmentRotate": 10,
+        "augmentScale": 10,
+        "augmentShift": 5,
+        "augmentBrightness": 20,
+        "augmentContrast": 15,
+        "augmentSaturation": 20,
+        "augmentHue": 0,
+        "augmentBlur": 1,
+        "augmentNoise": 5,
+        "augmentMinVisible": 30
+      }
+    },
+    {
+      "id": "bb996314-57b5-45d1-975e-8b3a8531d976",
+      "typeId": "utility.reroute",
+      "x": 2200,
+      "y": 122,
+      "state": {
+        "carries": "Image"
+      }
+    },
+    {
+      "id": "3dcf3b8b-ae54-4d60-90e8-3798c07c693d",
+      "typeId": "utility.reroute",
+      "x": 2497,
+      "y": 188,
+      "state": {
+        "carries": "Image"
+      }
+    },
+    {
+      "id": "d5fba25b-05c3-4989-a446-de351aa2651a",
+      "typeId": "utility.reroute",
+      "x": 2858,
+      "y": 45,
+      "state": {
+        "carries": "Image"
+      }
+    },
+    {
+      "id": "45e3b108-7bfe-4ce2-8f1d-ee2e97cb0c8b",
+      "typeId": "utility.reroute",
+      "x": 2907,
+      "y": 182,
+      "state": {
+        "carries": "Labels"
+      }
+    },
+    {
+      "id": "d4bcf093-601d-4825-8c8d-c39d22e0268d",
+      "typeId": "utility.reroute",
+      "x": 3048,
+      "y": 179,
+      "state": {
+        "carries": "Labels"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "sourceNodeId": "43135d44-e3e6-446a-af1f-5a0ac94ab210",
+      "sourcePortId": "out",
+      "targetNodeId": "64cb1590-a8e4-40c7-9bb1-ed451aef0129",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "64cb1590-a8e4-40c7-9bb1-ed451aef0129",
+      "sourcePortId": "out",
+      "targetNodeId": "dcd66b50-b10e-4e8b-ad83-c399bcddc7b8",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "dcd66b50-b10e-4e8b-ad83-c399bcddc7b8",
+      "sourcePortId": "out",
+      "targetNodeId": "0249827f-e099-47e2-ae03-70f1aa538100",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "0249827f-e099-47e2-ae03-70f1aa538100",
+      "sourcePortId": "mask",
+      "targetNodeId": "3066caea-6af0-4398-8f8e-25169543e5f9",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "3066caea-6af0-4398-8f8e-25169543e5f9",
+      "sourcePortId": "out",
+      "targetNodeId": "a865a21e-e863-45e7-a213-1d87e31f4602",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "a865a21e-e863-45e7-a213-1d87e31f4602",
+      "sourcePortId": "out",
+      "targetNodeId": "ea1bbe3d-1981-4625-9dc0-84f617b3ed2b",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "f7e3547c-34b7-4e12-90fa-8cd9c83da91f",
+      "sourcePortId": "out",
+      "targetNodeId": "db7af4e3-ac28-49f1-97c9-6075e47bf212",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "db7af4e3-ac28-49f1-97c9-6075e47bf212",
+      "sourcePortId": "mask",
+      "targetNodeId": "855d6fe8-d1a3-431b-8c3a-fd32ae12f24e",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "855d6fe8-d1a3-431b-8c3a-fd32ae12f24e",
+      "sourcePortId": "labels",
+      "targetNodeId": "004df434-897a-4f72-a814-0fef85f43b57",
+      "targetPortId": "seeds"
+    },
+    {
+      "sourceNodeId": "dd19b2a7-319a-406b-8d1a-8ec69c19bb75",
+      "sourcePortId": "out",
+      "targetNodeId": "16ede649-0dc3-41d9-b36a-2917b7307a2c",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "dcd66b50-b10e-4e8b-ad83-c399bcddc7b8",
+      "sourcePortId": "out",
+      "targetNodeId": "bb996314-57b5-45d1-975e-8b3a8531d976",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "bb996314-57b5-45d1-975e-8b3a8531d976",
+      "sourcePortId": "out",
+      "targetNodeId": "004df434-897a-4f72-a814-0fef85f43b57",
+      "targetPortId": "image"
+    },
+    {
+      "sourceNodeId": "ea1bbe3d-1981-4625-9dc0-84f617b3ed2b",
+      "sourcePortId": "out",
+      "targetNodeId": "3dcf3b8b-ae54-4d60-90e8-3798c07c693d",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "3dcf3b8b-ae54-4d60-90e8-3798c07c693d",
+      "sourcePortId": "out",
+      "targetNodeId": "004df434-897a-4f72-a814-0fef85f43b57",
+      "targetPortId": "mask"
+    },
+    {
+      "sourceNodeId": "ea1bbe3d-1981-4625-9dc0-84f617b3ed2b",
+      "sourcePortId": "out",
+      "targetNodeId": "f7e3547c-34b7-4e12-90fa-8cd9c83da91f",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "43135d44-e3e6-446a-af1f-5a0ac94ab210",
+      "sourcePortId": "out",
+      "targetNodeId": "d5fba25b-05c3-4989-a446-de351aa2651a",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "d5fba25b-05c3-4989-a446-de351aa2651a",
+      "sourcePortId": "out",
+      "targetNodeId": "dd19b2a7-319a-406b-8d1a-8ec69c19bb75",
+      "targetPortId": "image"
+    },
+    {
+      "sourceNodeId": "d5fba25b-05c3-4989-a446-de351aa2651a",
+      "sourcePortId": "out",
+      "targetNodeId": "1c3a015c-c6d4-4349-9bc7-dd6e3d88b564",
+      "targetPortId": "image"
+    },
+    {
+      "sourceNodeId": "004df434-897a-4f72-a814-0fef85f43b57",
+      "sourcePortId": "labels",
+      "targetNodeId": "45e3b108-7bfe-4ce2-8f1d-ee2e97cb0c8b",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "45e3b108-7bfe-4ce2-8f1d-ee2e97cb0c8b",
+      "sourcePortId": "out",
+      "targetNodeId": "dd19b2a7-319a-406b-8d1a-8ec69c19bb75",
+      "targetPortId": "labels"
+    },
+    {
+      "sourceNodeId": "45e3b108-7bfe-4ce2-8f1d-ee2e97cb0c8b",
+      "sourcePortId": "out",
+      "targetNodeId": "318a6ac5-4d0f-446f-b399-0fcef47d206d",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "45e3b108-7bfe-4ce2-8f1d-ee2e97cb0c8b",
+      "sourcePortId": "out",
+      "targetNodeId": "d4bcf093-601d-4825-8c8d-c39d22e0268d",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "d4bcf093-601d-4825-8c8d-c39d22e0268d",
+      "sourcePortId": "out",
+      "targetNodeId": "1c3a015c-c6d4-4349-9bc7-dd6e3d88b564",
+      "targetPortId": "objects"
+    }
+  ],
+  "frames": [
+    {
+      "id": "28185f54-6644-47ba-99c9-c8a5a4c12d88",
+      "title": "1. Load",
+      "text": "16-bit fluorescence images, stretched to 8 bits (0.5 - 99.5 percentile). Lightly smoothed.",
+      "color": "Blue",
+      "x": 201,
+      "y": -161,
+      "width": 1041,
+      "height": 472
+    },
+    {
+      "id": "59f29500-cd0a-46ba-ba48-718d8521c15d",
+      "title": "2. Nuclei mask",
+      "text": "Otsu finds the bright nuclei; opening, hole filling and removing specks clean the mask.",
+      "color": "Green",
+      "x": 1273,
+      "y": -308,
+      "width": 1740,
+      "height": 310
+    },
+    {
+      "id": "e7f06f4a-2c41-4fcb-81c6-de7815f268a5",
+      "title": "3. Split touching nuclei",
+      "text": "Seeds = pixels at least 6 px from the background (one per nucleus). Watershed grows them back to the mask.",
+      "color": "Purple",
+      "x": 1269,
+      "y": 276,
+      "width": 1740,
+      "height": 310
+    },
+    {
+      "id": "c38c98d4-21b7-4b4c-8e4f-dffb3d263523",
+      "title": "4. Results",
+      "text": "An overlay to check, a table per nucleus and a YOLO data set. Batch \u003E Run writes them all.",
+      "color": "Orange",
+      "x": 3013,
+      "y": -158,
+      "width": 744,
+      "height": 642
+    }
+  ]
+}

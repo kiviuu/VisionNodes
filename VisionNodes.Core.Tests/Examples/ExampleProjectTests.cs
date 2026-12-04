@@ -1,0 +1,129 @@
+using VisionNodes.Core.Batch;
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Analysis;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Nodes.Scripting;
+using VisionNodes.Core.Nodes.Utility;
+using VisionNodes.Core.Registry;
+using VisionNodes.Core.Serialization;
+using VisionNodes.Core.Tests.Export;
+using VisionNodes.Core.Tests.Scripting;
+
+namespace VisionNodes.Core.Tests.Examples;
+
+/// <summary>
+/// The example projects in examples/ must keep opening and working: a renamed parameter or port would otherwise
+/// break them silently (they are JSON, the compiler does not see them).
+/// </summary>
+public sealed class ExampleProjectTests
+{
+    private static readonly string Examples = Path.Combine(RepositoryRoot(), "examples");
+
+    // ---- nuclei: Otsu + watershed on 16-bit microscopy images, batch + data set ----
+
+    [Fact]
+    public async Task Nuclei_Loads_WithoutWarnings_AndPlansABatchOverAllImages()
+    {
+        string folder = Path.Combine(Examples, "nuclei");
+        Graph graph = await Load("nuclei", "nuclei.vnproj");
+
+        // Relative paths in the file -> absolute paths next to the project after loading.
+        Assert.Equal(Path.Combine(folder, "images"), graph.Nodes.OfType<ImageFolderNode>().Single().Folder);
+
+        BatchPlan? plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error);
+        Assert.True(plan is not null, error);
+        Assert.Equal(20, plan.Items.Count);
+        Assert.NotNull(plan.Dataset);
+    }
+
+    [Fact]
+    public async Task Nuclei_FindsAboutAsManyNucleiAsTheGroundTruth()
+    {
+        Graph graph = await Load("nuclei", "nuclei.vnproj");
+
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph); // the preview image: u2os_01
+
+        AssertAllSucceeded(graph, cache);
+        // u2os_01 has 156 nuclei in the ground truth; the classic pipeline merges a few touching ones (and the
+        // ground truth counts some cut ones at the edges). A range, so small tuning does not break the test,
+        // but a broken pipeline (no split, or no 16-bit stretch: an almost black image) does.
+        Node features = graph.Nodes.OfType<ObjectFeaturesNode>().Single();
+        Assert.InRange(cache.GetNumber(features.Id, ObjectFeaturesNode.CountPort) ?? 0, 120, 170);
+    }
+
+    // ---- fingerprint: OpenCV nodes only, minutiae by hit-or-miss on the skeleton ----
+
+    [Fact]
+    public async Task Fingerprint_FindsRidgeEndingsAndBifurcations_InsideTheFinger()
+    {
+        Graph graph = await Load("fingerprint", "fingerprint.vnproj");
+
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+
+        AssertAllSucceeded(graph, cache);
+        // Two counters: ridge endings (40 when written) and bifurcations (24). Hundreds would mean the edge of the
+        // finger or noise is counted; none would mean a broken skeleton.
+        List<double> counts = graph.Nodes.OfType<MeasureObjectsNode>()
+            .Select(node => cache.GetNumber(node.Id, MeasureObjectsNode.CountPort) ?? 0).ToList();
+        Assert.Equal(2, counts.Count);
+        Assert.All(counts, count => Assert.InRange(count, 10, 60));
+    }
+
+    // ---- galaxies: a Python node (scikit-image blob_log) ----
+
+    [Fact]
+    public async Task Galaxies_Loads_AndItsPythonCodeIsNotApprovedByTheProjectItself()
+    {
+        Graph graph = await Load("galaxies", "galaxies.vnproj");
+
+        PythonNode python = graph.Nodes.OfType<PythonNode>().Single();
+        Assert.Equal("Find galaxies", python.Title);
+        // The security rule: code that comes with a project runs only after the user has reviewed and approved it.
+        Assert.False(PythonNode.IsApproved(python.Code, runtime: null));
+    }
+
+    [ScikitImageFact]
+    public async Task Galaxies_FindsTheObjectsOfTheDeepField()
+    {
+        Graph graph = await Load("galaxies", "galaxies.vnproj");
+        PythonNode python = graph.Nodes.OfType<PythonNode>().Single();
+        PythonNodeTestRuntime.Install().Trust.Trust(python.Code); // as if the user had approved it
+
+        using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+
+        AssertAllSucceeded(graph, cache);
+        Assert.Null(cache.GetOutcome(python.Id)!.Message); // nothing printed: no deprecation warning of scikit-image
+        Assert.InRange(cache.GetNumber(python.Id, python.Outputs.Single(p => p.Type == PortType.Number).Id) ?? 0, 450, 700);
+    }
+
+    // ---- helpers ----
+
+    private static async Task<Graph> Load(string example, string file)
+    {
+        string folder = Path.Combine(Examples, example);
+        GraphDocument document = await GraphDocumentFile.LoadAsync(Path.Combine(folder, file));
+        GraphLoadResult loaded = GraphSerializer.FromDocument(document, NodeRegistry.CreateDefault(), folder);
+        Assert.Empty(loaded.Warnings);
+        return loaded.Graph;
+    }
+
+    private static void AssertAllSucceeded(Graph graph, EvaluationCache cache) =>
+        // Reroute points are only a bend in a wire: the evaluator passes their input on and gives them no outcome.
+        Assert.All(graph.Nodes.Where(node => node is not RerouteNode), node =>
+            Assert.True(cache.GetOutcome(node.Id)?.Status == NodeStatus.Succeeded,
+                $"{node.GetType().Name}: {cache.GetOutcome(node.Id)?.Message}"));
+
+    /// <summary>The folder with VisionNodes.slnx, found upwards from the test binaries.</summary>
+    private static string RepositoryRoot()
+    {
+        for (DirectoryInfo? folder = new(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "VisionNodes.slnx")))
+            {
+                return folder.FullName;
+            }
+        }
+        throw new InvalidOperationException("The repository root (VisionNodes.slnx) was not found above " + AppContext.BaseDirectory);
+    }
+}

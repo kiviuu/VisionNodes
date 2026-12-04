@@ -1,0 +1,115 @@
+{
+  "formatVersion": 1,
+  "nodes": [
+    {
+      "id": "81a706b0-07b2-476c-ad79-fcd987fc37e2",
+      "typeId": "io.load-image",
+      "x": 0,
+      "y": 0,
+      "state": {
+        "filePath": "hubble_deep_field.jpg",
+        "deepImages": "Stretch"
+      }
+    },
+    {
+      "id": "5316a290-519b-4fb8-908e-55612489a69b",
+      "typeId": "script.python",
+      "x": 440,
+      "y": 0,
+      "state": {
+        "title": "Find galaxies",
+        "variableValues": "",
+        "signature": "image: Image -\u003E objects: Labels, count: Number",
+        "code": "import numpy as np\nfrom skimage import color, draw, feature\n\nmin_size: float = 2.0       # 1..20 the smallest objects to find (sigma, pixels)\nmax_size: float = 20.0      # 5..60 the largest objects to find (sigma, pixels)\nthreshold: float = 0.2      # 0.01..0.5 lower: fainter objects too (and more noise)\noverlap: float = 0.5        # 0..1 two objects overlapping more than this: the smaller one is dropped\n\ndef process(image):\n    gray = color.rgb2gray(image[..., :3]) if image.ndim == 3 else image / 255.0\n    # Laplacian of Gaussian at many scales at once: every bright spot is found at the scale that fits it best,\n    # so a tiny star and a large galaxy are both found - one fixed threshold or blur cannot do that.\n    blobs = feature.blob_log(gray, min_sigma=min_size, max_sigma=max_size, num_sigma=10,\n                             threshold=threshold, overlap=overlap)\n    labels = np.zeros(gray.shape, np.int32)\n    # Largest first, so a small object next to (or on) a large one still keeps its own label.\n    for number, (y, x, sigma) in enumerate(sorted(blobs, key=lambda b: -b[2]), start=1):\n        rows, cols = draw.disk((y, x), sigma * np.sqrt(2), shape=gray.shape)  # radius of a LoG blob = sigma * sqrt(2)\n        labels[rows, cols] = number\n    return labels, float(len(blobs))\n",
+        "colors": "Rgb",
+        "timeLimit": 60
+      }
+    },
+    {
+      "id": "14aecf15-9359-4520-9660-b86d77760354",
+      "typeId": "segmentation.label-overlay",
+      "x": 880,
+      "y": 0,
+      "state": {
+        "opacity": 0.15,
+        "outline": 1,
+        "numbers": false
+      }
+    },
+    {
+      "id": "91c630e0-4787-4661-a5d5-41c5ede5ea01",
+      "typeId": "io.output",
+      "x": 1320,
+      "y": 0,
+      "state": {
+        "folder": null,
+        "fileName": "{name}",
+        "format": "Png",
+        "writeCsv": true
+      }
+    },
+    {
+      "id": "941902fd-5de9-450f-80b6-402668700767",
+      "typeId": "analysis.object-features",
+      "x": 880,
+      "y": 340,
+      "state": {
+        "huMoments": false
+      }
+    }
+  ],
+  "connections": [
+    {
+      "sourceNodeId": "81a706b0-07b2-476c-ad79-fcd987fc37e2",
+      "sourcePortId": "out",
+      "targetNodeId": "5316a290-519b-4fb8-908e-55612489a69b",
+      "targetPortId": "image.image"
+    },
+    {
+      "sourceNodeId": "81a706b0-07b2-476c-ad79-fcd987fc37e2",
+      "sourcePortId": "out",
+      "targetNodeId": "14aecf15-9359-4520-9660-b86d77760354",
+      "targetPortId": "image"
+    },
+    {
+      "sourceNodeId": "5316a290-519b-4fb8-908e-55612489a69b",
+      "sourcePortId": "objects.labels",
+      "targetNodeId": "14aecf15-9359-4520-9660-b86d77760354",
+      "targetPortId": "labels"
+    },
+    {
+      "sourceNodeId": "14aecf15-9359-4520-9660-b86d77760354",
+      "sourcePortId": "out",
+      "targetNodeId": "91c630e0-4787-4661-a5d5-41c5ede5ea01",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "5316a290-519b-4fb8-908e-55612489a69b",
+      "sourcePortId": "objects.labels",
+      "targetNodeId": "941902fd-5de9-450f-80b6-402668700767",
+      "targetPortId": "in"
+    }
+  ],
+  "frames": [
+    {
+      "id": "6e7064b3-f3e4-474c-94b4-7ff7be221f44",
+      "title": "Hubble eXtreme Deep Field",
+      "text": "scikit-image\u0027s blob_log finds bright spots at every scale at once - from faint dots to large galaxies.",
+      "color": "Purple",
+      "x": -20,
+      "y": -90,
+      "width": 860,
+      "height": 310
+    },
+    {
+      "id": "555f3f49-a521-483f-84ba-5b044cdc812e",
+      "title": "Result",
+      "text": "Every object outlined, and a table with its size and position (Object features).",
+      "color": "Orange",
+      "x": 860,
+      "y": -90,
+      "width": 860,
+      "height": 650
+    }
+  ]
+}
