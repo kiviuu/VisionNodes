@@ -1132,14 +1132,30 @@ internal static class PythonHelpers
         // ---- files (the command line part) ----
 
         Add("_read_image", """"
-            def _read_image(path):
-                """Reads an image as the app does: gray stays gray, colour becomes BGR (transparency dropped)."""
+            def _read_image(path, deep="stretch"):
+                """Reads an image as the app does: gray stays gray, colour becomes BGR (transparency dropped), and a
+                16-bit image becomes 8-bit: "stretch" (0.5 % .. 99.5 % of its values), "full" (darkest .. brightest)
+                or "divide" (by 256, OpenCV's own way)."""
                 data = np.fromfile(str(path), dtype=np.uint8)  # np.fromfile + imdecode: also non-ASCII paths on Windows
-                image = cv2.imdecode(data, cv2.IMREAD_ANYCOLOR) if data.size else None
+                image = cv2.imdecode(data, cv2.IMREAD_ANYCOLOR | cv2.IMREAD_ANYDEPTH) if data.size else None
                 if image is None:
                     raise ValueError(f"'{Path(path).name}' is not a supported image.")
-                return image
-            """", imports: ["from pathlib import Path"]);
+                if image.dtype == np.uint8:
+                    return image
+                if image.dtype == np.uint16 and deep != "divide":
+                    values = image.ravel()
+                    low, high = int(values.min()), int(values.max())
+                    if deep == "stretch":
+                        # The k-th smallest value, k = floor(p * (n - 1)): the same steps as the app (no interpolation).
+                        seen = np.cumsum(np.bincount(values, minlength=65536))
+                        pick = lambda share: int(np.searchsorted(seen, math.floor(share * (values.size - 1)) + 1))
+                        if pick(0.995) > pick(0.005):
+                            low, high = pick(0.005), pick(0.995)
+                    if high > low:
+                        alpha = 255.0 / (high - low)
+                        return cv2.addWeighted(image, alpha, image, 0, -low * alpha, dtype=cv2.CV_8U)
+                return cv2.imdecode(data, cv2.IMREAD_ANYCOLOR)  # OpenCV's own conversion
+            """", imports: ["import math", "from pathlib import Path"]);
 
         Add("_image_files", """"
             IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}

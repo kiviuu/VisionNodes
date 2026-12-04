@@ -24,6 +24,15 @@ public sealed class LoadImageNode : Node
     }
     private string? _filePath;
 
+    [Param("16-bit images",
+        Description = "How an image with 16 bits per value (microscopy, thermal TIFF / PNG) becomes 8 bits. 8-bit images are not changed.")]
+    public DeepImageConversion DeepImages
+    {
+        get => _deepImages;
+        set => SetParameter(ref _deepImages, value);
+    }
+    private DeepImageConversion _deepImages = DeepImageConversion.Stretch;
+
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
         // Read the property ONCE into a local: if the UI changes it while we run,
@@ -36,6 +45,6 @@ public sealed class LoadImageNode : Node
 
         // ImageFile.Load: Unicode-safe reading (see there why not Cv2.ImRead). It creates a new Mat,
         // so ownership is handed over with SetImage.
-        outputs.SetImage(OutputPort, ImageFile.Load(path));
+        outputs.SetImage(OutputPort, ImageFile.Load(path, DeepImages));
     }
 }

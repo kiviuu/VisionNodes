@@ -47,6 +47,15 @@ public sealed class ImageFolderNode : Node
     }
     private string _filter = "";
 
+    [Param("16-bit images",
+        Description = "How an image with 16 bits per value (microscopy, thermal TIFF / PNG) becomes 8 bits. 8-bit images are not changed.")]
+    public DeepImageConversion DeepImages
+    {
+        get => _deepImages;
+        set => SetParameter(ref _deepImages, value);
+    }
+    private DeepImageConversion _deepImages = DeepImageConversion.Stretch;
+
     // Min without Max: no slider (the number of files is not known in advance), only the number box.
     [Param("Preview #", Min = 1, Description = "Which image of the folder the editor shows (1 = first).")]
     public int PreviewIndex
@@ -95,7 +104,7 @@ public sealed class ImageFolderNode : Node
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
         string path = BatchFile ?? PreviewFile();
-        outputs.SetImage(OutputPort, ImageFile.Load(path));
+        outputs.SetImage(OutputPort, ImageFile.Load(path, DeepImages));
     }
 
     private string PreviewFile()
