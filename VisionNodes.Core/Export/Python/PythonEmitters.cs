@@ -496,6 +496,7 @@ internal static class PythonEmitters
                 {
                     HitOrMissPattern.IsolatedPoints => [HitOrMissNode.IsolatedPointTemplate()],
                     HitOrMissPattern.EndPoints => HitOrMissNode.EndPointTemplates(),
+                    HitOrMissPattern.BranchPoints => HitOrMissNode.BranchPointTemplates(),
                     _ => n.Rotations
                         ? HitOrMissNode.WithRotations(HitOrMissNode.ParseKernel(n.CustomKernel))
                         : [HitOrMissNode.ParseKernel(n.CustomKernel)]

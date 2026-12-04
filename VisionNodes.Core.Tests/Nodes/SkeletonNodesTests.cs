@@ -83,6 +83,36 @@ public class SkeletonNodesTests
         }
     }
 
+    [Fact]
+    public void BranchPoints_OfAT_AreOnlyTheJunction()
+    {
+        // A horizontal line (y = 5, x = 3..15) with a vertical one going down from x = 9: three lines meet at (9, 5).
+        using Mat t = Mask(14, 20, new Rect(3, 5, 13, 1), new Rect(9, 6, 1, 7));
+
+        Mat result = RunAndGet(new HitOrMissNode { Pattern = HitOrMissPattern.BranchPoints }, t, out EvaluationCache cache);
+        using (cache)
+        {
+            // Its neighbours (8, 5) and (10, 5) touch the vertical line too, but as ONE line with their other
+            // neighbour next to it - crossing number 2, no fork.
+            Assert.Equal(1, Cv2.CountNonZero(result));
+            Assert.Equal(255, result.At<byte>(5, 9));
+        }
+    }
+
+    [Fact]
+    public void BranchPoints_ANotFork_WhereAPixelOfAStaircaseHasThreeNeighbours()
+    {
+        // A 4-connected staircase: (3,5) (4,5) (4,4) (5,4) (5,3) (6,3) - pixel (4,5) has the neighbours (3,5), (4,4)
+        // and (5,4), three of them, yet it lies on one line: counting neighbours would call it a fork.
+        using Mat stairs = Mask(10, 10, new Rect(3, 5, 2, 1), new Rect(4, 4, 2, 1), new Rect(5, 3, 2, 1));
+
+        Mat result = RunAndGet(new HitOrMissNode { Pattern = HitOrMissPattern.BranchPoints }, stairs, out EvaluationCache cache);
+        using (cache)
+        {
+            Assert.Equal(0, Cv2.CountNonZero(result));
+        }
+    }
+
     [Theory]
     [InlineData(false, 1)] // the template describes only the LEFT end of a horizontal line
     [InlineData(true, 2)]  // rotated by 180 degrees it also matches the right end

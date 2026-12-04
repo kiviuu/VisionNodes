@@ -57,6 +57,10 @@ public enum HitOrMissPattern
     [Description("Foreground pixels with exactly one foreground neighbour: the ends of skeleton lines.")]
     EndPoints,
 
+    // Stored by name in projects, so adding a value here (not at the end) changes nothing in saved files.
+    [Description("Foreground pixels where three or more lines meet (crossing number >= 3): the forks of skeleton lines.")]
+    BranchPoints,
+
     [Description("The template typed into \"Custom kernel\".")]
     Custom
 }
@@ -107,6 +111,7 @@ public sealed class HitOrMissNode : Node
         {
             HitOrMissPattern.IsolatedPoints => [IsolatedPointTemplate()],
             HitOrMissPattern.EndPoints => EndPointTemplates(),
+            HitOrMissPattern.BranchPoints => BranchPointTemplates(),
             _ => Rotations ? WithRotations(ParseKernel(CustomKernel)) : [ParseKernel(CustomKernel)]
         };
 
@@ -148,6 +153,48 @@ public sealed class HitOrMissNode : Node
                 template[row, col] = 1;
                 templates.Add(template);
             }
+        }
+        return templates;
+    }
+
+    /// <summary>
+    /// Centre on and a crossing number of 3 or more: one exact template (1 / -1, no "any") for every arrangement of
+    /// the 8 neighbours that has it.
+    /// </summary>
+    /// <remarks>
+    /// The crossing number counts the background -> foreground steps on the way once around the centre. It is the
+    /// number of separate lines that touch the pixel: 1 at a line's end, 2 on a line, 3 at a fork. Counting the
+    /// neighbours instead would be wrong on a thin line: a pixel at a diagonal step of a line has 3 neighbours, but
+    /// only 2 lines. A few hand-made Y / T templates miss most forks - a fork on an 8-connected skeleton has dozens of
+    /// shapes - so all 256 arrangements are checked once and every one that is a fork becomes a template.
+    /// </remarks>
+    internal static List<int[,]> BranchPointTemplates()
+    {
+        // The 8 neighbours in order around the centre (clockwise from the top), as (row, column) of the 3 x 3.
+        (int Row, int Col)[] ring = [(0, 1), (0, 2), (1, 2), (2, 2), (2, 1), (2, 0), (1, 0), (0, 0)];
+        var templates = new List<int[,]>();
+        for (int bits = 0; bits < 256; bits++)
+        {
+            int steps = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                bool current = (bits & (1 << i)) != 0, next = (bits & (1 << ((i + 1) % 8))) != 0;
+                if (!current && next)
+                {
+                    steps++;
+                }
+            }
+            if (steps < 3)
+            {
+                continue;
+            }
+            var template = new int[3, 3];
+            template[1, 1] = 1;
+            for (int i = 0; i < 8; i++)
+            {
+                template[ring[i].Row, ring[i].Col] = (bits & (1 << i)) != 0 ? 1 : -1;
+            }
+            templates.Add(template);
         }
         return templates;
     }
