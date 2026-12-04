@@ -497,6 +497,90 @@ internal static class PythonHelpers
                 return result
             """", ["_require_same_size", "_with_channels", "_label_color"], ["import math"]);
 
+        Add("_evaluate_segmentation", """"
+            def _evaluate_segmentation(found, truth, iou_min):
+                """Found objects vs the true ones, as the app's Evaluate segmentation: pairs with IoU >= iou_min, best first
+                (ties by label numbers), each object used once. Returns the comparison picture (correct green, wrong red,
+                missed blue), F1, precision, recall, correct, wrong, missed, mean IoU of the matches, pixel IoU."""
+                if found.shape != truth.shape:
+                    raise ValueError(f"The found objects {found.shape[::-1]} and the ground truth {truth.shape[::-1]} differ in size.")
+                f = found.ravel().astype(np.int64)
+                t = truth.ravel().astype(np.int64)
+                found_labels, found_areas = np.unique(f[f > 0], return_counts=True)
+                truth_labels, truth_areas = np.unique(t[t > 0], return_counts=True)
+                area_f = dict(zip(found_labels.tolist(), found_areas.tolist()))
+                area_t = dict(zip(truth_labels.tolist(), truth_areas.tolist()))
+                both = (f > 0) & (t > 0)
+                pairs, overlaps = np.unique(f[both] * (1 << 32) + t[both], return_counts=True)
+                candidates = []
+                for pair, inter in zip(pairs.tolist(), overlaps.tolist()):
+                    a, b = pair >> 32, pair & 0xFFFFFFFF
+                    iou = inter / (area_f[a] + area_t[b] - inter)
+                    if iou >= iou_min:
+                        candidates.append((-iou, a, b))
+                candidates.sort()
+                matched_f, matched_t, iou_sum = set(), set(), 0.0
+                for negative, a, b in candidates:
+                    if a not in matched_f and b not in matched_t:
+                        matched_f.add(a)
+                        matched_t.add(b)
+                        iou_sum += -negative
+                correct = len(matched_f)
+                wrong, missed = len(area_f) - correct, len(area_t) - correct
+                any_count = int(np.count_nonzero((f > 0) | (t > 0)))
+                precision = (1.0 if missed == 0 else 0.0) if correct + wrong == 0 else correct / (correct + wrong)
+                recall = (1.0 if wrong == 0 else 0.0) if correct + missed == 0 else correct / (correct + missed)
+                f1 = 1.0 if 2 * correct + wrong + missed == 0 else 2.0 * correct / (2 * correct + wrong + missed)
+                comparison = np.zeros(found.shape + (3,), np.uint8)
+                comparison[(truth > 0) & ~np.isin(truth, list(matched_t))] = (230, 120, 0)
+                good = np.isin(found, list(matched_f))
+                comparison[(found > 0) & ~good] = (0, 0, 230)
+                comparison[(found > 0) & good] = (0, 200, 0)
+                return (comparison, f1, precision, recall, float(correct), float(wrong), float(missed),
+                        iou_sum / correct if correct else 0.0, float(both.sum()) / any_count if any_count else 1.0)
+            """");
+
+        Add("_read_ground_truth", """"
+            def _read_ground_truth(folder, pattern, stem, ext, frame, regions=True):
+                """The true objects of one image, as the app's Ground truth node: the file named by pattern ({name},
+                {ext}, {frame}; * and ? match anything) read as stored, then one object per connected region of one
+                value (regions) or per value. Returns the label map (int32)."""
+                folder = Path(folder)
+                name = (pattern.replace("{name}", stem).replace("{ext}", ext)
+                        .replace("{frame}", "" if frame is None else str(frame)))
+                if "*" in name or "?" in name:
+                    matches = sorted((p for p in folder.glob(name) if p.suffix.lower() in IMAGE_EXTENSIONS),
+                                     key=lambda p: str(p).lower())
+                    if not matches:
+                        raise FileNotFoundError(f"No ground truth for '{stem}': no image matches '{name}' in '{folder}'.")
+                    path = matches[0]
+                else:
+                    path = folder / name
+                    if not path.is_file():
+                        raise FileNotFoundError(f"No ground truth for '{stem}': '{name}' is not in '{folder}'.")
+                raw = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+                if raw is None:
+                    raise ValueError(f"'{path.name}' is not a readable image.")
+                if raw.ndim == 2:
+                    key = raw.astype(np.int32)
+                else:
+                    if raw.dtype != np.uint8:
+                        raise ValueError("A colour ground truth image must have 8 bits per channel.")
+                    key = raw[:, :, 0].astype(np.int32) + raw[:, :, 1].astype(np.int32) * 256 + raw[:, :, 2].astype(np.int32) * 65536
+                values = np.unique(key[key > 0])
+                labels = np.zeros(key.shape, np.int32)
+                if not regions:
+                    labels[key > 0] = np.searchsorted(values, key[key > 0]) + 1
+                    return labels
+                start = 0
+                for value in values.tolist():
+                    mask = (key == value).astype(np.uint8)
+                    count, parts = cv2.connectedComponents(mask, connectivity=8, ltype=cv2.CV_32S)
+                    labels[mask > 0] = parts[mask > 0] + start
+                    start += count - 1
+                return labels
+            """", ["_image_files"], ["from pathlib import Path"]);
+
         Add("_measure_objects", """"
             def _measure_objects(mask):
                 """Objects (8-connected), total area, mean area, mean perimeter (outer contour length)."""

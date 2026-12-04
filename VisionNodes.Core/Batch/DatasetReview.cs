@@ -88,6 +88,7 @@ public sealed class DatasetReview
         GraphSnapshot snapshot = item.Frame is { } frame
             ? Plan.Snapshot.WithChangedNode<VideoNode>(Plan.SourceNodeId, source => source.PreviewFrame = frame)
             : Plan.Snapshot.WithChangedNode<ImageFolderNode>(Plan.SourceNodeId, source => source.BatchFile = item.SourcePath);
+        snapshot = GroundTruthNode.Bind(snapshot, SourceItem.Of(item));
         using var cache = new EvaluationCache();
         GraphEvaluator.Evaluate(snapshot, cache, cancellationToken);
         if (cache.GetOutcome(Dataset.NodeId)?.Status != NodeStatus.Succeeded

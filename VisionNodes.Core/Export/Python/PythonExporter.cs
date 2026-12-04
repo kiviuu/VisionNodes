@@ -95,6 +95,9 @@ public static class PythonExporter
 
             /// <summary>How the source node turns 16-bit images into 8 bits (Load image, Image folder).</summary>
             public DeepImageConversion DeepImages { get; init; }
+
+            /// <summary>Set when the parameter is a Ground truth node's objects: the command line reads them per image.</summary>
+            public GroundTruthNode? GroundTruth { get; init; }
         }
 
         /// <summary>", \"full\"" for _read_image's 16-bit argument; nothing for the default (the script stays short).</summary>
@@ -106,7 +109,7 @@ public static class PythonExporter
         };
 
         // Nodes that READ the data the pipeline works on: in pipeline() they become its parameters.
-        private static bool IsSource(Node node) => node is LoadImageNode or ImageFolderNode or VideoNode or CameraNode;
+        private static bool IsSource(Node node) => node is LoadImageNode or ImageFolderNode or VideoNode or CameraNode or GroundTruthNode;
 
         private sealed record Result(string Name, string Expression, PortType Type, OutputNode? Output)
         {
@@ -133,6 +136,7 @@ public static class PythonExporter
                 string wanted = sourceNode switch
                 {
                     LoadImageNode or ImageFolderNode or CameraNode => "image",
+                    GroundTruthNode => "truth",
                     VideoNode => source.PortId switch { VideoNode.FramePort => "frame", VideoNode.TimePort => "time", _ => "image" },
                     GroupInputNode => sourceNode.FindOutput(source.PortId)!.DisplayName,
                     _ => OutputName(sourceNode, source.PortId)
@@ -145,12 +149,14 @@ public static class PythonExporter
                         LoadImageNode load => load.FilePath,
                         ImageFolderNode folder => folder.Folder,
                         VideoNode video => video.FilePath,
+                        GroundTruthNode truth => truth.Folder,
                         _ => null
                     },
                     (sourceNode as ImageFolderNode)?.Filter)
                 {
                     Video = sourceNode as VideoNode,
                     Camera = sourceNode as CameraNode,
+                    GroundTruth = sourceNode as GroundTruthNode,
                     DeepImages = sourceNode switch
                     {
                         LoadImageNode load => load.DeepImages,
@@ -163,7 +169,10 @@ public static class PythonExporter
 
             var scope = new Scope(level, members, names, body,
                 Outside: wire => ParameterFor(new OutputRef(wire.SourceNodeId, wire.SourcePortId), level.FindNode(wire.SourceNodeId)!),
-                Source: (node, port) => ParameterFor(new OutputRef(node.Id, port), node),
+                // A Ground truth node's mask is its objects > 0: ONE parameter (the objects) serves both outputs.
+                Source: (node, port) => node is GroundTruthNode && port == GroundTruthNode.MaskPort
+                    ? $"((({ParameterFor(new OutputRef(node.Id, GroundTruthNode.LabelsPort), node)}) > 0).astype(np.uint8) * 255)"
+                    : ParameterFor(new OutputRef(node.Id, port), node),
                 IsPipeline: true);
             Dictionary<OutputRef, string?> values = WriteScope(scope);
 
@@ -543,7 +552,9 @@ public static class PythonExporter
             code.Line("def main():");
             code.Indent = 1;
             List<Parameter> images = pipeline.Parameters.Where(p => p.Type.IsImageChain()).ToList();
-            List<Parameter> numbers = pipeline.Parameters.Where(p => !p.Type.IsImageChain()).ToList();
+            // Ground truth: read by the command line for every image (named after it), like the images themselves.
+            List<Parameter> truths = pipeline.Parameters.Where(p => p.GroundTruth is not null).ToList();
+            List<Parameter> numbers = pipeline.Parameters.Where(p => !p.Type.IsImageChain() && p.GroundTruth is null).ToList();
             // A video's frame / time are numbers the command line knows (it reads the frames); other numbers it does not.
             List<Parameter> unknown = numbers.Where(p => p.Video is null).ToList();
             if (unknown.Count > 0)
@@ -592,6 +603,11 @@ public static class PythonExporter
                 code.Line($"parser.add_argument(\"--{extra.Name}\", default={String(extra.DefaultPath)},");
                 code.Line($"                    help=\"image file for '{extra.Name}' (the same for every image)\")");
             }
+            foreach (Parameter truth in truths)
+            {
+                code.Line($"parser.add_argument(\"--{truth.Name}\", default={String(truth.DefaultPath)},");
+                code.Line($"                    help=\"folder of the ground truth (files named {truth.GroundTruth!.FileName.Replace("%", "%%")} after the images)\")");
+            }
             if (resultsOptional)
             {
                 code.Line("parser.add_argument(\"-o\", \"--output\", default=None,");
@@ -612,6 +628,11 @@ public static class PythonExporter
             {
                 code.Line($"if args.{parameter.Name} is None:");
                 code.Line($"    parser.error(\"give {(parameter.Video is null ? "an image" : "a video")} for '{parameter.Name}'\")");
+            }
+            foreach (Parameter truth in truths)
+            {
+                code.Line($"if args.{truth.Name} is None:");
+                code.Line($"    parser.error(\"give the ground truth folder (--{truth.Name})\")");
             }
 
             // The items to process: (name stem, extension, label for messages, image, frame number, time) each.
@@ -668,9 +689,21 @@ public static class PythonExporter
             }
             code.Line("for index, (stem, ext, label, image, frame, time) in enumerate(items, start=1):");
             code.Indent = 2;
-            string Argument(Parameter p, int i) => p.Video is not null
-                ? p.Source.PortId switch { VideoNode.FramePort => "float(frame)", VideoNode.TimePort => "time", _ => "image" }
-                : i == 0 ? "image" : p.Name;
+            string Argument(Parameter p, int i)
+            {
+                if (p.GroundTruth is { } truth)
+                {
+                    _parts.UseHelper("_read_ground_truth");
+                    // Named after the SOURCE file: for a video its own name ({frame} = the number), not "clip_0120".
+                    string stem = video is not null ? "video.stem" : "stem";
+                    string ext = video is not null ? "video.suffix.lstrip(\".\")" : "ext";
+                    return $"_read_ground_truth(args.{p.Name}, {String(truth.FileName)}, {stem}, {ext}, frame, " +
+                           $"{Bool(truth.Objects == GroundTruthObjects.Regions)})";
+                }
+                return p.Video is not null
+                    ? p.Source.PortId switch { VideoNode.FramePort => "float(frame)", VideoNode.TimePort => "time", _ => "image" }
+                    : i == 0 ? "image" : p.Name;
+            }
             code.Line($"results = pipeline({string.Join(", ", pipeline.Parameters.Select((p, i) => Argument(p, images.IndexOf(p))))})");
             // The name of this item's files: the Output node's pattern, as in the app (the data set uses it too).
             string pattern = outputNode?.FileName ?? "{name}";

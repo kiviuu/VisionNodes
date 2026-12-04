@@ -80,9 +80,13 @@ public sealed class ImageFolderNode : Node
     /// <summary>The images of <see cref="Folder"/> that match <see cref="Filter"/>, sorted by name.</summary>
     /// <exception cref="InvalidOperationException">No folder selected.</exception>
     /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
-    public IReadOnlyList<string> GetFiles()
+    public IReadOnlyList<string> GetFiles() => ListFiles(Folder, Filter);
+
+    /// <summary>The images of <paramref name="folder"/> that match <paramref name="filter"/>, sorted by name (see <see cref="GetFiles"/>).</summary>
+    /// <exception cref="InvalidOperationException">No folder selected.</exception>
+    /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
+    public static IReadOnlyList<string> ListFiles(string? folder, string filter)
     {
-        string? folder = Folder;
         if (string.IsNullOrWhiteSpace(folder))
         {
             throw new InvalidOperationException("No folder selected.");
@@ -92,7 +96,7 @@ public sealed class ImageFolderNode : Node
             throw new DirectoryNotFoundException($"Folder '{folder}' does not exist.");
         }
 
-        string[] patterns = Filter.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] patterns = filter.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         IEnumerable<string> files = patterns.Length == 0
             ? Directory.EnumerateFiles(folder).Where(ImageFile.HasImageExtension)
             // Distinct: a file matching two patterns ("*.png;a*") is still one image.
@@ -107,10 +111,13 @@ public sealed class ImageFolderNode : Node
         outputs.SetImage(OutputPort, ImageFile.Load(path, DeepImages));
     }
 
-    private string PreviewFile()
+    private string PreviewFile() => PreviewFile(Folder, Filter, PreviewIndex);
+
+    /// <summary>The image the editor shows: number <paramref name="index"/> (1 = first) of the folder.</summary>
+    /// <exception cref="InvalidOperationException">No folder, no images, or no image of that number.</exception>
+    internal static string PreviewFile(string? folder, string filter, int index)
     {
-        int index = PreviewIndex;
-        IReadOnlyList<string> files = GetFiles();
+        IReadOnlyList<string> files = ListFiles(folder, filter);
         if (files.Count == 0)
         {
             throw new InvalidOperationException("The folder contains no matching images.");

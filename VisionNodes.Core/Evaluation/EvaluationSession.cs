@@ -99,6 +99,8 @@ public sealed class EvaluationSession : IAsyncDisposable
         // Everything before the first "await" runs synchronously on the CALLER's thread.
         // That is why the snapshot is taken here: on the UI thread, while nobody else
         // can be editing the graph.
+        // Ground truth nodes read the file of the image the editor shows: tell them which one before the snapshot.
+        Nodes.IO.GroundTruthNode.FollowPreview(graph);
         GraphSnapshot snapshot = graph.CreateSnapshot();
 
         // Our own copy, taken on the caller's thread: the caller may reuse its collection while we run.

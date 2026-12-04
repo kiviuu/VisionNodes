@@ -662,6 +662,17 @@ internal static class PythonEmitters
                    $"{e.In(CompareNode.InputB)}, {Int(n.Tolerance)})");
         });
 
+        Register<EvaluateSegmentationNode>((e, n) =>
+        {
+            e.Use("_evaluate_segmentation");
+            string[] outputs = [EvaluateSegmentationNode.ComparisonPort, EvaluateSegmentationNode.F1Port,
+                EvaluateSegmentationNode.PrecisionPort, EvaluateSegmentationNode.RecallPort, EvaluateSegmentationNode.CorrectPort,
+                EvaluateSegmentationNode.WrongPort, EvaluateSegmentationNode.MissedPort, EvaluateSegmentationNode.MeanIoUPort,
+                EvaluateSegmentationNode.PixelIoUPort];
+            e.Line($"{string.Join(", ", outputs.Select(e.Out))} = _evaluate_segmentation({e.In(EvaluateSegmentationNode.FoundPort)}, " +
+                   $"{e.In(EvaluateSegmentationNode.TruthPort)}, {Float(n.IoUThreshold)})");
+        });
+
         Register<ContoursNode>((e, n) =>
         {
             e.Use("_contours_overlay");

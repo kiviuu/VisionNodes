@@ -296,6 +296,7 @@ public static class BatchRunner
             GraphSnapshot snapshot = frame is not null
                 ? plan.Snapshot.WithChangedNode<VideoNode>(plan.SourceNodeId, source => source.BatchFrame = frame)
                 : plan.Snapshot.WithChangedNode<ImageFolderNode>(plan.SourceNodeId, source => source.BatchFile = item.SourcePath);
+            snapshot = GroundTruthNode.Bind(snapshot, SourceItem.Of(item)); // the ground truth of THIS image
             GraphEvaluator.Evaluate(snapshot, cache, token);
 
             for (int i = 0; i < measurements.Length; i++)
