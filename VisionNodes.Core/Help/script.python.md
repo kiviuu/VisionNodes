@@ -35,21 +35,18 @@ Python code can do anything your user account can. It runs isolated and only aft
 - **Examples** (top right): ready-made scikit-image steps - Otsu's threshold with clean-up, superpixels (SLIC), splitting touching objects (watershed), skeleton, local contrast (CLAHE), measuring objects. An example replaces the node's ports and code (it asks first when the code is your own; Ctrl+Z in the main window brings it back); its variables are in the parameters, ready to tune. The examples are part of the app: approved, they run at once.
 - Code that is not approved shows the review at the top: the editor is the best place to read all of it.
 
-## Ports: the signature
-The **Signature** parameter declares the ports: inputs, an arrow, outputs - each as `name: Type`.
-
-```
-image: Image, mask: Mask -> result: Image, count: Number
-```
+## Ports
+The **Ports** parameter is a list: a row per input and per output, each with a name and a type. **+ Input** and **+ Output** add a row, **✕** removes one (the last output stays: process() must return something). A name is applied when you leave its box, a type at once.
 
 - **Image**: colour (H x W x 3, or x 4 with transparency) or grey (H x W), `uint8`.
 - **Gray**: a grey image, H x W, `uint8`.
 - **Mask**: in: `bool` (True = object); out: anything, non-zero (above 0.5 for floats) is the object.
 - **Labels**: H x W integers (`int32`), 0 = background - like Connected components gives them.
 - **Number**: a Python `float`.
-- A name without a type is an Image. The names are process()'s parameter names. Changing a port's name or type removes its wire.
-- **Optional input**: a `?` at the end (`mask: Mask?`). The node runs also when nothing is connected there, and the code gets `None` - check it with `if mask is None:`. Adding or removing the `?` keeps the wire.
-- Several outputs: return a tuple in the order of the signature, or a dict by name.
+- **The code follows the inputs**: the inputs' names are process()'s parameters, so a new, renamed or removed input changes the line `def process(...)` too. Only the line itself: where the code USES a renamed input, rename it yourself. The app changes the line only when it is plain - names and commas (`def process(image, mask):`); with defaults or types in it, or over several lines, change it by hand (the node says when the names do not match). Approved code stays approved: the change is yours.
+- **Optional input** (**opt.**): the node runs also when nothing is connected there, and the code gets `None` - check it with `if mask is None:`. Switching it keeps the wire.
+- Several outputs: return a tuple in the order of the list, or a dict by name.
+- Changing a port's name or type removes its wire.
 
 ## Variables in the parameters (like public fields in Unity)
 A variable at the top of the code - not indented - with a type is shown in the node's parameters, and you can change it there without touching the code. A new Python node starts with three of them (amount, channel, enabled - a slider, a drop-down and a check box), so the parameters show it at once:
@@ -72,6 +69,7 @@ _cache = {}               # starts with _: private, not shown
 ## What the code gets and returns
 - **Colour order**: RGB by default - the order of scikit-image. Colour images are converted on the way in and back on the way out. Choose BGR for code that uses OpenCV (cv2).
 - Results are converted to the output's type: floats in 0..1 (scikit-image's usual result, e.g. of `filters.sobel`) are scaled to 0..255, other values are clipped to 0..255; `bool` becomes 0 / 255.
+- Images are plain numpy arrays: scikit-image takes them as they are (`filters.gaussian(image)`) - there is nothing to convert. Functions that want floats in 0..1 get them from `skimage.util.img_as_float(image)`.
 - Every call gets fresh copies of the inputs: changing them in place changes nothing elsewhere.
 - What the code prints (`print`, and warnings of numpy or scikit-image) is shown on the node under **Printed** - its last 12 lines, so a print in a loop does not cover the editor.
 - An exception fails the node with its message, the lines of your code it went through and what the code printed before it - print debugging works.
@@ -81,7 +79,7 @@ _cache = {}               # starts with _: private, not shown
 from skimage import filters, morphology
 
 def process(image):
-    # signature: image: Gray -> mask: Mask, edges: Image
+    # ports: input image (Gray) -> outputs mask (Mask), edges (Image)
     smooth = filters.gaussian(image, sigma=2)
     mask = smooth > filters.threshold_otsu(smooth)
     mask = morphology.remove_small_objects(mask, 50)

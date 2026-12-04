@@ -75,8 +75,7 @@ public sealed partial class PythonCodeEditorViewModel : ViewModelBase, IDisposab
         Guid id = Node.Node.Id;
         Code.Text = Normalize(example.Code);
         // The ports: a new signature rebuilds the node's ViewModel (other connectors) - find the new one.
-        Node.Parameters.OfType<TextParameterViewModel>().FirstOrDefault(p => p.ParameterName == nameof(PythonNode.Signature))
-            ?.Text = example.Signature;
+        Node.Parameters.OfType<PortsParameterViewModel>().FirstOrDefault()?.Replace(example.Signature);
         Rebind(_find(id));
         // Values set for the previous code mean nothing for the example: its own values.
         Node.Parameters.OfType<CodeVariablesParameterViewModel>().FirstOrDefault()?.ResetCommand.Execute(null);

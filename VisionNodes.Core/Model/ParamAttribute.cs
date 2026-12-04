@@ -29,7 +29,13 @@ public enum ParamKind
     /// The values of the variables a node's code declares (a Python node's "sigma: float = 2.0  # 0..10"): stored as
     /// one text, shown as one editor per variable - sliders, check boxes, drop-downs.
     /// </summary>
-    CodeVariables
+    CodeVariables,
+
+    /// <summary>
+    /// A node's ports, stored as one text ("image: Image, mask: Mask? -> result: Image") and edited as a list: a row
+    /// per port with its name, type and (for an input) whether it may stay unconnected.
+    /// </summary>
+    Ports
 }
 
 /// <summary>

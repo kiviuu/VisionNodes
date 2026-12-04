@@ -23,6 +23,9 @@ public sealed partial record PythonSignature(IReadOnlyList<PythonPort> Inputs, I
         "pass", "raise", "return", "try", "while", "with", "yield"
     ];
 
+    /// <summary>A name a port can have: a Python identifier that is not a keyword (it becomes process()'s parameter).</summary>
+    public static bool IsPortName(string name) => Identifier().IsMatch(name) && !Keywords.Contains(name);
+
     /// <summary>Reads a signature.</summary>
     /// <exception cref="FormatException">What is wrong, in words for the user.</exception>
     public static PythonSignature Parse(string? text)
@@ -72,7 +75,7 @@ public sealed partial record PythonSignature(IReadOnlyList<PythonPort> Inputs, I
                 throw new FormatException($"'{part}': one name and one type, like image: Image.");
             }
             string name = pieces[0];
-            if (!Identifier().IsMatch(name) || Keywords.Contains(name))
+            if (!IsPortName(name))
             {
                 throw new FormatException($"'{name}' cannot be the name of an {kind}: use letters, digits and _, starting with a letter.");
             }

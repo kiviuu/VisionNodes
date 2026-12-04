@@ -123,7 +123,7 @@ The list below is what already works in the app. It is kept up to date with ever
 ### Python nodes (scikit-image)
 
 * [x] Python node: your own code (numpy, scikit-image) as a step - process() gets the inputs as arrays, returns the outputs
-* [x] Configurable ports from a signature, e.g. `image: Gray -> mask: Mask, count: Number` (Image, Gray, Mask, Labels, Number); optional inputs `mask: Mask?` (None when not connected)
+* [x] Configurable ports as a list in the parameters (name, type: Image, Gray, Mask, Labels, Number; optional inputs get None when not connected); process()'s parameters in the code follow the inputs
 * [x] The code's variables in the parameters, like public fields in Unity: `sigma: float = 2.0  # 0..10` becomes a slider (also int, bool, str with choices)
 * [x] What the code prints (and Python's warnings) is shown on the node, also next to an error - print debugging works
 * [x] Built-in scikit-image examples in the editor: Otsu + clean-up, SLIC, watershed, skeleton, CLAHE, measuring objects

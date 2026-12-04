@@ -63,7 +63,8 @@ public sealed partial class PythonNode : Node
         enabled: bool = True   # off: the image passes unchanged
 
         def process(image):
-            # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.
+            # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey. scikit-image takes it as it is
+            # (e.g. filters.gaussian(image)); skimage.util.img_as_float(image) gives floats in 0..1 when you need them.
             # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.
             if not enabled:
                 return image
@@ -80,6 +81,27 @@ public sealed partial class PythonNode : Node
     /// </summary>
     private static readonly string[] EarlierDefaultCodes =
     [
+        """
+        import numpy as np
+        # scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure
+
+        # Variables at the top (not indented, with a type) appear in the node's parameters - change them there.
+        # The comment gives a range ("0..1" -> a slider) or choices ("a | b" -> a drop-down); the rest is the tooltip.
+        amount: float = 1.0    # 0..1 how much of the inverted image is mixed in
+        channel: str = "all"   # all | red | green | blue
+        enabled: bool = True   # off: the image passes unchanged
+
+        def process(image):
+            # image: a numpy array, uint8 - H x W x 3 (RGB) for colour, H x W for grey.
+            # Return an array; floats in 0..1 (scikit-image's results) are scaled to 0..255.
+            if not enabled:
+                return image
+            out = image.astype(np.float32)
+            # Which channels to invert: all of them (also for a grey image), or one of R, G, B.
+            part = (...,) if channel == "all" or image.ndim == 2 else (..., ["red", "green", "blue"].index(channel))
+            out[part] = (1 - amount) * out[part] + amount * (255 - out[part])
+            return out.astype(np.uint8)
+        """,
         """
         import numpy as np
         # scikit-image, e.g.: from skimage import filters, morphology, segmentation, exposure
@@ -251,9 +273,10 @@ public sealed partial class PythonNode : Node
         : value.TryGetValue(out string? s) ? s
         : null;
 
-    [Param("Signature",
-        Description = "The ports: inputs -> outputs, each \"name: Type\" (Image, Gray, Mask, Labels, Number). The input names are " +
-                      "process()'s parameters; \"mask: Mask?\" may stay unconnected (None). Several outputs: a tuple in this order (or a dict by name).")]
+    [Param("Ports", Kind = ParamKind.Ports,
+        Description = "The inputs and outputs, each with a name and a type (Image, Gray, Mask, Labels, Number). The input names are " +
+                      "process()'s parameters (the code follows the list); an optional input may stay unconnected (None). Several " +
+                      "outputs: return a tuple in this order (or a dict by name).")]
     public string Signature
     {
         get => _signature;
@@ -292,6 +315,31 @@ public sealed partial class PythonNode : Node
         set => SetParameter(ref _timeLimit, value);
     }
     private int _timeLimit = 30;
+
+    /// <summary>
+    /// New ports from the panel's list. When the inputs' names change, process()'s parameters in the code follow them
+    /// (only a plain "def process(a, b):" line - see <see cref="PythonProcessDefinition"/>).
+    /// </summary>
+    /// <remarks>
+    /// The rewritten code keeps the old code's approval - the same rule as for typing into approved code ("the user
+    /// made the change"), and the change itself is only the list of names the signature parser checked. Code that was
+    /// not approved stays not approved. The approval is stored BEFORE the code changes, so the evaluation this starts
+    /// already finds it approved. Code first, then the ports: a new signature rebuilds the node's ports.
+    /// </remarks>
+    /// <exception cref="IOException">The approval could not be saved (the ports and the code are unchanged).</exception>
+    public void ChangePorts(PythonSignature signature)
+    {
+        if (PythonProcessDefinition.WithParameters(_code, signature.Inputs.Select(port => port.Name).ToList()) is { } code
+            && code != _code)
+        {
+            if (IsApproved(_code, Runtime))
+            {
+                Runtime?.Trust.Trust(code);
+            }
+            Code = code;
+        }
+        Signature = signature.ToString();
+    }
 
     /// <summary>The code may run: it is the app's default or one of its examples, or the user approved exactly this text.</summary>
     public static bool IsApproved(string code, PythonRuntime? runtime) =>
@@ -356,6 +404,16 @@ public sealed partial class PythonNode : Node
             throw new InvalidOperationException(
                 "The code is not approved: it was not written here (it came with a project, a template or the clipboard). " +
                 "Select the node, read the code and approve it in the parameters - only if you understand it or trust its author.");
+        }
+
+        // process() is called with the inputs by name: say plainly when its parameters are other names (e.g. after an
+        // input was renamed in a def line the app could not rewrite) instead of Python's "unexpected keyword argument".
+        if (PythonProcessDefinition.ParametersOf(_code) is { } parameters
+            && !parameters.Order(StringComparer.Ordinal).SequenceEqual(signature.Inputs.Select(p => p.Name).Order(StringComparer.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                $"process({string.Join(", ", parameters)}) does not take the node's inputs ({string.Join(", ", signature.Inputs.Select(p => p.Name))}): " +
+                "its parameters must be the inputs' names.");
         }
 
         var values = new List<(PythonPort, object?)>(signature.Inputs.Count);

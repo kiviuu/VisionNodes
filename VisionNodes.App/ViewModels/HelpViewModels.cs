@@ -98,7 +98,7 @@ public sealed class HelpTopicViewModel
 
     public bool HasOutputs => !HasConfigurablePorts && Ports?.Outputs.Count > 0;
 
-    /// <summary>Each node declares its own ports (a Python node: its Signature): the page says so instead of listing them.</summary>
+    /// <summary>Each node declares its own ports (a Python node: its Ports list): the page says so instead of listing them.</summary>
     public bool HasConfigurablePorts => Descriptor?.HasConfigurablePorts == true;
 
     /// <summary>Generated from [Param] attributes, so the page can never disagree with the code.</summary>
@@ -152,6 +152,7 @@ public sealed record HelpParameterViewModel(string Name, string Details, string?
             ParamKind.FilePath => "file",
             ParamKind.FolderPath => "folder",
             ParamKind.Kernel => "matrix, one row per line",
+            ParamKind.Ports => "list of inputs and outputs",
             _ => "text"
         };
     }

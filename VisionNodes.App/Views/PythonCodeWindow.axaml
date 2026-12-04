@@ -42,7 +42,7 @@
                        Foreground="#E0A030" TextWrapping="Wrap" Margin="0,4,0,0"
                        ToolTip.Tip="Install them with the node's Install... button (after closing this editor), or in Tools > Python nodes" />
             <TextBlock Text="{Binding SignatureText}" Opacity="0.75" VerticalAlignment="Center"
-                       ToolTip.Tip="process() gets the inputs as its parameters and returns the outputs - change them in the node's Signature parameter" />
+                       ToolTip.Tip="process() gets the inputs as its parameters and returns the outputs - change them in the node's Ports (in the parameters)" />
         </DockPanel>
 
         <!-- Foreign code: the same review as in the parameter panel - here the whole code is in view. -->

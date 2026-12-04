@@ -75,6 +75,7 @@ public abstract partial class ParameterViewModel : ViewModelBase
             { Kind: ParamKind.FilePath or ParamKind.FolderPath } => new PathParameterViewModel(node, descriptor, dialogs, changed),
             { Kind: ParamKind.Code } => new CodeParameterViewModel(node, descriptor, changed),
             { Kind: ParamKind.CodeVariables } => new CodeVariablesParameterViewModel(node, descriptor, changed),
+            { Kind: ParamKind.Ports } => new PortsParameterViewModel(node, descriptor, changed),
             { IsNumeric: true } => new NumberParameterViewModel(node, descriptor, changed),
             _ when type == typeof(bool) => new BoolParameterViewModel(node, descriptor, changed),
             _ when type.IsEnum => new ChoiceParameterViewModel(node, descriptor, changed),
@@ -110,11 +111,17 @@ public abstract partial class ParameterViewModel : ViewModelBase
     [RelayCommand]
     private void Reset()
     {
-        if (SetValue(Descriptor.DefaultValue, nameof(IsDefault)))
+        if (ResetValue())
         {
             Reload(); // the slider / text box / check box show the default again
         }
     }
+
+    /// <summary>
+    /// Writes the default value; true when it changed. Virtual for an editor whose change does more than setting the
+    /// value (a Python node's ports: the code's process() follows them).
+    /// </summary>
+    protected virtual bool ResetValue() => SetValue(Descriptor.DefaultValue, nameof(IsDefault));
 
     protected object? GetValue() => Descriptor.GetValue(Node);
 

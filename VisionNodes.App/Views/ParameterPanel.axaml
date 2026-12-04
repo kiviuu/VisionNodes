@@ -156,6 +156,61 @@
             </StackPanel>
         </DataTemplate>
 
+        <!--
+          A Python node's ports (PortsParameterViewModel): a row per port - name | type | optional (inputs) | remove -
+          and + Input / + Output. The name is applied when its box is left (LostFocus), the rest at once.
+        -->
+        <DataTemplate DataType="p:PortsParameterViewModel">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
+
+                <TextBlock Text="Inputs" FontSize="12" Opacity="0.7" Margin="0,2,0,0" />
+                <TextBlock IsVisible="{Binding HasNoInputs}" FontSize="11" Opacity="0.6" TextWrapping="Wrap"
+                           Text="None: process() gets no image (e.g. code that draws or generates one)." />
+                <ItemsControl ItemsSource="{Binding Inputs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="4" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <Button Content="+ Input" Command="{Binding AddInputCommand}" Padding="8,2" FontSize="12"
+                        ToolTip.Tip="A new input - also a new parameter of process() in the code" />
+
+                <TextBlock Text="Outputs" FontSize="12" Opacity="0.7" Margin="0,6,0,0" />
+                <ItemsControl ItemsSource="{Binding Outputs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="4" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <Button Content="+ Output" Command="{Binding AddOutputCommand}" Padding="8,2" FontSize="12"
+                        ToolTip.Tip="A new output - process() then returns a tuple in this order (or a dict by name)" />
+
+                <TextBlock IsVisible="{Binding HasProblem}" Text="{Binding Problem}" TextWrapping="Wrap"
+                           Foreground="#E5534B" FontSize="12" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- One row of the ports list (inside the ItemsControls above; matched by type like the parameters). -->
+        <DataTemplate DataType="p:PortRowViewModel">
+            <Grid ColumnDefinitions="*,92,Auto,26">
+                <TextBox Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" MinWidth="60"
+                         FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"
+                         ToolTip.Tip="The port's name - also process()'s parameter (letters, digits and _)" />
+                <ComboBox Grid.Column="1" Margin="4,0,0,0" HorizontalAlignment="Stretch"
+                          ItemsSource="{x:Static p:PortsParameterViewModel.Types}" SelectedItem="{Binding Type, Mode=TwoWay}"
+                          ToolTip.Tip="{x:Static p:PortsParameterViewModel.TypesToolTip}" />
+                <CheckBox Grid.Column="2" Margin="6,0,0,0" Content="opt." IsVisible="{Binding IsInput}"
+                          IsChecked="{Binding Optional, Mode=TwoWay}"
+                          ToolTip.Tip="Optional: the node runs also without a wire here; the code gets None" />
+                <Button Grid.Column="3" Content="✕" Command="{Binding RemoveCommand}" Padding="5,0"
+                        Background="Transparent" Opacity="0.7" HorizontalAlignment="Right"
+                        ToolTip.Tip="Remove this port (and its parameter in process())" />
+            </Grid>
+        </DataTemplate>
+
         <DataTemplate DataType="p:TextParameterViewModel">
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
