@@ -33,9 +33,11 @@ public sealed partial class BatchViewModel : ViewModelBase
             SourceText = plan.IsVideo
                 ? $"{plan.Items.Count} frame(s) of {System.IO.Path.GetFileName(plan.Items[0].SourcePath)}"
                 : $"{plan.Items.Count} image(s) from {plan.SourceFolder}";
-            TargetText = (plan.SavesResults
-                             ? $"{FormatName(plan.Format)} files to {plan.OutputFolder}"
-                             : "no result images (the Output node has no folder)") +
+            TargetText = (plan.Video is { } video
+                             ? $"one {video.Format.ToString().ToUpperInvariant()} video at {video.FramesPerSecond:0.##} fps: {video.FilePath}"
+                             : plan.SavesResults
+                                 ? $"{FormatName(plan.Format)} files to {plan.OutputFolder}"
+                                 : "no result images (the Output node has no folder)") +
                          (plan.CsvPath is null ? "" : $", measurements in {BatchPlan.CsvFileName}" +
                                                       (plan.SavesResults ? "" : " (in the data set's folder)")) +
                          // The split is planned before the run, so the window can show it before anything starts.
@@ -126,5 +128,5 @@ public sealed partial class BatchViewModel : ViewModelBase
         }
     }
 
-    private static string FormatName(OutputFormat format) => format.ToString().ToUpperInvariant();
+    private static string FormatName(ResultFormat format) => format.ToString().ToUpperInvariant();
 }

@@ -1185,6 +1185,41 @@ internal static class PythonHelpers
                     writer.writerows(table.rows)
             """", imports: ["import csv", "from pathlib import Path"]);
 
+        Add("_VideoResult", """"
+            class _VideoResult:
+                """The results as ONE video, in order - as the app's batch run writes a video result. The size comes
+                from the first frame; frames are made 8-bit BGR, scaled to that size, and padded with a black row /
+                column to an even size (the encoders cut an odd one off)."""
+
+                def __init__(self, path, fourcc, fps):
+                    self.path, self.fourcc, self.fps = Path(path), fourcc, fps
+                    self.writer, self.size = None, None
+
+                def write(self, image):
+                    if image.dtype != np.uint8:
+                        image = np.clip(np.rint(image), 0, 255).astype(np.uint8)
+                    if image.ndim == 2:
+                        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+                    elif image.shape[2] == 4:
+                        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+                    if self.writer is None:
+                        self.size = (image.shape[1], image.shape[0])
+                        even = (self.size[0] + self.size[0] % 2, self.size[1] + self.size[1] % 2)
+                        self.path.parent.mkdir(parents=True, exist_ok=True)
+                        self.writer = cv2.VideoWriter(str(self.path), cv2.VideoWriter_fourcc(*self.fourcc), self.fps, even)
+                        if not self.writer.isOpened():
+                            raise ValueError(f"The video '{self.path.name}' cannot be written.")
+                    if (image.shape[1], image.shape[0]) != self.size:
+                        image = cv2.resize(image, self.size, interpolation=cv2.INTER_AREA)
+                    if self.size[0] % 2 or self.size[1] % 2:
+                        image = cv2.copyMakeBorder(image, 0, self.size[1] % 2, 0, self.size[0] % 2, cv2.BORDER_CONSTANT, value=0)
+                    self.writer.write(image)
+
+                def close(self):
+                    if self.writer is not None:
+                        self.writer.release()
+            """", imports: ["from pathlib import Path"]);
+
         Add("_write_image", """"
             def _write_image(path, image, jpeg_quality=95):
                 """Writes an image as the app does; a label map is written in its colours."""

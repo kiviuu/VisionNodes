@@ -12,6 +12,12 @@ internal sealed record BatchItemResult(BatchItem Item, string? Error, double?[] 
 {
     /// <summary>What the item added to the training data set - itself and its augmented copies (null: no Dataset node, or the item failed).</summary>
     public IReadOnlyList<DatasetEntry>? Dataset { get; init; }
+
+    /// <summary>
+    /// A video result: the item's frame, already 8-bit BGR, for the consumer to append in order. Owned by the result
+    /// until the video writer took it (then disposed there); null when the run writes no video or the item failed.
+    /// </summary>
+    public OpenCvSharp.Mat? VideoFrame { get; init; }
 }
 
 /// <summary>

@@ -15,6 +15,7 @@ Frames of a video file as the source of the pipeline. The editor shows one frame
 ## Batch run
 - The video is read once, from start to end, and the frames are processed in parallel - much faster than looking up each frame.
 - {name} in the Output node's file name is the video's name with the frame number (clip_0120); {frame} is the number alone.
+- A **video format** on the Output node (Batch: format) writes the results as one film instead of an image per frame - at the real speed unless the Output node's Batch: frame rate says otherwise.
 
 ## Tips
 - The number of frames comes from the video file; for a few formats it is an estimate. A batch run stops at the real end; frames past it are reported as failed.

@@ -1,6 +1,7 @@
 using System.Reflection;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Scripting;
@@ -23,6 +24,12 @@ public sealed record MeasurementColumn(OutputRef Output, string Header);
 
 /// <summary>A Table output written to its own CSV file (objects.csv): one row per object of every image.</summary>
 public sealed record TableExport(OutputRef Output, string FilePath, IReadOnlyList<string> Columns);
+
+/// <summary>
+/// The run writes the Output node's images as ONE video, in the order of the items, instead of a file per image.
+/// </summary>
+/// <param name="FramesPerSecond">How fast the video plays (see <see cref="OutputNode.FrameRate"/>).</param>
+public sealed record VideoExport(string FilePath, VideoFormat Format, double FramesPerSecond);
 
 /// <summary>
 /// The training data set a run writes (a <see cref="DatasetNode"/> in the graph): where its inputs come from, the
@@ -86,7 +93,7 @@ public sealed class BatchPlan
     public const string CsvFileName = "measurements.csv";
 
     private BatchPlan(GraphSnapshot snapshot, Guid sourceNodeId, OutputRef? result, string sourceFolder,
-        string outputFolder, OutputFormat format, IReadOnlyList<BatchItem> items, string? csvPath,
+        string outputFolder, ResultFormat format, IReadOnlyList<BatchItem> items, string? csvPath,
         IReadOnlyList<MeasurementColumn> columns, IReadOnlyList<TableExport> tables)
     {
         Tables = tables;
@@ -120,7 +127,7 @@ public sealed class BatchPlan
     /// <summary>Where the results and the CSV files go: the Output node's folder, or the data set's when it has none.</summary>
     public string OutputFolder { get; }
 
-    public OutputFormat Format { get; }
+    public ResultFormat Format { get; }
 
     public IReadOnlyList<BatchItem> Items { get; }
 
@@ -137,6 +144,15 @@ public sealed class BatchPlan
 
     /// <summary>The training data set the run writes; null when the graph has no (active) Dataset node.</summary>
     public DatasetExport? Dataset { get; private init; }
+
+    /// <summary>
+    /// The results go into one video (a video format on the Output node); null when every result is its own image
+    /// file - or when no results are saved at all.
+    /// </summary>
+    public VideoExport? Video { get; private init; }
+
+    /// <summary>The default frame rate of a video made from an image folder (no source rate to follow).</summary>
+    public const double ImageFolderFrameRate = 10;
 
     /// <summary>
     /// Checks the graph and prepares the run. A configuration problem is a USER error, so it is returned
@@ -248,7 +264,17 @@ public sealed class BatchPlan
         // No result images: the names are still planned (the data set uses them, so they must be unique), in the
         // data set's folder - where measurements.csv goes then.
         string outputFolder = Path.GetFullPath(savesResults ? output.Folder! : datasetNode!.Folder!);
-        string? problem = PlanItems(sourceItems, output, outputFolder, savesResults, out List<BatchItem> items);
+        VideoExport? videoExport = null;
+        if (savesResults && ResultFormats.ToVideoFormat(output.Format) is { } videoFormat)
+        {
+            string? videoProblem = PlanVideo(source, output, videoFormat, outputFolder, out videoExport);
+            if (videoProblem is not null)
+            {
+                return videoProblem;
+            }
+        }
+        // A video result: the items' own paths are names only (nothing is written there), like without results.
+        string? problem = PlanItems(sourceItems, output, outputFolder, savesResults && videoExport is null, out List<BatchItem> items);
         if (problem is not null)
         {
             return problem;
@@ -266,9 +292,69 @@ public sealed class BatchPlan
             output.WriteCsv ? TableExports(snapshot, outputFolder) : [])
         {
             IsVideo = source is VideoNode,
-            Dataset = dataset
+            Dataset = dataset,
+            Video = videoExport
         };
         return null;
+    }
+
+    /// <summary>
+    /// The one video file of a video result: named by the Output node's pattern ({name} = the source video's or the
+    /// folder's name), at the Output node's frame rate - or, at 0, the source's real speed.
+    /// </summary>
+    private static string? PlanVideo(Node source, OutputNode output, VideoFormat format, string outputFolder, out VideoExport? video)
+    {
+        video = null;
+        if (string.IsNullOrWhiteSpace(output.FileName))
+        {
+            return "Output node: 'Batch: file name' is empty.";
+        }
+        string sourcePath = source is VideoNode videoNode
+            ? Path.GetFullPath(videoNode.FilePath ?? "")
+            : Path.GetFullPath(((ImageFolderNode)source).Folder!).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string name = FormatVideoName(output.FileName, sourcePath);
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return $"Output node: '{name}' is not a usable file name for the video.";
+        }
+        string path = Path.Combine(outputFolder, name + VideoFormats.Extension(format));
+        if (string.Equals(path, sourcePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Saving the video as '{path}' would overwrite the source video. Use another folder or a different file name.";
+        }
+
+        double fps = output.FrameRate;
+        if (fps <= 0)
+        {
+            if (source is VideoNode v)
+            {
+                // The film should play at the real speed: every n-th frame kept means n times fewer frames per second.
+                double sourceFps = v.ReadFrameRate();
+                fps = (sourceFps > 0 ? sourceFps : 25) / v.Step;
+            }
+            else
+            {
+                fps = ImageFolderFrameRate;
+            }
+        }
+        video = new VideoExport(path, format, fps);
+        return null;
+    }
+
+    /// <summary>
+    /// The video's file name (no extension): {name} = the source video's name or the folder's, {ext} = the video's
+    /// extension; {index} and {frame} mean nothing for one file and are dropped.
+    /// </summary>
+    public static string FormatVideoName(string pattern, string sourcePath)
+    {
+        bool isFile = File.Exists(sourcePath);
+        string stem = isFile ? Path.GetFileNameWithoutExtension(sourcePath) : Path.GetFileName(sourcePath);
+        return pattern
+            .Replace("{name}", stem, StringComparison.Ordinal)
+            .Replace("{ext}", isFile ? Path.GetExtension(sourcePath).TrimStart('.') : "", StringComparison.Ordinal)
+            .Replace("{index}", "", StringComparison.Ordinal)
+            .Replace("{frame}", "", StringComparison.Ordinal)
+            .Trim();
     }
 
     /// <summary>The Dataset node's settings, checked, with the split of every item; none when there is no active node.</summary>
@@ -443,7 +529,8 @@ public sealed class BatchPlan
                 return $"Output node: the file name '{name}' contains characters that are not allowed in file names.";
             }
 
-            string path = Path.Combine(outputFolder, name + ExtensionOf(output.Format));
+            // A video result has no image files: the extension only completes the planned name (the data set uses the stem).
+            string path = Path.Combine(outputFolder, name + ExtensionOf(ResultFormats.ToImageFormat(output.Format) ?? OutputFormat.Png));
             if (savesResults && sourcePaths.Contains(path))
             {
                 return $"Saving '{Path.GetFileName(files[i])}' as '{path}' would overwrite a source image. " +

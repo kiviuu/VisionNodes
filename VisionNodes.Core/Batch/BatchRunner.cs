@@ -89,6 +89,10 @@ public static class BatchRunner
         Directory.CreateDirectory(plan.OutputFolder);
         await using CsvFiles csv = await CsvFiles.OpenAsync(plan).ConfigureAwait(false);
         DatasetWriter? dataset = plan.Dataset is null ? null : DatasetWriter.Open(plan.Dataset);
+        // A video result: its file is checked now too (a player holding it open), the encoder starts with the first frame.
+        using OrderedVideo? video = plan.Video is { } v
+            ? new OrderedVideo(new VideoFileWriter(v.FilePath, v.Format, v.FramesPerSecond))
+            : null;
 
         // Cancelled by the caller OR by us, when the consumer fails (e.g. the disk is full): the workers
         // must stop then too, otherwise they would wait forever on a full channel nobody reads.
@@ -99,7 +103,7 @@ public static class BatchRunner
 
         // Task.Run: the consumer loop runs on the thread pool, never on the caller's (UI) thread.
         Task<(int Completed, List<BatchFailure> Failures)> consumer =
-            Task.Run(() => ConsumeAsync(results.Reader, csv, dataset, plan.Items.Count, progress, stop));
+            Task.Run(() => ConsumeAsync(results.Reader, csv, dataset, video, plan.Items.Count, progress, stop));
 
         var caches = new ConcurrentBag<EvaluationCache>();
         bool cancelled = false;
@@ -135,9 +139,23 @@ public static class BatchRunner
             }
         }
 
-        (int completed, List<BatchFailure> failures) = await consumer.ConfigureAwait(false);
-        // Also after a cancellation: the data set's shared files then describe the items that were finished.
+        (int completed, List<BatchFailure> failures) = (0, []);
+        try
+        {
+            (completed, failures) = await consumer.ConfigureAwait(false);
+        }
+        finally
+        {
+            // Results the consumer never read (it failed): their video frames are native memory - free them now.
+            while (results.Reader.TryRead(out BatchItemResult? left))
+            {
+                left.VideoFrame?.Dispose();
+            }
+        }
+        // Also after a cancellation: the data set's shared files then describe the items that were finished, the video
+        // holds the frames that were finished.
         dataset?.Finish();
+        video?.Finish();
         return new BatchSummary(plan.Items.Count, completed, cancelled, stopwatch.Elapsed, failures);
     }
 
@@ -292,16 +310,19 @@ public static class BatchRunner
                 tables[i] = cache.GetTable(output.NodeId, output.PortId);
             }
 
+            Mat? resultImage = null; // borrowed from the cache: only read (encoded / converted), never disposed here
             if (plan.Result is { } result)
             {
-                // Borrowed from the cache: only read (encoded), never disposed here.
-                Mat? image = cache.GetImage(result.NodeId, result.PortId);
-                if (image is null)
+                resultImage = cache.GetImage(result.NodeId, result.PortId);
+                if (resultImage is null)
                 {
                     return new BatchItemResult(item, FirstFailure(snapshot, cache) ?? "The Output node received no image.",
                         measurements, tables);
                 }
-                ImageFile.Save(image, item.OutputPath, options.JpegQuality);
+                if (plan.Video is null)
+                {
+                    ImageFile.Save(resultImage, item.OutputPath, options.JpegQuality);
+                }
             }
 
             IReadOnlyList<DatasetEntry>? entries = null;
@@ -318,7 +339,10 @@ public static class BatchRunner
                 entries = DatasetWriter.WriteItem(dataset, item, cache.GetImage(dataset.Image.NodeId, dataset.Image.PortId)!,
                     labels, options.JpegQuality);
             }
-            return new BatchItemResult(item, null, measurements, tables) { Dataset = entries };
+            // A video result: converted HERE, in parallel - the single consumer then only encodes. A copy, as the cache
+            // may replace its image with the next item's. Made last, so no early return above can leak it.
+            Mat? videoFrame = plan.Video is not null && resultImage is not null ? VideoFileWriter.ToBgr8(resultImage) : null;
+            return new BatchItemResult(item, null, measurements, tables) { Dataset = entries, VideoFrame = videoFrame };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -339,9 +363,10 @@ public static class BatchRunner
             .Select(node => $"{BatchPlan.DisplayNameOf(node)}: {cache.GetOutcome(node.Id)!.Message}")
             .FirstOrDefault();
 
-    /// <summary>The single consumer: CSV rows, the data set's shared part and progress, one result at a time.</summary>
+    /// <summary>The single consumer: CSV rows, the data set's shared part, the video and progress, one result at a time.</summary>
     private static async Task<(int, List<BatchFailure>)> ConsumeAsync(ChannelReader<BatchItemResult> reader,
-        CsvFiles csv, DatasetWriter? dataset, int total, IProgress<BatchProgress>? progress, CancellationTokenSource stop)
+        CsvFiles csv, DatasetWriter? dataset, OrderedVideo? video, int total, IProgress<BatchProgress>? progress,
+        CancellationTokenSource stop)
     {
         int completed = 0;
         var failures = new List<BatchFailure>();
@@ -352,6 +377,8 @@ public static class BatchRunner
             await foreach (BatchItemResult result in reader.ReadAllAsync().ConfigureAwait(false))
             {
                 completed++;
+                // First: from here on the video owns the frame (it disposes it), whatever fails below.
+                video?.Add(result.Item.Index, result.VideoFrame);
                 if (result.Error is not null)
                 {
                     failures.Add(new BatchFailure(result.Item.SourcePath, result.Error) { Label = result.Item.Label });

@@ -100,7 +100,7 @@ public sealed class DeepImageTests : IDisposable
         string input = DarkImage("colour.png", channels: 3);
         var graph = new Graph();
         var load = graph.AddNode(new LoadImageNode { FilePath = input, DeepImages = deep });
-        var output = graph.AddNode(new OutputNode { FileName = "{name}_out", Format = OutputFormat.Png });
+        var output = graph.AddNode(new OutputNode { FileName = "{name}_out", Format = ResultFormat.Png });
         Assert.True(graph.Connect(load.Id, LoadImageNode.OutputPort, output.Id, OutputNode.InputPort).IsSuccess);
 
         string script = Path.Combine(_folder, "pipeline.py");

@@ -151,4 +151,134 @@ public sealed class VideoNodeTests : IDisposable
             Assert.Equal(0, Cv2.Norm(app, python, NormTypes.L1));
         }
     }
+
+    // ---- a video result: one film of all results ----
+
+    private static List<Mat> ReadVideo(string path)
+    {
+        using var capture = new VideoCapture(path);
+        Assert.True(capture.IsOpened(), $"'{path}' does not open as a video.");
+        var frames = new List<Mat>();
+        var frame = new Mat();
+        while (capture.Read(frame) && !frame.Empty())
+        {
+            frames.Add(frame);
+            frame = new Mat();
+        }
+        frame.Dispose();
+        return frames;
+    }
+
+    [Fact]
+    public async Task VideoResult_IsOneFilm_InTheOrderOfTheFrames_AtTheRealSpeed()
+    {
+        Graph graph = Pipeline(out VideoNode video, out OutputNode output, out OtsuThresholdNode otsu);
+        output.Format = ResultFormat.MkvVideo; // lossless: every frame can be compared exactly
+
+        BatchPlan plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error)!;
+        Assert.Null(error);
+        VideoExport export = plan.Video!;
+        Assert.Equal(Path.Combine(output.Folder!, "clip.mkv"), export.FilePath); // {name} = the video's name, no frame number
+        Assert.Equal(Fps / 4, export.FramesPerSecond, 6); // every 4th frame: the film keeps the real speed
+
+        // Several workers finish in any order; the film must still be in the order of the frames.
+        BatchSummary summary = await BatchRunner.RunAsync(plan, new BatchOptions { MaxParallelism = 4 });
+
+        Assert.Equal(8, summary.Succeeded);
+        Assert.Empty(Directory.GetFiles(output.Folder!, "*.png")); // no image files next to the film
+        List<Mat> frames = ReadVideo(export.FilePath);
+        Assert.Equal(plan.Items.Count, frames.Count);
+        for (int i = 0; i < frames.Count; i++)
+        {
+            video.PreviewFrame = plan.Items[i].Frame!.Value;
+            using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+            using Mat expected = new();
+            Cv2.CvtColor(cache.GetImage(otsu.Id, ThresholdNodeBase.MaskPort)!, expected, ColorConversionCodes.GRAY2BGR);
+            Assert.True(Cv2.Norm(expected, frames[i], NormTypes.INF) == 0, $"Frame {i} of the film is not item {i}.");
+        }
+        frames.ForEach(f => f.Dispose());
+        Assert.StartsWith("clip.avi #1,ok", File.ReadAllLines(Path.Combine(output.Folder!, BatchPlan.CsvFileName))[1]);
+    }
+
+    [Fact]
+    public void VideoResult_FrameRateOfTheNode_WinsOverTheSource()
+    {
+        Graph graph = Pipeline(out _, out OutputNode output, out _);
+        output.Format = ResultFormat.Mp4Video;
+        output.FrameRate = 24;
+        output.FileName = "{name}_masks";
+
+        VideoExport export = BatchPlan.TryCreate(graph.CreateSnapshot(), out _)!.Video!;
+
+        Assert.Equal(24, export.FramesPerSecond);
+        Assert.Equal("clip_masks.mp4", Path.GetFileName(export.FilePath));
+        Assert.Equal(VideoFormat.Mp4, export.Format);
+    }
+
+    [Fact]
+    public void VideoResult_ThatWouldOverwriteTheSourceVideo_IsRefused()
+    {
+        Graph graph = Pipeline(out _, out OutputNode output, out _);
+        output.Folder = _folder; // the source's folder, the source's name, the source's extension
+        output.Format = ResultFormat.AviVideo;
+
+        Assert.Null(BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error));
+        Assert.Contains("overwrite the source video", error);
+    }
+
+    [Fact]
+    public async Task VideoResult_FromAnImageFolder_IsNamedAfterTheFolder()
+    {
+        string images = Directory.CreateDirectory(Path.Combine(_folder, "time lapse")).FullName;
+        for (int i = 0; i < 3; i++)
+        {
+            using var image = new Mat(30, 40, MatType.CV_8UC3, Scalar.All(60 * i));
+            ImageFile.Save(image, Path.Combine(images, $"t{i}.png"));
+        }
+        var graph = new Graph();
+        var source = graph.AddNode(new ImageFolderNode { Folder = images });
+        var output = graph.AddNode(new OutputNode { Folder = Path.Combine(_folder, "out"), Format = ResultFormat.AviVideo });
+        Assert.True(graph.Connect(source.Id, ImageFolderNode.OutputPort, output.Id, OutputNode.InputPort).IsSuccess);
+
+        BatchPlan plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error)!;
+        Assert.Null(error);
+        Assert.Equal("time lapse.avi", Path.GetFileName(plan.Video!.FilePath));
+        Assert.Equal(BatchPlan.ImageFolderFrameRate, plan.Video.FramesPerSecond);
+        await BatchRunner.RunAsync(plan);
+
+        List<Mat> frames = ReadVideo(plan.Video.FilePath);
+        Assert.Equal(3, frames.Count);
+        frames.ForEach(f => f.Dispose());
+    }
+
+    [PythonFact]
+    public async Task ExportedScript_WritesTheSameVideo_AsTheAppsBatch()
+    {
+        Graph graph = Pipeline(out _, out OutputNode output, out _);
+        output.Format = ResultFormat.MkvVideo;
+        BatchPlan plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out _)!;
+        await BatchRunner.RunAsync(plan);
+
+        string script = Path.Combine(_folder, "pipeline.py");
+        File.WriteAllText(script, PythonExporter.Export(graph, graph, [], NodeRegistry.CreateDefault()).Code);
+        string results = Path.Combine(_folder, "python");
+        (int exit, string printed) = PythonEnvironment.Run(PythonEnvironment.Executable!, [script, _video, "-o", results],
+            TimeSpan.FromMinutes(2));
+
+        Assert.True(exit == 0, printed);
+        string pythonVideo = Path.Combine(results, "clip.mkv");
+        Assert.True(File.Exists(pythonVideo), $"The script did not write clip.mkv. {printed}");
+        using (var capture = new VideoCapture(pythonVideo))
+        {
+            Assert.Equal(plan.Video!.FramesPerSecond, capture.Fps, 3);
+        }
+        List<Mat> app = ReadVideo(plan.Video!.FilePath);
+        List<Mat> python = ReadVideo(pythonVideo);
+        Assert.Equal(app.Count, python.Count);
+        for (int i = 0; i < app.Count; i++)
+        {
+            Assert.Equal(0, Cv2.Norm(app[i], python[i], NormTypes.INF));
+        }
+        app.Concat(python).ToList().ForEach(f => f.Dispose());
+    }
 }

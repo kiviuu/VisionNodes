@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 
 namespace VisionNodes.Core.Nodes.IO;
@@ -18,6 +19,60 @@ public enum OutputFormat
 
     [Description("Uncompressed.")]
     Bmp
+}
+
+/// <summary>
+/// What a batch run makes of the Output node's images: one file per image, or one video of all of them.
+/// </summary>
+/// <remarks>
+/// A separate enum from <see cref="OutputFormat"/>: that one is "an image file format" and is used by the Dataset node
+/// too, where a video makes no sense. The image members keep the names of OutputFormat, so projects saved before the
+/// video formats existed ("Png", "Jpeg"...) still load.
+/// </remarks>
+public enum ResultFormat
+{
+    [Description("One file per image. Lossless; the safe default (masks and labels keep exact values).")]
+    Png,
+
+    [Description("One file per image. Lossy (quality 95): small files for photos; never for masks you want to measure later.")]
+    Jpeg,
+
+    [Description("One file per image. Lossless, common in microscopy and scanning.")]
+    Tiff,
+
+    [Description("One file per image. Uncompressed.")]
+    Bmp,
+
+    [Description("One video of all results, in order (MPEG-4 .mp4): small, plays almost everywhere. Lossy.")]
+    Mp4Video,
+
+    [Description("One video of all results, in order (Motion JPEG .avi): nearly lossless, larger files.")]
+    AviVideo,
+
+    [Description("One video of all results, in order (FFV1 .mkv): lossless - exact pixel values. Plays in VLC / ffmpeg.")]
+    MkvVideo
+}
+
+public static class ResultFormats
+{
+    /// <summary>The image file format; null for a video.</summary>
+    public static OutputFormat? ToImageFormat(ResultFormat format) => format switch
+    {
+        ResultFormat.Png => OutputFormat.Png,
+        ResultFormat.Jpeg => OutputFormat.Jpeg,
+        ResultFormat.Tiff => OutputFormat.Tiff,
+        ResultFormat.Bmp => OutputFormat.Bmp,
+        _ => null
+    };
+
+    /// <summary>The video format; null for image files.</summary>
+    public static VideoFormat? ToVideoFormat(ResultFormat format) => format switch
+    {
+        ResultFormat.Mp4Video => VideoFormat.Mp4,
+        ResultFormat.AviVideo => VideoFormat.Avi,
+        ResultFormat.MkvVideo => VideoFormat.Mkv,
+        _ => null
+    };
 }
 
 /// <summary>
@@ -64,7 +119,8 @@ public sealed class OutputNode : Node
     private string? _folder;
 
     [Param("Batch: file name",
-        Description = "{name} = source file name without extension, {ext} = its extension, {index} = 1, 2, 3...")]
+        Description = "{name} = source file name without extension, {ext} = its extension, {index} = 1, 2, 3... " +
+                      "A video result: {name} = the source video's (or folder's) name.")]
     public string FileName
     {
         get => _fileName;
@@ -73,12 +129,22 @@ public sealed class OutputNode : Node
     private string _fileName = "{name}";
 
     [Param("Batch: format")]
-    public OutputFormat Format
+    public ResultFormat Format
     {
         get => _format;
         set => SetParameter(ref _format, value);
     }
-    private OutputFormat _format = OutputFormat.Png;
+    private ResultFormat _format = ResultFormat.Png;
+
+    [Param("Batch: frame rate", Min = 0, Max = 240,
+        Description = "Frames per second of a video result. 0 = automatic: a Video source's rate divided by its " +
+                      "'Every n-th frame' (the film plays at the real speed); 10 for an image folder.")]
+    public int FrameRate
+    {
+        get => _frameRate;
+        set => SetParameter(ref _frameRate, value);
+    }
+    private int _frameRate;
 
     [Param("Batch: measurements CSV",
         Description = "Also write measurements.csv into the folder: one row per image, one column per number in the graph.")]

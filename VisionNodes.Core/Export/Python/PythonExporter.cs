@@ -661,6 +661,11 @@ public static class PythonExporter
             {
                 WriteDatasetSetup(code, dataset);
             }
+            VideoFormat? videoResult = outputNode is null ? null : ResultFormats.ToVideoFormat(outputNode.Format);
+            if (videoResult is { } videoFormat)
+            {
+                WriteVideoResultSetup(code, outputNode!, videoFormat, batch, video);
+            }
             code.Line("for index, (stem, ext, label, image, frame, time) in enumerate(items, start=1):");
             code.Indent = 2;
             string Argument(Parameter p, int i) => p.Video is not null
@@ -690,10 +695,18 @@ public static class PythonExporter
             if (outputNode is not null)
             {
                 // The Output node's batch settings: file name pattern and format, as the app's batch run.
-                string extension = Batch.BatchPlan.ExtensionOf(outputNode.Format);
                 code.Line("if name == \"output\":");
-                code.Line("    if save_results:");
-                code.Line($"        _write_image(folder / (file_stem + {String(extension)}), value)");
+                if (videoResult is null)
+                {
+                    string extension = Batch.BatchPlan.ExtensionOf(ResultFormats.ToImageFormat(outputNode.Format)!.Value);
+                    code.Line("    if save_results:");
+                    code.Line($"        _write_image(folder / (file_stem + {String(extension)}), value)");
+                }
+                else
+                {
+                    code.Line("    if result_video is not None:");
+                    code.Line("        result_video.write(value)");
+                }
                 code.Line("elif isinstance(value, np.ndarray):");
             }
             else
@@ -720,6 +733,11 @@ public static class PythonExporter
             {
                 code.Line("dataset.finish()");
             }
+            if (videoResult is not null)
+            {
+                code.Line("if result_video is not None:");
+                code.Line("    result_video.close()  # finishes the file: a video that is not closed may not play");
+            }
             code.Line("if measurements:");
             _parts.Import("import csv");
             code.Line("    folder.mkdir(parents=True, exist_ok=True)");
@@ -728,6 +746,39 @@ public static class PythonExporter
             code.Line("        writer.writeheader()");
             code.Line("        writer.writerows(measurements)");
             return code;
+        }
+
+        /// <summary>
+        /// A video format on the Output node: the results go into one video, named and timed as the app's batch run does
+        /// it (BatchPlan.PlanVideo) - {name} = the source's name, the frame rate from the node or the source.
+        /// </summary>
+        private void WriteVideoResultSetup(CodeWriter code, OutputNode output, VideoFormat format, Parameter? batch, VideoNode? video)
+        {
+            _parts.UseHelper("_VideoResult");
+            code.Line("# The results as one video, in order (the Output node's format), as the app's batch run writes it.");
+            if (batch is null)
+            {
+                code.Line("source_stem, source_ext = \"result\", \"\"");
+            }
+            else
+            {
+                code.Line($"source = Path(args.{batch.Name})");
+                code.Line("source_stem = source.stem if source.is_file() else source.name");
+                code.Line("source_ext = source.suffix.lstrip(\".\") if source.is_file() else \"\"");
+            }
+            code.Line($"video_name = ({String(output.FileName)}.replace(\"{{name}}\", source_stem).replace(\"{{ext}}\", source_ext)");
+            code.Line("              .replace(\"{index}\", \"\").replace(\"{frame}\", \"\").strip())");
+            string fps = output.FrameRate > 0
+                ? Int(output.FrameRate)
+                : video is not null
+                    ? "(fps if fps > 0 else 25) / args.step"
+                    : Float(Batch.BatchPlan.ImageFolderFrameRate);
+            if (output.FrameRate <= 0 && video is not null)
+            {
+                code.Line("# The frame rate keeps the real speed: the video's own, divided by --step (every n-th frame kept).");
+            }
+            code.Line($"result_video = _VideoResult(folder / (video_name + {String(VideoFormats.Extension(format))}), " +
+                      $"{String(VideoFormats.FourCCText(format))}, {fps}) if save_results else None");
         }
 
         /// <summary>

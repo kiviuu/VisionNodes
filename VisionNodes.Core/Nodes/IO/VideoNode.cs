@@ -78,6 +78,16 @@ public sealed class VideoNode : Node
         return VideoFile.PlanFrames((int)capture.Get(VideoCaptureProperties.FrameCount), First, Last, Step);
     }
 
+    /// <summary>The video's frames per second as the file states it; 0 when it does not tell.</summary>
+    /// <exception cref="InvalidOperationException">No file selected.</exception>
+    /// <exception cref="InvalidDataException">The file is not a readable video.</exception>
+    public double ReadFrameRate()
+    {
+        using VideoCapture capture = VideoFile.Open(RequirePath());
+        double fps = capture.Fps;
+        return double.IsFinite(fps) && fps > 0 ? fps : 0;
+    }
+
     private string RequirePath() =>
         string.IsNullOrWhiteSpace(FilePath) ? throw new InvalidOperationException("No video selected.") : FilePath;
 
