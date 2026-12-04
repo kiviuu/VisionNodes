@@ -230,11 +230,12 @@ public sealed class PythonWorkerTests : IDisposable
     [PythonNodeFact]
     public void ARefusal_InTheNodesOwnCode_NamesNoLibrary()
     {
-        // The traceback already shows the user's line; the standard library in between is not "a library to blame".
+        // The traceback already shows the user's line; the standard library in between (socket.py) is not "a library
+        // to blame". (A socket, not webbrowser.open: without a browser - a CI runner - that one does nothing at all.)
         var error = Assert.Throws<PythonCodeException>(() => Run("""
-            import webbrowser
+            import socket
             def process(image):
-                webbrowser.open("https://example.com")
+                socket.create_connection(("example.com", 80), timeout=2)
             """));
         Assert.Contains("not allowed in a Python node.", error.Message);
         Assert.DoesNotContain("(in ", error.Message);
