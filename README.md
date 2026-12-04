@@ -339,9 +339,12 @@ VisionNodes/
 
 ## Roadmap
 
+* [ ] Video output: the processed frames written as a video file (a batch run over a video gives a film with the result drawn in)
+* [ ] Parameter sweep: run the batch for every combination of chosen parameter values and compare the numbers it gives
+* [ ] Autosave and recovery after a crash
 * [ ] Recording from the camera into a video file (then processed like any video)
 * [ ] Manual corrections in the exported Python script (today only the app's batch run applies them)
-* [ ] More example projects, screenshots in this README and documentation
+* [ ] Documentation
 * [ ] Code review and extensive manual testing before the first release
 * [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 
@@ -349,7 +352,7 @@ VisionNodes/
 
 * Command-line runner for saved projects (batch runs without the UI)
 * A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
-* Measuring a pipeline against ground truth (precision / recall / IoU) and parameter sweeps
+* Measuring a pipeline against ground truth (precision / recall / IoU)
 
 ## Third-party software
 

@@ -174,6 +174,22 @@ public sealed class DatasetTests : IDisposable
         Assert.Contains(result.Notes, n => n.Kind == PythonNoteKind.Warning && n.Message.Contains("1 images left out"));
     }
 
+    [Theory]
+    [InlineData(true, PythonNoteKind.Info, "the command line writes the data set")]
+    [InlineData(false, PythonNoteKind.Warning, "this script only counts the objects")]
+    public void PythonExport_SaysWhetherTheScriptWritesTheDataSet(bool commandLine, PythonNoteKind kind, string message)
+    {
+        Graph graph = Pipeline(_ => { });
+
+        PythonExportResult result = PythonExporter.Export(graph, graph, [], NodeRegistry.CreateDefault(),
+            new PythonExportOptions { IncludeCommandLine = commandLine });
+
+        // Only the command line writes it: without it, pipeline() alone just counts.
+        PythonExportNote note = Assert.Single(result.Notes, n => n.Message.StartsWith("Dataset:"));
+        Assert.Equal(kind, note.Kind);
+        Assert.Contains(message, note.Message);
+    }
+
     [Fact]
     public void Review_ComputesAnItem_AsTheBatchWould_WithoutTouchingTheGraph()
     {

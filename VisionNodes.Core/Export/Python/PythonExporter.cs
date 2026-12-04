@@ -433,11 +433,20 @@ public static class PythonExporter
             {
                 _notes.Add(new PendingNote(PythonNoteKind.MayDiffer, $"{title}: {why}", code, code.Count - context.Lines.Count + 1, code.Count));
             }
-            if (node is DatasetNode)
+            if (node is DatasetNode datasetNode)
             {
-                _notes.Add(new PendingNote(PythonNoteKind.Warning,
-                    $"{title}: the script only counts the objects - the data set (YOLO / COCO files) is written by the app's batch run.",
-                    code, code.Count - context.Lines.Count + 1, code.Count));
+                // The command line writes the data set from pipeline()'s "dataset" result - only when it is part of
+                // the script and this is the one active Dataset node of the pipeline (several: a warning of its own).
+                bool written = options.IncludeCommandLine && scope.IsPipeline && !datasetNode.IsBypassed
+                               && scope.Members.Count(m => m is DatasetNode { IsBypassed: false }) == 1;
+                _notes.Add(written
+                    ? new PendingNote(PythonNoteKind.Info,
+                        $"{title}: the command line writes the data set (--dataset) like the app's batch run; pipeline() returns what it needs.",
+                        code, code.Count - context.Lines.Count + 1, code.Count)
+                    : new PendingNote(PythonNoteKind.Warning,
+                        $"{title}: this script only counts the objects - the data set (YOLO / COCO files) is written by the " +
+                        "command line (export with it) or by the app's batch run.",
+                        code, code.Count - context.Lines.Count + 1, code.Count));
             }
         }
 
