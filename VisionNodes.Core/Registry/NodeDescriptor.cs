@@ -14,6 +14,7 @@ public sealed class NodeDescriptor
         Category = attribute.Category;
         Description = attribute.Description;
         IsHidden = attribute.Hidden;
+        IsExperimental = attribute.Experimental;
         Parameters = parameters;
         Pick = pick;
     }
@@ -30,6 +31,9 @@ public sealed class NodeDescriptor
 
     /// <summary>Created only by the editor (groups and their connection points), never offered for adding.</summary>
     public bool IsHidden { get; }
+
+    /// <summary>Not reliable yet (see <see cref="NodeAttribute.Experimental"/>): marked as such in the editor.</summary>
+    public bool IsExperimental { get; }
 
     /// <summary>Parameters in declaration order (the order of the UI panel).</summary>
     public IReadOnlyList<ParameterDescriptor> Parameters { get; }

@@ -41,7 +41,7 @@ public enum ColorOrder
 /// context, and there is one setup of Python per app (or command-line run), set at start.
 /// </para>
 /// </remarks>
-[Node("script.python", "Python", Category = "Scripting",
+[Node("script.python", "Python", Category = "Scripting", Experimental = true,
     Description = "Your own Python code (numpy, scikit-image) as a step: process() gets the inputs as arrays and returns the outputs. Runs isolated, and only after you approve the code.")]
 public sealed partial class PythonNode : Node
 {

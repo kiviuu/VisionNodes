@@ -113,6 +113,9 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// <summary>A Compare node: the node shows its "Open comparison" button.</summary>
     public bool IsCompare => Node is VisionNodes.Core.Nodes.Analysis.CompareNode;
 
+    /// <summary>The node type is not reliable yet: its header shows the experimental mark.</summary>
+    public bool IsExperimental => Descriptor.IsExperimental;
+
     /// <summary>A Python node: the node shows how its code is isolated (<see cref="Isolation"/>).</summary>
     public bool IsPython => Node is PythonNode;
 

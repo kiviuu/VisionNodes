@@ -219,7 +219,15 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <TextBlock Grid.Column="1" Text="{Binding DisplayName}" Margin="6,0" VerticalAlignment="Center" />
+                                <!--
+                                  Name + the experimental mark right after it. HorizontalAlignment="Left": the inner
+                                  grid is only as wide as its content, so the mark sits next to the name, not at the
+                                  far end of the column.
+                                -->
+                                <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="6,0" HorizontalAlignment="Left">
+                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" />
+                                    <Path Grid.Column="1" Classes="experimental" Margin="5,0,0,0" IsVisible="{Binding IsExperimental}" />
+                                </Grid>
                                 <ItemsControl Grid.Column="2" ItemsSource="{Binding Outputs}" VerticalAlignment="Center">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>

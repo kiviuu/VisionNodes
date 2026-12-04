@@ -61,5 +61,21 @@
         <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
         <!-- The code editor (AvaloniaEdit) of the Python node's editor window: its look for the Fluent theme. -->
         <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
+
+        <!--
+          The mark of an EXPERIMENTAL node (NodeDescriptor.IsExperimental): a small amber lab flask, the same in the
+          palette, quick add and on the node. Everything is in the style, so each place only writes
+          <Path Classes="experimental" IsVisible="{Binding IsExperimental}" />. One Geometry can be shared by any
+          number of Paths: it is only a shape, each Path draws it itself.
+        -->
+        <Style Selector="Path.experimental">
+            <Setter Property="Data" Value="M 3,0 L 7,0 L 7,1.2 L 6.2,1.2 L 6.2,4.4 L 9.8,10.5 C 10.3,11.3 9.8,12 8.9,12 L 1.1,12 C 0.2,12 -0.3,11.3 0.2,10.5 L 3.8,4.4 L 3.8,1.2 L 3,1.2 Z" />
+            <Setter Property="Fill" Value="#D29922" />
+            <Setter Property="Width" Value="9" />
+            <Setter Property="Height" Value="11" />
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="ToolTip.Tip" Value="Experimental: may cause problems. Its help page (F1) says what to watch out for." />
+        </Style>
     </Application.Styles>
 </Application>

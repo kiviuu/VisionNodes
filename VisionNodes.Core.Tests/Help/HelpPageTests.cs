@@ -106,6 +106,81 @@ public class HelpPageTests
     }
 
     [Fact]
+    public void Parse_Callouts_OfEveryKind_JoinTheirLines()
+    {
+        const string markdown = """
+            > [!CAUTION]
+            > Can **lose** data
+            > on a crash.
+
+            > [!WARNING]
+            > Slow.
+            > [!TIP]
+            > Use `Otsu`.
+            """;
+
+        Assert.Equal(
+            [
+                new HelpCallout(HelpCalloutKind.Danger, "Can **lose** data on a crash."), // markup stays for the view
+                new HelpCallout(HelpCalloutKind.Warning, "Slow."),
+                new HelpCallout(HelpCalloutKind.Success, "Use `Otsu`.") // a new marker starts a new box
+            ],
+            HelpPage.Parse(markdown));
+    }
+
+    [Theory]
+    [InlineData("DANGER", HelpCalloutKind.Danger)]
+    [InlineData("success", HelpCalloutKind.Success)] // the marker's case does not matter
+    public void Parse_Callout_AcceptsTheOtherNames(string marker, HelpCalloutKind kind)
+    {
+        Assert.Equal([new HelpCallout(kind, "Text.")], HelpPage.Parse($"> [!{marker}]\n> Text."));
+    }
+
+    [Fact]
+    public void Parse_Callout_EndsAtTheFirstLineWithoutAQuoteMark()
+    {
+        Assert.Equal(
+            [new HelpCallout(HelpCalloutKind.Warning, "Inside."), new HelpParagraph("Outside.")],
+            HelpPage.Parse("> [!WARNING]\n> Inside.\nOutside."));
+    }
+
+    [Fact]
+    public void Parse_PlainQuoteOrUnknownMarker_IsKeptAsText()
+    {
+        // Nothing is lost: an unknown kind (GitHub's NOTE) shows up as text - and the contract test below finds it.
+        Assert.Equal([new HelpParagraph("Just a quote.")], HelpPage.Parse("> Just a quote."));
+        Assert.Equal([new HelpParagraph("[!NOTE] Text.")], HelpPage.Parse("> [!NOTE]\n> Text."));
+    }
+
+    [Theory]
+    [MemberData(nameof(NodeIds))]
+    public void NoPage_HasAnUnknownCalloutMarker(string typeId)
+    {
+        IEnumerable<string> texts = HelpPage.Find(typeId)!.OfType<HelpParagraph>().Select(p => p.Text);
+
+        Assert.DoesNotContain(texts, text => text.Contains("[!", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(NodeIds))]
+    public void AnExperimentalNode_SaysSo_RightUnderItsTitle(string typeId)
+    {
+        NodeDescriptor node = NodeRegistry.CreateDefault().Find(typeId)!;
+        IReadOnlyList<HelpBlock> page = HelpPage.Find(typeId)!;
+
+        // The other way round too: a page must not call a node experimental when the editor does not mark it.
+        bool saysExperimental = page.Count > 1 && page[1] is HelpCallout { Kind: not HelpCalloutKind.Success } callout
+                                && callout.Text.StartsWith("**Experimental.**", StringComparison.Ordinal);
+        Assert.Equal(node.IsExperimental, saysExperimental);
+    }
+
+    [Fact]
+    public void ThePythonNode_IsExperimental()
+    {
+        Assert.True(NodeRegistry.CreateDefault().Find("script.python")!.IsExperimental);
+    }
+
+    [Fact]
     public void ParseInlines_BoldAndCode()
     {
         Assert.Equal(

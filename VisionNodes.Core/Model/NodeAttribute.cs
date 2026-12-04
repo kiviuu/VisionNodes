@@ -58,4 +58,10 @@ public sealed class NodeAttribute : Attribute
     /// parameters), because the editor and the project file treat them like any other node.
     /// </summary>
     public bool Hidden { get; set; }
+
+    /// <summary>
+    /// Works, but not reliably yet (may be slow, may misbehave, may change): the editor marks it in the palette, quick
+    /// add and on the node, and its help page starts with a box saying why (a contract test checks that).
+    /// </summary>
+    public bool Experimental { get; set; }
 }

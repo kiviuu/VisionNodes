@@ -56,6 +56,9 @@ public sealed class PaletteItemViewModel
 
     public string DisplayName => Saved?.Name ?? Descriptor.DisplayName;
 
+    /// <summary>Shows the experimental mark next to the name (a saved Python node is a Python node: marked too).</summary>
+    public bool IsExperimental => Descriptor.IsExperimental;
+
     /// <summary>The palette group it is listed in (quick add shows it next to the name).</summary>
     public string Category => Saved is null ? Descriptor.Category : SavedPythonNodesCategory;
 

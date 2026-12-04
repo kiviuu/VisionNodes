@@ -423,6 +423,7 @@
                                          Classes.bypassed="{Binding IsBypassStatus}"
                                          VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                <Path Classes="experimental" IsVisible="{Binding IsExperimental}" />
                             </StackPanel>
                         </DockPanel>
                     </nodes:Node.Header>
@@ -622,8 +623,11 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <TextBlock Grid.Column="1" Text="{Binding DisplayName}" Margin="6,0" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
+                                <!-- Name + the experimental mark (as in the palette); a long name is trimmed, the mark stays. -->
+                                <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="6,0" HorizontalAlignment="Left">
+                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Path Grid.Column="1" Classes="experimental" Margin="5,0,0,0" IsVisible="{Binding IsExperimental}" />
+                                </Grid>
                                 <TextBlock Grid.Column="2" Text="{Binding Category}" FontSize="11" Opacity="0.55"
                                            Margin="0,0,8,0" VerticalAlignment="Center" />
                                 <ItemsControl Grid.Column="3" ItemsSource="{Binding Outputs}" VerticalAlignment="Center">

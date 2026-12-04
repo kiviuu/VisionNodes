@@ -26,6 +26,27 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,10,0,0" />
         </Style>
+        <!--
+          Coloured boxes of the pages (HelpCallout). The colours are translucent, so the same ones read well on the
+          light and on the dark theme; the stripe is the full colour.
+        -->
+        <Style Selector="Border.callout">
+            <Setter Property="BorderThickness" Value="4,0,0,0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="12,8" />
+        </Style>
+        <Style Selector="Border.callout.danger">
+            <Setter Property="Background" Value="#26E5534B" />
+            <Setter Property="BorderBrush" Value="#E5534B" />
+        </Style>
+        <Style Selector="Border.callout.warning">
+            <Setter Property="Background" Value="#26D29922" />
+            <Setter Property="BorderBrush" Value="#D29922" />
+        </Style>
+        <Style Selector="Border.callout.success">
+            <Setter Property="Background" Value="#2657AB5A" />
+            <Setter Property="BorderBrush" Value="#57AB5A" />
+        </Style>
         <!-- Category rows of the topic list: small capitals-like headers that cannot be selected. -->
         <Style Selector="TextBlock.category">
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -68,7 +89,7 @@
 
                             <!--
                               The page: one item per block. No ItemTemplate - the DataTemplates below are chosen by
-                              the TYPE of each block (heading, paragraph, bullet, code, link), like the parameter editors.
+                              the TYPE of each block (heading, paragraph, bullet, code, box, link), like the parameter editors.
                             -->
                             <ItemsControl ItemsSource="{Binding Blocks}">
                                 <ItemsControl.ItemsPanel>
@@ -93,6 +114,16 @@
                                     <DataTemplate DataType="help:HelpCode">
                                         <Border Background="#18808080" CornerRadius="4" Padding="12,8">
                                             <TextBlock Text="{Binding Text}" FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono" />
+                                        </Border>
+                                    </DataTemplate>
+                                    <!--
+                                      A coloured box ("> [!WARNING]" in the .md): a stripe on the left and a faint
+                                      background of the same colour - the classes below pick the colour.
+                                    -->
+                                    <DataTemplate DataType="help:HelpCallout">
+                                        <Border Classes="callout" Classes.danger="{Binding IsDanger}"
+                                                Classes.warning="{Binding IsWarning}" Classes.success="{Binding IsSuccess}">
+                                            <TextBlock controls:InlineMarkup.Text="{Binding Text}" TextWrapping="Wrap" LineHeight="22" />
                                         </Border>
                                     </DataTemplate>
                                     <DataTemplate DataType="help:HelpLink">

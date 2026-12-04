@@ -1,5 +1,8 @@
 # Python
 
+> [!WARNING]
+> **Experimental.** This node may cause problems: some Python packages do not work under its security guard or in the sandbox (see **Libraries** below), a slow or hanging script slows the whole pipeline down, and its behaviour may still change in later versions. Keep a copy of your code outside the app.
+
 Runs your own Python code as a step of the pipeline - mainly to use scikit-image (or anything else numpy-based) next to the app's nodes. The code defines a function `process(...)`: its parameters are the node's inputs, what it returns are the node's outputs.
 
 Python code can do anything your user account can. It runs isolated and only after you approve it - read **Python nodes: security and risks** in this help before you start.
