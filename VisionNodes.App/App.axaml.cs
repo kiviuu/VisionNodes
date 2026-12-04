@@ -64,11 +64,17 @@ public partial class App : Application
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             PythonRuntime python = StartPythonRuntime(desktop);
             MainWindow window = CreateMainWindow(python);
+            var main = (MainViewModel)window.DataContext!;
+            AutosaveService? autosave = StartAutosave(desktop, main);
             AppLog.Info($"OpenCV {OpenCvSharp.Cv2.GetVersionString()} loaded");
             await minimum;
             desktop.MainWindow = window;
             window.Show();
             splash.Close();
+            if (autosave is not null)
+            {
+                await OfferRecoveryAsync(autosave, main);
+            }
         }
         catch (Exception ex)
         {
@@ -102,6 +108,37 @@ public partial class App : Application
             PythonSettingsViewModel.LogState(python);
         });
         return python;
+    }
+
+    /// <summary>
+    /// Backups of unsaved work, next to the other per-user data. Ended at a normal exit (the backup is deleted then);
+    /// a crash skips that, which is exactly how the next start knows there is something to recover.
+    /// </summary>
+    private static AutosaveService? StartAutosave(IClassicDesktopStyleApplicationLifetime desktop, MainViewModel main)
+    {
+        AutosaveService? autosave = AutosaveService.TryStart(main, Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Autosave"));
+        if (autosave is not null)
+        {
+            desktop.Exit += (_, _) => autosave.Dispose();
+        }
+        return autosave;
+    }
+
+    /// <summary>
+    /// After the main window is shown (the question needs an owner): the work an earlier run did not save. Its own
+    /// try/catch - a problem here must not end the app the way a failed start does (the catch above shuts down).
+    /// </summary>
+    private static async Task OfferRecoveryAsync(AutosaveService autosave, MainViewModel main)
+    {
+        try
+        {
+            await main.OfferRecoveryAsync(autosave.FindOrphaned());
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Offering the autosave backups failed", ex);
+        }
     }
 
     private static MainWindow CreateMainWindow(PythonRuntime python)

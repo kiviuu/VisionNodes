@@ -101,6 +101,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 * [x] Projects saved as JSON (`.vnproj`), with paths relative to the project file
 * [x] Recent projects
+* [x] Autosave of unsaved changes (a backup copy every 30 s) and recovery after an unexpected end
 * [x] Built-in templates (sharpening, saliency, fire candidates, object measurement, denoising comparison)
 * [x] Own templates: save a selection, insert, rename, replace, delete
 
@@ -341,7 +342,6 @@ VisionNodes/
 
 * [ ] Video output: the processed frames written as a video file (a batch run over a video gives a film with the result drawn in)
 * [ ] Parameter sweep: run the batch for every combination of chosen parameter values and compare the numbers it gives
-* [ ] Autosave and recovery after a crash
 * [ ] Recording from the camera into a video file (then processed like any video)
 * [ ] Manual corrections in the exported Python script (today only the app's batch run applies them)
 * [ ] Documentation

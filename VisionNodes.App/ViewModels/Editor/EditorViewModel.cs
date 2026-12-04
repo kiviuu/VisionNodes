@@ -318,15 +318,20 @@ public partial class EditorViewModel : ViewModelBase
     }
 
     /// <summary>Replaces the editor content with a loaded document. Returns warnings to show to the user.</summary>
+    /// <param name="projectDirectory">What relative paths in the document are relative to; null when they are absolute.</param>
+    /// <param name="markSaved">
+    /// False for a document that is not on disk as it is now (a recovered backup): it counts as unsaved from the start,
+    /// so "*" in the title and the "Save changes?" question remind the user to save it.
+    /// </param>
     /// <exception cref="System.IO.InvalidDataException">The document cannot be turned into a graph.</exception>
-    public IReadOnlyList<string> LoadDocument(GraphDocument document, string projectDirectory)
+    public IReadOnlyList<string> LoadDocument(GraphDocument document, string? projectDirectory, bool markSaved = true)
     {
         // FromDocument throws before anything is touched, so a broken file leaves the editor as it was.
         GraphLoadResult loaded = GraphSerializer.FromDocument(document, _registry, projectDirectory);
         var warnings = loaded.Warnings.ToList(); // ReplaceGraph may add its own (missing Output...)
         _viewports.Clear();
         ReplaceGraph(loaded, warnings);
-        _history.Reset(markSaved: true);
+        _history.Reset(markSaved);
         return warnings;
     }
 

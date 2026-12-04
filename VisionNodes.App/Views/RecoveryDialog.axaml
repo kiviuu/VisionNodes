@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="VisionNodes.App.Views.RecoveryDialog"
+        Title="Recover unsaved changes"
+        SizeToContent="WidthAndHeight"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <!--
+      Shown at the start when the last run did not end normally. Enter = Recover: the safe answer, it loses nothing.
+      Escape / X = Later: the backup stays and is offered again at the next start. Discard is the only answer that
+      deletes something, so it needs a deliberate click.
+    -->
+    <StackPanel Margin="20" Spacing="16" MaxWidth="460">
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Recover" IsDefault="True" Click="OnRecover" />
+            <Button Content="Discard" Click="OnDiscard"
+                    ToolTip.Tip="Delete the backup for good. The project file itself is not touched." />
+            <Button Content="Later" IsCancel="True" Click="OnLater"
+                    ToolTip.Tip="Keep the backup and ask again at the next start." />
+        </StackPanel>
+    </StackPanel>
+</Window>

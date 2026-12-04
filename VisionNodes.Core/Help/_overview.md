@@ -21,6 +21,7 @@ Build an image processing pipeline from nodes: every node takes data from its in
 - The time in the corner of a node is how long it took to compute; nodes taking 100 ms or more are highlighted.
 - **Experimental nodes** (Python, Camera) carry a small amber flask in the palette, in the search and on the node: they work, but may cause problems. The box at the top of their help page says which.
 - A changed parameter shows a reset button next to it: one click brings back the default value.
+- **Autosave**: while the project has unsaved changes, a backup copy of it is written every 30 seconds - to the app's own folder, never over your project file. If VisionNodes ends unexpectedly (a crash, a power cut), the next start offers the unsaved changes back: **Recover** opens them (still unsaved - save to keep them), **Discard** deletes the backup, **Later** asks again at the next start. Saving, a new or an opened project, and a normal exit delete the backup.
 - **Log file**: errors are written to a log file, one per day, the last 14 days kept (on this computer only - nothing is sent anywhere). Help > Open log folder shows them, e.g. to attach one to a bug report.
 
 ## Frames

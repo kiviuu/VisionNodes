@@ -245,6 +245,79 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    // ---- recovery after an unexpected end ----
+
+    /// <summary>
+    /// At the start: offers the backups that runs of the app which did not end normally left behind, newest first.
+    /// At most one is recovered (there is one editor); after that, or after "Later", the rest stay for the next start.
+    /// </summary>
+    /// <remarks>Takes over the backups: each is deleted (recovered / discarded) or released (kept for later).</remarks>
+    public async Task OfferRecoveryAsync(IReadOnlyList<AutosaveBackup> backups)
+    {
+        int next = 0;
+        try
+        {
+            while (next < backups.Count)
+            {
+                AutosaveBackup backup = backups[next++];
+                RecoveryChoice choice = await _messages.AskRecoverAsync(backup.OriginalPath, backup.SavedAt);
+                if (choice == RecoveryChoice.Discard)
+                {
+                    backup.Delete();
+                    continue; // an older one may still be worth having
+                }
+                if (choice == RecoveryChoice.Recover)
+                {
+                    await RecoverAsync(backup);
+                }
+                else
+                {
+                    backup.Dispose(); // Later
+                }
+                return;
+            }
+        }
+        finally
+        {
+            // Whatever was not asked about (one was recovered, "Later", or an exception): offered again next time.
+            for (int i = next; i < backups.Count; i++)
+            {
+                backups[i].Dispose();
+            }
+        }
+    }
+
+    private async Task RecoverAsync(AutosaveBackup backup)
+    {
+        try
+        {
+            // Absolute paths (no project folder) and NOT marked as saved: the recovered state exists only in the
+            // backup, so the title gets its "*" and closing asks "Save changes?" - until the user saves it.
+            GraphDocument document = await backup.LoadAsync();
+            IReadOnlyList<string> warnings = Editor.LoadDocument(document, projectDirectory: null, markSaved: false);
+            ProjectPath = backup.OriginalPath; // Save writes to the original project file (Untitled: asks where)
+            backup.Delete(); // it is in the editor now; this session makes its own backups from here on
+            Editor.StatusText = "Recovered the unsaved changes - save the project to keep them."
+                                + (warnings.Count == 0 ? "" : $" {warnings.Count} warning(s): {string.Join(" ", warnings)}");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException
+                                       or UnauthorizedAccessException)
+        {
+            // Damaged: it never will open, so do not offer it again. Written by a newer version (NotSupported) or
+            // unreadable right now (IO): keep it, a later start may succeed.
+            if (ex is InvalidDataException)
+            {
+                backup.Delete();
+            }
+            else
+            {
+                backup.Dispose();
+            }
+            Editor.StatusText = $"Cannot recover the unsaved changes: {ex.Message}";
+            AppLog.Warning("Recovering an autosave backup failed", ex);
+        }
+    }
+
     // ---- recent projects ----
 
     /// <summary>File > Open recent: one menu entry per remembered project, newest first.</summary>

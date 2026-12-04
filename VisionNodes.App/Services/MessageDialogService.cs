@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using VisionNodes.App.Views;
@@ -16,5 +17,12 @@ public sealed class MessageDialogService(Window owner) : IMessageDialogService
         var dialog = new SaveChangesDialog(documentName);
         UnsavedChangesChoice? choice = await dialog.ShowDialog<UnsavedChangesChoice?>(owner);
         return choice ?? UnsavedChangesChoice.Cancel;
+    }
+
+    public async Task<RecoveryChoice> AskRecoverAsync(string? projectPath, DateTime savedAt)
+    {
+        // Closed with the X: null - the same as "Later", the answer that loses nothing.
+        RecoveryChoice? choice = await new RecoveryDialog(projectPath, savedAt).ShowDialog<RecoveryChoice?>(owner);
+        return choice ?? RecoveryChoice.Later;
     }
 }
