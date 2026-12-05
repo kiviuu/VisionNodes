@@ -1,4 +1,5 @@
 using VisionNodes.Core.Scripting;
+using VisionNodes.Core.Tests.Export;
 
 namespace VisionNodes.Core.Tests.Scripting;
 
@@ -45,5 +46,39 @@ public sealed class PythonPackagesTests
             PythonPackages.Arguments(["packaging"], ignoreInstalled: true));
         Assert.Throws<ArgumentException>(() => PythonPackages.Arguments(["--user"], ignoreInstalled: false));
         Assert.Throws<ArgumentException>(() => PythonPackages.Arguments([], ignoreInstalled: false));
+    }
+
+    [Fact]
+    public void Upgrade_IsAFixedOption_BeforeTheNames()
+    {
+        Assert.Equal(["-m", "pip", "install", "--disable-pip-version-check", "--upgrade", "matplotlib", "scipy"],
+            PythonPackages.Arguments(["matplotlib", "scipy"], ignoreInstalled: false, upgrade: true));
+        var python = new PythonInterpreter("C:/Py/python.exe", "C:/Py/python.exe", [], "3.12.3", "2.3.5", null);
+        Assert.EndsWith("-m pip install --upgrade matplotlib", PythonPackages.Command(python, ["matplotlib"], ignoreInstalled: false, upgrade: true));
+    }
+
+    [Fact]
+    public void TheReadyMadeSets_ArePlainNames_WithoutASecondOpenCV()
+    {
+        foreach (PythonPackageSet set in PythonPackageSets.All)
+        {
+            Assert.Equal(set.Packages, PythonPackages.Parse(string.Join(" ", set.Packages)));
+            // Ultralytics brings opencv-python; another OpenCV package in the same environment breaks cv2.
+            Assert.DoesNotContain(set.Packages, p => p.StartsWith("opencv", StringComparison.OrdinalIgnoreCase));
+        }
+        Assert.Contains("ultralytics", PythonPackageSets.Training.Packages);
+    }
+
+    /// <summary>The tests' Python has numpy (the Python export needs it) and certainly not a package of this name.</summary>
+    [PythonFact]
+    public async Task Versions_AreRead_FromTheMetadata()
+    {
+        var python = new PythonInterpreter(PythonEnvironment.Executable!, PythonEnvironment.Executable!, [], "3", null, null);
+
+        IReadOnlyDictionary<string, string?> versions = await PythonPackageSets.VersionsAsync(python,
+            ["numpy", "visionnodes-no-such-package"], CancellationToken.None);
+
+        Assert.Matches(@"^\d+\.\d+", versions["numpy"]);
+        Assert.Null(versions["visionnodes-no-such-package"]);
     }
 }

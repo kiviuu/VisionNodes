@@ -147,7 +147,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Preview of exactly what will be written
 * [x] Review window (Review annotations... in the Dataset node's parameters or right-click menu): correct what the pipeline found image by image - remove, re-class, move, resize or add boxes, leave bad frames out; corrections are stored in the project and written by the batch run (also into the augmented copies)
 * [x] Repeated runs add to the same data set without duplicates between train and val
-* [x] Training a YOLO model on the data set (experimental; Train model... in the Dataset node's menu): detection (boxes), segmentation (polygons) or classification (class folders), YOLO11 n - x, epochs, image size, device; Ultralytics in your own Python (you install it), progress per epoch with mAP, stop with the best weights kept, export to ONNX and into a YOLO detector / segmentation / classifier node in one click
+* [x] Training a YOLO model on the data set (experimental; Train model... in the Dataset node's menu): detection (boxes), segmentation (polygons) or classification (class folders), YOLO11 n - x, epochs, image size, device; Ultralytics in your own Python (installed with one click), a check of the packages it trains with and a Fix button for one that does not load (e.g. built for another NumPy), progress per epoch with mAP, stop with the best weights kept, export to ONNX and into a YOLO detector / segmentation / classifier node in one click
 
 <p align="center">
   <img src="examples/nuclei/nuclei-docs-images/review-annotations.png"
@@ -184,7 +184,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Every Python node shows its isolation: a shield in the colour of the sandbox's strength, with what it protects
 * [x] Code from projects, templates or the clipboard runs only after it is reviewed and approved (by its SHA-256)
 * [x] Tools > Python nodes: the notice about the risks, interpreters found automatically (without running them), the sandbox
-* [x] Installing missing packages from the app (pip, after confirming the exact command; plain package names only)
+* [x] Installing missing packages from the app (pip, after confirming the exact command; plain package names only); ready-made sets (Python nodes, model training, extras for your own code) with what is installed of each, and Update (pip --upgrade)
 * [x] Popular libraries checked under the guard by the tests (scipy, scikit-image, Pillow, imageio, tifffile, OpenCV, matplotlib, pandas, networkx, parts of scikit-learn) - the help page lists what works
 * [x] Missing packages found before the code runs (the node reads its imports) or after a run stops on one (also a dependency, e.g. pandas -> python-dateutil): "Not installed: ...", with Install...
 * [x] Exported to Python with the same conversions as in the app (golden-tested); the code is a readable block at the top of the script

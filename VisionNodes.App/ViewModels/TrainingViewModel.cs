@@ -143,6 +143,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
         CancellationToken token = _checking.Token;
         UltralyticsReady = false;
         CanInstall = false;
+        CanFix = false;
         if (Interpreter is not { } interpreter)
         {
             PythonText = _python?.InterpreterError is { } error
@@ -161,8 +162,11 @@ public sealed partial class TrainingViewModel : ViewModelBase
                 return;
             }
             UltralyticsReady = check.Ready;
-            // "Install..." only when it is missing; a broken package is fixed with the command shown (it needs --upgrade).
-            CanInstall = check.Version is null && check.ImportError?.StartsWith("ModuleNotFoundError", StringComparison.Ordinal) != false;
+            bool missing = check.Version is null && check.ImportError?.StartsWith("ModuleNotFoundError", StringComparison.Ordinal) != false;
+            // Not installed -> Install; installed but not loading -> Fix (pip --upgrade of the packages that fail).
+            _fixPackages = missing ? [] : check.Version is null ? ["ultralytics"] : check.Broken.Select(b => b.Package).ToList();
+            CanInstall = missing;
+            CanFix = _fixPackages.Count > 0;
             UltralyticsText = YoloTraining.Advice(check, interpreter) ?? $"Ultralytics {check.Version}";
         }
         catch (OperationCanceledException)
@@ -175,9 +179,109 @@ public sealed partial class TrainingViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Tools > Python nodes with "ultralytics" in its Install box (pip runs after the user confirms).</summary>
+    /// <summary>Shows the "Fix" button: installed packages do not load (named in UltralyticsText).</summary>
+    [ObservableProperty]
+    public partial bool CanFix { get; set; }
+
+    /// <summary>pip is running (Install or Fix): its output goes to the log.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    public partial bool IsInstalling { get; set; }
+
+    /// <summary>Asks yes / no (title, message, confirm button) over the window - set by the window service.</summary>
+    public Func<string, string, string, Task<bool>>? Confirm { get; set; }
+
+    private IReadOnlyList<string> _fixPackages = [];
+    private CancellationTokenSource? _installing;
+
+    /// <summary>
+    /// Installs Ultralytics into the interpreter (after the user confirmed the pip command). A Python the system
+    /// manages (PEP 668) refuses pip: then Tools > Python nodes, which shows how to make a venv.
+    /// </summary>
     [RelayCommand]
-    private void InstallUltralytics() => _openPythonSettings();
+    private Task InstallUltralyticsAsync()
+    {
+        if (Interpreter is { ExternallyManaged: true })
+        {
+            _openPythonSettings();
+            return Task.CompletedTask;
+        }
+        return RunPipAsync(["ultralytics"], upgrade: false);
+    }
+
+    /// <summary>Updates the packages that do not load (e.g. matplotlib built for NumPy 1.x) - after a confirmation.</summary>
+    [RelayCommand]
+    private Task FixPackagesAsync()
+    {
+        if (Interpreter is { ExternallyManaged: true })
+        {
+            _openPythonSettings();
+            return Task.CompletedTask;
+        }
+        return RunPipAsync(_fixPackages, upgrade: true);
+    }
+
+    /// <summary>
+    /// pip in the interpreter - the same as Install in Tools > Python nodes: only after the user confirmed the exact
+    /// command (it downloads from the internet and runs outside the sandbox), its output in the log, then a new check.
+    /// </summary>
+    private async Task RunPipAsync(IReadOnlyList<string> packages, bool upgrade)
+    {
+        if (Interpreter is not { } python || packages.Count == 0 || IsInstalling || StartCommand.IsRunning || Confirm is null)
+        {
+            return;
+        }
+        string command = PythonPackages.Command(python, packages, ignoreInstalled: false, upgrade);
+        bool agreed = await Confirm(upgrade ? "Update Python packages" : "Install Python packages",
+            $"pip will download {string.Join(", ", packages)} from the internet (PyPI) and " +
+            (upgrade ? "replace the installed version by the newest one " : "install it ") +
+            $"in this interpreter:{Environment.NewLine}{python.Path}{Environment.NewLine}{Environment.NewLine}" +
+            "Like typing the command in a terminal: it runs outside the sandbox of Python nodes, and installing a package may run " +
+            $"that package's own code.{Environment.NewLine}{Environment.NewLine}{command}",
+            upgrade ? "Update" : "Install");
+        if (!agreed)
+        {
+            return;
+        }
+        AppLog.Info($"Training: pip {(upgrade ? "--upgrade " : "")}{string.Join(" ", packages)} into {python.Path}");
+        IsInstalling = true;
+        CanFix = false;
+        CanInstall = false;
+        UltralyticsText = $"Installing {string.Join(", ", packages)}... (pip's output is in the log below)";
+        AddLog($"--- {command} ---");
+        _installing = new CancellationTokenSource();
+        // Created here, on the UI thread: pip's lines arrive on other threads and are posted back.
+        var output = new Progress<string>(AddLog);
+        try
+        {
+            int exit = await PythonPackages.InstallAsync(python, packages, ignoreInstalled: false, output, _installing.Token, upgrade);
+            AddLog(exit == 0 ? "--- pip: done ---" : $"--- pip stopped with exit code {exit}: see above ---");
+        }
+        catch (OperationCanceledException)
+        {
+            AddLog("--- pip was stopped ---");
+        }
+        catch (InvalidOperationException ex)
+        {
+            AddLog(ex.Message);
+        }
+        finally
+        {
+            _installing.Dispose();
+            _installing = null;
+            IsInstalling = false;
+        }
+        // The runtime examines the interpreter again (Python nodes see the new packages too) - slow, so not on the UI
+        // thread; its Changed event then runs the check of this window again.
+        if (_python is { } runtime)
+        {
+            await Task.Run(runtime.Recheck);
+        }
+        else
+        {
+            await CheckPythonAsync();
+        }
+    }
 
     // ---- settings ----
 
@@ -254,7 +358,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(ExportWeightsCommand))]
     public partial string? LeftWeights { get; set; }
 
-    private bool CanStart() => DatasetProblem is null && UltralyticsReady && !StartCommand.IsRunning && !ExportWeightsCommand.IsRunning;
+    private bool CanStart() => DatasetProblem is null && UltralyticsReady && !IsInstalling && !StartCommand.IsRunning && !ExportWeightsCommand.IsRunning;
 
     [RelayCommand(CanExecute = nameof(CanStart), IncludeCancelCommand = true)]
     private async Task StartAsync(CancellationToken cancellationToken)
@@ -335,6 +439,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
             StartCommand.Cancel();
         }
         _checking?.Cancel();
+        _installing?.Cancel();
         if (_python is not null)
         {
             _python.Changed -= OnPythonChanged;

@@ -30,6 +30,10 @@ public sealed class TrainingWindowService(Window owner) : ITrainingWindowService
     public void Show(TrainingViewModel viewModel)
     {
         _window = new TrainingWindow { DataContext = viewModel };
+        TrainingWindow window = _window;
+        // The confirmation of a pip command appears over THIS window (not behind it, over the main window).
+        viewModel.Confirm = async (title, message, confirmText) =>
+            await new ConfirmDialog(title, message, confirmText).ShowDialog<bool?>(window) == true;
         _window.Closed += (_, _) => _window = null;
         _window.Show(owner);
     }

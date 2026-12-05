@@ -25,8 +25,12 @@
             <!-- Buttons on the right, the text takes the rest and wraps (a fix advice with a pip command is long). -->
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="8,0,0,0">
-                    <Button Content="Install..." Command="{Binding InstallUltralyticsCommand}" IsVisible="{Binding CanInstall}"
-                            ToolTip.Tip="Opens Tools > Python nodes with 'ultralytics' ready to install - pip runs after you confirm its command" />
+                    <Button Content="Install" Command="{Binding InstallUltralyticsCommand}" IsVisible="{Binding CanInstall}"
+                            IsEnabled="{Binding !IsInstalling}"
+                            ToolTip.Tip="Installs Ultralytics (with PyTorch: a few GB) into this Python with pip - after you confirm the exact command" />
+                    <Button Content="Fix" Command="{Binding FixPackagesCommand}" IsVisible="{Binding CanFix}"
+                            IsEnabled="{Binding !IsInstalling}" Classes="accent"
+                            ToolTip.Tip="Updates the packages named on the left to their newest version with pip - after you confirm the exact command" />
                     <Button Content="Check again" Command="{Binding CheckPythonCommand}"
                             ToolTip.Tip="After installing or updating packages, or choosing another Python" />
                 </StackPanel>

@@ -292,8 +292,8 @@ public static class YoloTraining
         if (check.Version is null)
         {
             return check.ImportError is { } error && !error.StartsWith("ModuleNotFoundError", StringComparison.Ordinal)
-                ? $"Ultralytics is installed but does not load ({error}). Reinstalling it usually helps: {python.PipCommand("--upgrade ultralytics")}"
-                : "Ultralytics is not installed in this Python. Install it (it brings PyTorch - a few GB): pip install ultralytics";
+                ? $"Ultralytics is installed but does not load ({error}). Fix updates it - the same as this command:\n{python.PipCommand("--upgrade ultralytics")}"
+                : "Ultralytics is not installed in this Python. Install puts it there (with PyTorch - a few GB) - the same as: pip install ultralytics";
         }
         if (check.Broken.Count == 0)
         {
@@ -304,9 +304,9 @@ public static class YoloTraining
         bool numpy = check.Broken.Any(b => IsNumPyMismatch(b.Error));
         return numpy
             ? $"Ultralytics {check.Version} is installed, but {names} was built for another NumPy version than the one in this " +
-              $"Python, so training would stop with \"numpy.core.multiarray failed to import\". Update it, then Check again:\n{command}"
+              $"Python, so training would stop with \"numpy.core.multiarray failed to import\". Fix updates it - the same as this command:\n{command}"
             : $"Ultralytics {check.Version} is installed, but {names} does not load ({check.Broken[0].Error}). " +
-              $"Reinstalling usually helps, then Check again:\n{command}";
+              $"Fix updates it - the same as this command:\n{command}";
     }
 
     /// <summary>The errors of a package compiled against another major version of NumPy (1.x vs 2.x).</summary>

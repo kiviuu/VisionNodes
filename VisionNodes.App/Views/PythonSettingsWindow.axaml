@@ -118,6 +118,35 @@
                             <TextBox Text="{Binding PackagesToInstall, Mode=TwoWay}" Classes="code"
                                      PlaceholderText="Packages to install, e.g. scikit-image scikit-learn" />
                         </DockPanel>
+                        <CheckBox IsChecked="{Binding UpgradePackages}"
+                                  ToolTip.Tip="pip --upgrade: also the fix for a package that does not fit the installed NumPy ('numpy.core.multiarray failed to import')">
+                            <TextBlock Text="Update: replace installed packages by their newest version" TextWrapping="Wrap" />
+                        </CheckBox>
+
+                        <!-- Ready-made sets: tick, then one button. They only fill the box above and press Install (same confirmation). -->
+                        <TextBlock Text="Ready-made sets" FontWeight="SemiBold" Margin="0,6,0,0" />
+                        <ItemsControl ItemsSource="{Binding PackageSets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PackageSetViewModel">
+                                    <CheckBox IsChecked="{Binding IsSelected}" Margin="0,2" VerticalContentAlignment="Top">
+                                        <StackPanel Spacing="1">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Packages}" FontSize="12" Opacity="0.8" VerticalAlignment="Center"
+                                                           FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="12" Opacity="0.75" />
+                                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="12" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Install the ticked sets" Command="{Binding InstallSetsCommand}"
+                                ToolTip.Tip="Puts their packages into the box above and runs Install: you confirm the exact pip command first" />
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                                   Text="Everything installed here can be used by the code of Python nodes - install what you need, not everything." />
+
                         <TextBox Text="{Binding InstallOutput, Mode=OneWay}" IsVisible="{Binding HasInstallOutput}" Classes="code"
                                  IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="220" CaretIndex="{Binding InstallOutput.Length, Mode=OneWay}" />
                     </StackPanel>
