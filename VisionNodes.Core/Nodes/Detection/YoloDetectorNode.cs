@@ -7,7 +7,7 @@ using VisionNodes.Core.Model;
 
 namespace VisionNodes.Core.Nodes.Detection;
 
-[Node("detection.yolo", "YOLO detector", Category = "Detection",
+[Node("detection.yolo", "YOLO detector", Category = "Detection", Experimental = true,
     Description = "Finds objects with a YOLO model (an ONNX file - e.g. one trained on a data set made here): a box, a class and a confidence for each.")]
 public sealed class YoloDetectorNode : Node, ITableProducer
 {
@@ -83,7 +83,8 @@ public sealed class YoloDetectorNode : Node, ITableProducer
             {
                 "detect" => " Use the YOLO detector for it.",
                 "segment" => " Use YOLO segmentation for it (or the YOLO detector for its boxes).",
-                _ => " Detection and segmentation models are supported."
+                "classify" => " Use the YOLO classifier for it.",
+                _ => " Detection, segmentation and classification models are supported."
             };
             throw new InvalidOperationException($"This is a '{task}' model.{hint}");
         }

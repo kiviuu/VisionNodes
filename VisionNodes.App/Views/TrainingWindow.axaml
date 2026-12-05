@@ -31,6 +31,8 @@
             </StackPanel>
             <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
                        Text="Runs Ultralytics (AGPL-3.0, installed by you) in your Python, outside the Python nodes' sandbox: it uses the graphics card and the first run downloads the pretrained weights (internet)." />
+            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#FB8C00"
+                       Text="Experimental: not yet tested with many real trainings. Keep the run folders - their weights can be exported again." />
 
             <TextBlock Text="Settings" FontWeight="SemiBold" Margin="0,6,0,0" />
             <Grid ColumnDefinitions="Auto,*,24,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" IsEnabled="{Binding !StartCommand.IsRunning}">
@@ -94,34 +96,42 @@
         </StackPanel>
 
         <Grid RowDefinitions="Auto,150,Auto,*" Margin="0,8,0,0">
-            <!-- Epochs: what the validation says after each one. mAP50 = how well the boxes find the objects (0..1). -->
-            <Grid ColumnDefinitions="60,90,90,90,90,90,90" Margin="4,0">
-                <TextBlock Text="Epoch" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="1" Text="mAP50" FontWeight="SemiBold"
-                           ToolTip.Tip="Mean average precision at IoU 0.5: how well the model finds the objects of the validation images (0..1, higher = better)" />
-                <TextBlock Grid.Column="2" Text="mAP50-95" FontWeight="SemiBold"
-                           ToolTip.Tip="The same, averaged over stricter box overlaps (IoU 0.5 to 0.95): also how exact the boxes are" />
-                <TextBlock Grid.Column="3" Text="Mask mAP50" FontWeight="SemiBold"
-                           ToolTip.Tip="Segmentation models: the same for the outlines (masks) instead of the boxes" />
-                <TextBlock Grid.Column="4" Text="Precision" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="5" Text="Recall" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="6" Text="Box loss" FontWeight="SemiBold"
-                           ToolTip.Tip="Training error of the boxes: should go down" />
-            </Grid>
+            <!-- Epochs: what the validation says after each one. The columns depend on the task (VM Columns). -->
+            <StackPanel Orientation="Horizontal" Margin="4,0">
+                <TextBlock Text="Epoch" FontWeight="SemiBold" Width="60" />
+                <ItemsControl ItemsSource="{Binding Columns}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TrainingColumn">
+                            <TextBlock Text="{Binding Header}" ToolTip.Tip="{Binding Tip}" FontWeight="SemiBold" Width="90" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
             <Border Grid.Row="1" BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Margin="0,4,0,0">
                 <ScrollViewer>
                     <ItemsControl ItemsSource="{Binding EpochRows}" Margin="4,2">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:TrainingEpochRow">
-                                <Grid ColumnDefinitions="60,90,90,90,90,90,90">
-                                    <TextBlock Text="{Binding Epoch}" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Map50}" />
-                                    <TextBlock Grid.Column="2" Text="{Binding Map5095}" />
-                                    <TextBlock Grid.Column="3" Text="{Binding MaskMap50}" />
-                                    <TextBlock Grid.Column="4" Text="{Binding Precision}" />
-                                    <TextBlock Grid.Column="5" Text="{Binding Recall}" />
-                                    <TextBlock Grid.Column="6" Text="{Binding BoxLoss}" />
-                                </Grid>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Epoch}" Width="60" />
+                                    <ItemsControl ItemsSource="{Binding Values}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <TextBlock Text="{Binding}" Width="90" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

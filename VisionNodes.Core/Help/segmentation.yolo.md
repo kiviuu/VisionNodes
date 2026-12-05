@@ -1,5 +1,8 @@
 # YOLO segmentation
 
+> [!WARNING]
+> **Experimental.** Not yet tested with many real models: results and speed (the model runs on the processor) depend on the model and its export, and the node may still change in later versions. Check what it finds - e.g. with Ground truth + Evaluate segmentation - before relying on it.
+
 Finds objects and their exact outlines with a YOLO segmentation model (an ONNX file). Every object gets a box, a class, a confidence - and a mask of its own pixels, so touching objects stay apart.
 
 ## How it works

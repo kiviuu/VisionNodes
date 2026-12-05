@@ -58,6 +58,15 @@ internal sealed class DatasetWriter
     public static DatasetWriter Open(DatasetExport dataset)
     {
         var writer = new DatasetWriter(dataset);
+        if (dataset.Format == DatasetFormat.Classification)
+        {
+            // train/<class>/, val/<class>/: the class folders are made when their first image is written.
+            foreach (string split in Splits)
+            {
+                Directory.CreateDirectory(Path.Combine(dataset.Folder, split));
+            }
+            return writer;
+        }
         foreach (string split in Splits)
         {
             Directory.CreateDirectory(Path.Combine(dataset.Folder, "images", split));
@@ -114,6 +123,10 @@ internal sealed class DatasetWriter
         string split = dataset.SplitOf(item);
         string stem = DatasetExport.StemOf(item);
         ItemCorrection? correction = dataset.Corrections.Find(stem);
+        if (dataset.Format == DatasetFormat.Classification)
+        {
+            return WriteClassified(dataset, item, split, stem, correction, image, labels, jpegQuality);
+        }
         // Left out by the user: also what an earlier run wrote of it goes (with no image path to keep).
         RemoveEarlierFiles(dataset, stem, correction is { Excluded: true } ? "" : dataset.ImagePath(item));
         if (correction is { Excluded: true })
@@ -146,6 +159,93 @@ internal sealed class DatasetWriter
             }
         }
         return entries;
+    }
+
+    /// <summary>
+    /// Classification: the image (and its augmented copies) into the folder of its class - the class with the most
+    /// object pixels, after the user's corrections, or the background class. The copies keep the original's class:
+    /// a flipped picture of fire is still fire, even when the shift moved a small object out of it.
+    /// </summary>
+    private static IReadOnlyList<DatasetEntry> WriteClassified(DatasetExport dataset, BatchItem item, string split, string stem,
+        ItemCorrection? correction, Mat image, IReadOnlyList<Mat?> labels, int jpegQuality)
+    {
+        if (correction is { Excluded: true })
+        {
+            RemoveEarlierClassified(dataset, stem, "");
+            return [];
+        }
+        using LabelLayers layers = AnnotationCorrections.Apply(labels, correction, image.Size());
+        string? imageClass = DatasetNode.ImageClass(Annotations.Extract(layers.Maps, layers.Classes, polygons: false),
+            dataset.Classes, dataset.Background);
+        if (imageClass is null)
+        {
+            RemoveEarlierClassified(dataset, stem, ""); // no objects and no background class: not in the data set
+            return [];
+        }
+        string imagePath = dataset.ImagePath(item, imageClass);
+        RemoveEarlierClassified(dataset, stem, imagePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
+        ImageFile.Save(image, imagePath, jpegQuality);
+        var entries = new List<DatasetEntry> { new(item.Index, 0, split, Path.GetFileName(imagePath), image.Width, image.Height, []) };
+        if (split == DatasetExport.Train && dataset.Augment is { } settings)
+        {
+            for (int copy = 1; copy <= dataset.Copies; copy++)
+            {
+                (Mat augmented, IReadOnlyList<Mat?> moved) =
+                    Augmentation.Apply(image, layers.Maps, settings, CopySeed(dataset.Seed, item.Index, copy));
+                try
+                {
+                    string copyPath = Path.Combine(Path.GetDirectoryName(imagePath)!,
+                        DatasetExport.CopyStem(stem, copy) + BatchPlan.ExtensionOf(dataset.ImageFormat));
+                    ImageFile.Save(augmented, copyPath, jpegQuality);
+                    entries.Add(new DatasetEntry(item.Index, copy, split, Path.GetFileName(copyPath), augmented.Width, augmented.Height, []));
+                }
+                finally
+                {
+                    augmented.Dispose();
+                    foreach (Mat? map in moved)
+                    {
+                        map?.Dispose();
+                    }
+                }
+            }
+        }
+        return entries;
+    }
+
+    /// <summary>
+    /// Classification: what an earlier run left of this item in ANY class folder of both splits - its class may
+    /// have changed (another threshold, a correction) - and its old augmented copies; <paramref name="keep"/> stays.
+    /// </summary>
+    private static void RemoveEarlierClassified(DatasetExport dataset, string stem, string keep)
+    {
+        foreach (string split in Splits)
+        {
+            string splitFolder = Path.Combine(dataset.Folder, split);
+            if (!Directory.Exists(splitFolder))
+            {
+                continue;
+            }
+            foreach (string classFolder in Directory.EnumerateDirectories(splitFolder))
+            {
+                foreach (string extension in ImageExtensions)
+                {
+                    string path = Path.Combine(classFolder, stem + extension);
+                    if (!string.Equals(path, keep, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(path);
+                    }
+                }
+                foreach (string file in Directory.EnumerateFiles(classFolder, stem + "_aug*"))
+                {
+                    if (CopyOf(Path.GetFileNameWithoutExtension(file)) is { } original
+                        && string.Equals(original, stem, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(file);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>Saves one image of the data set with its annotations (YOLO: its .txt; COCO: kept in the entry).</summary>
@@ -263,6 +363,10 @@ internal sealed class DatasetWriter
     /// <summary>After the run (also a cancelled one): data.yaml for YOLO, the merged JSON files for COCO.</summary>
     public void Finish()
     {
+        if (_dataset.Format == DatasetFormat.Classification)
+        {
+            return; // the folders are the annotation: nothing shared to write
+        }
         if (_dataset.Format == DatasetFormat.Yolo)
         {
             File.WriteAllText(Path.Combine(_dataset.Folder, "data.yaml"), DataYaml(_dataset.Classes));

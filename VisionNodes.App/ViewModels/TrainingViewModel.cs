@@ -30,9 +30,11 @@ public sealed record TrainingChoice(string Label, Enum Value)
 }
 
 /// <summary>One finished epoch in the table: the validation numbers that say how good the model is now.</summary>
-/// <param name="MaskMap50">Segmentation: how well the outlines (not only the boxes) fit; "-" for detection.</param>
-public sealed record TrainingEpochRow(int Epoch, string Map50, string Map5095, string MaskMap50, string Precision, string Recall,
-    string BoxLoss);
+/// <param name="Values">One per <see cref="TrainingViewModel.Columns"/> entry; "-" when the epoch did not report it.</param>
+public sealed record TrainingEpochRow(int Epoch, IReadOnlyList<string> Values);
+
+/// <summary>A column of the epoch table: its header, what it means and the Ultralytics metric it shows.</summary>
+public sealed record TrainingColumn(string Header, string Tip, string Metric);
 
 /// <summary>
 /// The training window: a YOLO model trained on a Dataset node's data set with Ultralytics (in the user's Python),
@@ -68,9 +70,16 @@ public sealed partial class TrainingViewModel : ViewModelBase
         _datasetId = dataset.Id;
         _datasetFolder = dataset.Folder ?? "";
         _task = YoloTraining.TaskOf(dataset);
-        TaskText = _task == YoloTask.Segment
-            ? "Segmentation (outlines): the Dataset node writes polygons. The model goes into a YOLO segmentation node."
-            : "Detection (boxes): the Dataset node writes boxes. The model goes into a YOLO detector node. (Polygons in the Dataset node train a segmentation model.)";
+        TaskText = _task switch
+        {
+            YoloTask.Segment => "Segmentation (outlines): the Dataset node writes polygons. The model goes into a YOLO segmentation node.",
+            YoloTask.Classify => "Classification (one class per picture): the Dataset node sorts the pictures into class folders. " +
+                                 "The model goes into a YOLO classifier node.",
+            _ => "Detection (boxes): the Dataset node writes boxes. The model goes into a YOLO detector node. " +
+                 "(Polygons in the Dataset node train a segmentation model, the Classification format a classifier.)"
+        };
+        Columns = ColumnsFor(_task);
+        ImageSize = YoloTrainingOptions.DefaultImageSize(_task);
         _python = python;
         _weightsCache = weightsCache;
         _dialogs = dialogs;
@@ -95,7 +104,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
 
     public string DatasetText { get; }
 
-    /// <summary>What the model learns - from the Dataset node's Shapes.</summary>
+    /// <summary>What the model learns - from the Dataset node's Format and Shapes.</summary>
     public string TaskText { get; }
 
     /// <summary>Why this data set cannot be trained on (null: it can).</summary>
@@ -226,6 +235,9 @@ public sealed partial class TrainingViewModel : ViewModelBase
 
     public ObservableCollection<TrainingEpochRow> EpochRows { get; } = new();
 
+    /// <summary>The epoch table's columns (after "Epoch"): they depend on what the model learns.</summary>
+    public IReadOnlyList<TrainingColumn> Columns { get; }
+
     /// <summary>The run's folder (weights, plots, results.csv).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRunFolder))]
@@ -304,7 +316,13 @@ public sealed partial class TrainingViewModel : ViewModelBase
         if (OnnxPath is { } path)
         {
             _useModel(path, _datasetId);
-            ResultText = $"The model is in the {(_task == YoloTask.Segment ? "YOLO segmentation" : "YOLO detector")} node (Ctrl+Z undoes it).";
+            string node = _task switch
+            {
+                YoloTask.Segment => "YOLO segmentation",
+                YoloTask.Classify => "YOLO classifier",
+                _ => "YOLO detector"
+            };
+            ResultText = $"The model is in the {node} node (Ctrl+Z undoes it).";
         }
     }
 
@@ -346,7 +364,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
                 break;
             case TrainingEpoch epoch:
                 EpochProgress = epoch.Epoch;
-                EpochRows.Insert(0, Row(epoch)); // the newest on top
+                EpochRows.Insert(0, Row(epoch, Columns)); // the newest on top
                 ProgressText = $"Epoch {epoch.Epoch} / {epoch.Epochs} done";
                 break;
             case TrainingExported exported:
@@ -383,11 +401,37 @@ public sealed partial class TrainingViewModel : ViewModelBase
         StartCommand.NotifyCanExecuteChanged();
     }
 
-    private static TrainingEpochRow Row(TrainingEpoch epoch)
+    private static TrainingEpochRow Row(TrainingEpoch epoch, IReadOnlyList<TrainingColumn> columns) =>
+        new(epoch.Epoch, columns.Select(c => epoch.Metrics.TryGetValue(c.Metric, out double v)
+            ? v.ToString("0.000", CultureInfo.InvariantCulture)
+            : "-").ToList());
+
+    /// <summary>The validation numbers Ultralytics reports for the task (keys of its trainer.metrics / loss items).</summary>
+    private static IReadOnlyList<TrainingColumn> ColumnsFor(YoloTask task)
     {
-        string Value(string key) => epoch.Metrics.TryGetValue(key, out double v) ? v.ToString("0.000", CultureInfo.InvariantCulture) : "-";
-        return new TrainingEpochRow(epoch.Epoch, Value("metrics/mAP50(B)"), Value("metrics/mAP50-95(B)"), Value("metrics/mAP50(M)"),
-            Value("metrics/precision(B)"), Value("metrics/recall(B)"), Value("train/box_loss"));
+        if (task == YoloTask.Classify)
+        {
+            return
+            [
+                new("Top-1", "Share of validation pictures whose most likely class is the right one (0..1, higher = better)", "metrics/accuracy_top1"),
+                new("Top-5", "Share whose right class is among the five most likely ones (with five or fewer classes always 1)", "metrics/accuracy_top5"),
+                new("Val loss", "Error on the validation pictures: should go down; going up while Loss falls = overfitting", "val/loss"),
+                new("Loss", "Training error: should go down", "train/loss")
+            ];
+        }
+        var columns = new List<TrainingColumn>
+        {
+            new("mAP50", "Mean average precision at IoU 0.5: how well the model finds the objects of the validation images (0..1, higher = better)", "metrics/mAP50(B)"),
+            new("mAP50-95", "The same, averaged over stricter box overlaps (IoU 0.5 to 0.95): also how exact the boxes are", "metrics/mAP50-95(B)")
+        };
+        if (task == YoloTask.Segment)
+        {
+            columns.Add(new("Mask mAP50", "The same as mAP50 for the outlines (masks) instead of the boxes", "metrics/mAP50(M)"));
+        }
+        columns.Add(new("Precision", "Share of the found objects that are right", "metrics/precision(B)"));
+        columns.Add(new("Recall", "Share of the objects that were found", "metrics/recall(B)"));
+        columns.Add(new("Box loss", "Training error of the boxes: should go down", "train/box_loss"));
+        return columns;
     }
 
     /// <summary>
@@ -424,7 +468,10 @@ public sealed partial class TrainingViewModel : ViewModelBase
 
     private int Count(string split)
     {
-        string folder = Path.Combine(_datasetFolder, "images", split);
-        return Directory.Exists(folder) ? Directory.EnumerateFiles(folder).Count() : 0;
+        // Classification: split/class/picture; the others: images/split/picture.
+        string folder = _task == YoloTask.Classify ? Path.Combine(_datasetFolder, split) : Path.Combine(_datasetFolder, "images", split);
+        return !Directory.Exists(folder) ? 0
+            : _task == YoloTask.Classify ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count()
+            : Directory.EnumerateFiles(folder).Count();
     }
 }

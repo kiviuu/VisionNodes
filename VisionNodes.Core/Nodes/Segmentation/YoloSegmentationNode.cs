@@ -7,7 +7,7 @@ using VisionNodes.Core.Nodes.Detection;
 
 namespace VisionNodes.Core.Nodes.Segmentation;
 
-[Node("segmentation.yolo", "YOLO segmentation", Category = "Segmentation",
+[Node("segmentation.yolo", "YOLO segmentation", Category = "Segmentation", Experimental = true,
     Description = "Finds objects and their exact outlines with a YOLO segmentation model (an ONNX file - e.g. one trained on a data set of polygons made here).")]
 public sealed class YoloSegmentationNode : Node, ITableProducer
 {

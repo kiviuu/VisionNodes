@@ -58,6 +58,12 @@ public sealed record DatasetExport(Guid NodeId, OutputRef Image, IReadOnlyList<O
     /// <summary>The node's seed: the split and every augmented copy are drawn from it.</summary>
     public int Seed { get; init; }
 
+    /// <summary>Classification: the class of images without objects; null = they are left out.</summary>
+    public string? Background { get; init; }
+
+    /// <summary>Classification: every folder an image can go to (the classes and the background).</summary>
+    public IReadOnlyList<string> ClassFolders => Background is { } background ? [.. Classes, background] : Classes;
+
     /// <summary>The user's corrections of the annotations (review window), by item file name.</summary>
     public AnnotationCorrections Corrections { get; init; } = AnnotationCorrections.None;
 
@@ -70,8 +76,11 @@ public sealed record DatasetExport(Guid NodeId, OutputRef Image, IReadOnlyList<O
     /// <summary>The file name of an item in the data set (no extension): the same name the Output node gives it.</summary>
     public static string StemOf(BatchItem item) => Path.GetFileNameWithoutExtension(item.OutputPath);
 
-    public string ImagePath(BatchItem item) =>
-        Path.Combine(Folder, "images", SplitOf(item), StemOf(item) + BatchPlan.ExtensionOf(ImageFormat));
+    /// <param name="imageClass">Classification: the folder (class) the image goes to.</param>
+    public string ImagePath(BatchItem item, string? imageClass = null) => Format == DatasetFormat.Classification
+        ? Path.Combine(Folder, SplitOf(item), imageClass ?? throw new ArgumentNullException(nameof(imageClass)),
+            StemOf(item) + BatchPlan.ExtensionOf(ImageFormat))
+        : Path.Combine(Folder, "images", SplitOf(item), StemOf(item) + BatchPlan.ExtensionOf(ImageFormat));
 }
 
 /// <summary>
@@ -403,6 +412,22 @@ public sealed class BatchPlan
         {
             return $"Dataset node: the class '{twice.Key}' is listed twice.";
         }
+        string? background = node.Format == DatasetFormat.Classification ? DatasetNode.BackgroundOf(node.BackgroundClass) : null;
+        if (node.Format == DatasetFormat.Classification)
+        {
+            // The class names become folder names.
+            foreach (string name in background is null ? classes : [.. classes, background])
+            {
+                if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Trim('.').Length == 0 || name.IndexOfAny(['/', '\\', ':']) >= 0)
+                {
+                    return $"Dataset node: '{name}' cannot be a folder name (classification writes one folder per class).";
+                }
+            }
+            if (background is not null && classes.Contains(background, StringComparer.OrdinalIgnoreCase))
+            {
+                return $"Dataset node: the background class '{background}' is also one of the classes.";
+            }
+        }
         if (snapshot.GetInputConnection(node.Id, DatasetNode.ImagePort) is not { } image)
         {
             return "Dataset node: connect its Image input - the picture saved into the data set.";
@@ -425,7 +450,8 @@ public sealed class BatchPlan
             Copies = node.AugmentCopies,
             Augment = node.AugmentCopies > 0 ? node.AugmentSettings() : null,
             Seed = node.Seed,
-            Corrections = node.ParsedCorrections
+            Corrections = node.ParsedCorrections,
+            Background = background
         };
 
         // "a_aug1" is the name of a copy of "a": a source file of that very name would be overwritten by it.
@@ -447,9 +473,13 @@ public sealed class BatchPlan
 
         // The data set's images must not overwrite a source image (a data set folder inside the source folder).
         var sources = new HashSet<string>(items.Select(i => Path.GetFullPath(i.SourcePath)), StringComparer.OrdinalIgnoreCase);
-        if (items.FirstOrDefault(item => sources.Contains(export.ImagePath(item))) is { } clash)
+        IReadOnlyList<string?> folders = export.Format == DatasetFormat.Classification ? [.. export.ClassFolders] : [(string?)null];
+        foreach (string? folder in folders)
         {
-            return $"Dataset node: saving '{clash.Label}' as '{export.ImagePath(clash)}' would overwrite a source image. Use another folder.";
+            if (items.FirstOrDefault(item => sources.Contains(export.ImagePath(item, folder))) is { } clash)
+            {
+                return $"Dataset node: saving '{clash.Label}' as '{export.ImagePath(clash, folder)}' would overwrite a source image. Use another folder.";
+            }
         }
         dataset = export;
         return null;

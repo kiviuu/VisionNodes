@@ -861,6 +861,43 @@ internal static class PythonHelpers
                 return overlay, labels, float(len(found)), Table(columns_out, rows_out)
             """", ["_with_channels", "_dataset_preview", "Table"], ["import math", "import os"]);
 
+        Add("_yolo_classify", """"
+            def _yolo_classify(image, path, input_w, input_h, names, top):
+                """
+                A YOLO classification model (ONNX) on the image: overlay ("name 92%"), class, confidence, table of the
+                most likely classes. The image covers the input (shrunk with INTER_AREA, enlarged bilinearly) and its
+                middle is cut out - Ultralytics' Resize + CenterCrop.
+                """
+                bgr = _with_channels(image, 3)
+                h, w = bgr.shape[:2]
+                if w * input_h <= h * input_w:
+                    scaled_w, scaled_h = input_w, max(input_h, int(input_w * h / w))
+                else:
+                    scaled_w, scaled_h = max(input_w, int(input_h * w / h)), input_h
+                if (scaled_w, scaled_h) != (w, h):
+                    shrink = scaled_w < w or scaled_h < h
+                    resized = cv2.resize(bgr, (scaled_w, scaled_h), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
+                else:
+                    resized = bgr
+                left, top_edge = int(round((scaled_w - input_w) / 2.0)), int(round((scaled_h - input_h) / 2.0))
+                crop = np.ascontiguousarray(resized[top_edge:top_edge + input_h, left:left + input_w])
+                net = _yolo_net(path)
+                net.setInput(cv2.dnn.blobFromImage(crop, 1 / 255.0, swapRB=True, crop=False))
+                output = net.forward()
+                if output.ndim != 2 or output.shape[0] != 1:
+                    raise ValueError(f"The model's output has the shape {list(output.shape)}; a YOLO classification model gives "
+                                     f"[1, classes]. For a detection or segmentation model use the YOLO detector or YOLO segmentation.")
+                scores = sorted(((-float(p), c) for c, p in enumerate(output[0])))
+                if not scores:
+                    raise ValueError("The model gives no classes.")
+                best_probability, best = -scores[0][0], scores[0][1]
+                overlay = bgr.copy()
+                name = names[best] if best < len(names) else f"class {best}"
+                _caption(overlay, f"{name} {int(math.floor(best_probability * 100.0 + 0.5))}%")
+                rows = [[float(c), -p] for p, c in scores[:top]]
+                return overlay, float(best), best_probability, Table(["Class", "Confidence"], rows)
+            """", ["_yolo", "_with_channels", "_caption", "Table"], ["import math"]);
+
         // ---- geometry ----
 
         Add("_keep_mask", """"
@@ -1012,8 +1049,9 @@ internal static class PythonHelpers
                               (0, 220, 220), (220, 220, 0), (80, 80, 255), (255, 255, 255)]
 
 
-            def _dataset_preview(image, objects, names, polygons, all_outlines):
-                """The picture with what the data set gets: boxes or outlines and class names, one colour per class."""
+            def _dataset_preview(image, objects, names, polygons, all_outlines, caption=None):
+                """The picture with what the data set gets: boxes or outlines and class names, one colour per class
+                (and for classification the image's class in the top left corner)."""
                 if image.ndim == 2:
                     result = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
                 elif image.shape[2] == 4:
@@ -1031,7 +1069,29 @@ internal static class PythonHelpers
                     text_y = y - 3 * thickness if y >= 12 * thickness else y + h + 11 * thickness
                     name = names[class_index] if class_index < len(names) else f"class {class_index}"
                     cv2.putText(result, name, (x, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4 * thickness, colour, text_thickness)
+                if caption is not None:
+                    _caption(result, caption)
                 return result
+
+
+            def _image_class(objects, names, background):
+                """Classification: the class whose objects cover the most pixels (lower number on a tie), else background."""
+                if not objects:
+                    return background
+                pixels = {}
+                for class_index, _, area, _ in objects:
+                    pixels[class_index] = pixels.get(class_index, 0) + area
+                best = min(pixels, key=lambda c: (-pixels[c], c))
+                return names[best] if best < len(names) else f"class {best}"
+            """", ["_caption"]);
+
+        Add("_caption", """"
+            def _caption(image, text):
+                """White text with a black edge in the top left corner (drawn into the image)."""
+                thickness = max(1, min(image.shape[0], image.shape[1]) // 250)
+                origin, scale = (4 * thickness, 16 * thickness), 0.5 * thickness
+                cv2.putText(image, text, origin, cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thickness + 2)
+                cv2.putText(image, text, origin, cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), thickness)
             """");
 
         Add("_read_camera_frame", """"
@@ -1244,11 +1304,17 @@ internal static class PythonHelpers
                 SPLITS = ("train", "val")
                 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp")
 
-                def __init__(self, folder, coco, polygons, classes, extension, copies, augment, seed):
+                def __init__(self, folder, coco, polygons, classes, extension, copies, augment, seed, classification=False,
+                             background=None):
                     self.folder, self.coco, self.polygons, self.classes = Path(folder), coco, polygons, classes
                     self.extension, self.copies, self.augment, self.seed = extension, copies, augment, seed
+                    self.classification, self.background = classification, background
                     self.entries = []
                     self.existing = {}
+                    if classification:
+                        for split in self.SPLITS:
+                            (self.folder / split).mkdir(parents=True, exist_ok=True)
+                        return
                     for split in self.SPLITS:
                         (self.folder / "images" / split).mkdir(parents=True, exist_ok=True)
                         if not coco:
@@ -1264,6 +1330,9 @@ internal static class PythonHelpers
 
                 def write(self, index, stem, image, labels_per_class, split):
                     """One item: its image and annotations, and for a training item its augmented copies."""
+                    if self.classification:
+                        self._write_classified(index, stem, image, labels_per_class, split)
+                        return
                     self._remove_earlier(stem, self.folder / "images" / split / (stem + self.extension))
                     self._write_image(index, 0, split, stem, image, labels_per_class)
                     if split == "train" and self.augment is not None:
@@ -1271,6 +1340,31 @@ internal static class PythonHelpers
                             copy_image, copy_labels = _augment(image, labels_per_class, self.augment,
                                                                _copy_seed(self.seed, index, copy))
                             self._write_image(index, copy, split, f"{stem}_aug{copy}", copy_image, copy_labels)
+
+                def _write_classified(self, index, stem, image, labels_per_class, split):
+                    """Classification: the image and its copies into the folder of its class (the copies keep it)."""
+                    image_class = _image_class(_dataset_objects(labels_per_class, False), self.classes, self.background)
+                    path = None if image_class is None else self.folder / split / image_class / (stem + self.extension)
+                    copy_name = re.compile(re.escape(stem) + r"_aug\d+$", re.IGNORECASE)
+                    for old_split in self.SPLITS:
+                        split_folder = self.folder / old_split
+                        class_folders = [f for f in split_folder.iterdir() if f.is_dir()] if split_folder.is_dir() else []
+                        for class_folder in class_folders:
+                            for extension in self.IMAGE_EXTENSIONS:
+                                old = class_folder / (stem + extension)
+                                if old != path and old.exists():
+                                    old.unlink()
+                            for file in class_folder.glob(stem + "_aug*"):
+                                if copy_name.match(file.stem):
+                                    file.unlink()
+                    if path is None:
+                        return
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    _write_image(path, image)
+                    if split == "train" and self.augment is not None:
+                        for copy in range(1, self.copies + 1):
+                            copy_image, _ = _augment(image, labels_per_class, self.augment, _copy_seed(self.seed, index, copy))
+                            _write_image(path.parent / f"{stem}_aug{copy}{self.extension}", copy_image)
 
                 def _write_image(self, index, copy, split, stem, image, labels_per_class):
                     objects = _dataset_objects(labels_per_class, self.polygons)
@@ -1310,7 +1404,9 @@ internal static class PythonHelpers
                                         file.unlink()
 
                 def finish(self):
-                    """After the run: data.yaml (YOLO) or the merged COCO files."""
+                    """After the run: data.yaml (YOLO) or the merged COCO files (classification: nothing - the folders say it)."""
+                    if self.classification:
+                        return
                     if not self.coco:
                         names = "".join(f"  {i}: '{name.replace(chr(39), chr(39) * 2)}'\n" for i, name in enumerate(self.classes))
                         (self.folder / "data.yaml").write_text(
@@ -1354,7 +1450,7 @@ internal static class PythonHelpers
                             next_annotation += 1
                     return {"info": {"description": "Created by VisionNodes"}, "images": images, "annotations": annotations,
                             "categories": [{"id": i + 1, "name": n, "supercategory": "none"} for i, n in enumerate(self.classes)]}
-            """", ["_dataset_objects", "_augment", "_copy_seed", "_yolo_number", "_write_image"],
+            """", ["_dataset_objects", "_dataset_preview", "_augment", "_copy_seed", "_yolo_number", "_write_image"],
             ["import json", "import re", "from pathlib import Path"]);
 
         // ---- files (the command line part) ----

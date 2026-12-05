@@ -46,7 +46,7 @@ numbers and how long it took.
 A pipeline built in the editor can then:
 
 * run on **every image of a folder** or on **frames of a video**, in parallel, with measurements written to CSV,
-* turn recordings into a **training data set** (YOLO or COCO, split into train / val, with augmentation),
+* turn recordings into a **training data set** (YOLO, COCO or class folders for classification, split into train / val, with augmentation),
 * be **exported to a Python script** that computes the same results as the app,
 * include **your own Python code** (e.g. scikit-image) as nodes - run isolated, and only after you approve it.
 
@@ -107,13 +107,13 @@ The list below is what already works in the app. It is kept up to date with ever
 
 ### Image processing
 
-* [x] 71 nodes in 16 categories (see [Available nodes](#available-nodes))
+* [x] 72 nodes in 16 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
 * [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Skeleton analysis: line ends and forks (crossing number) as ready-made Hit-or-miss patterns - e.g. the minutiae of a fingerprint
 * [x] Masks stay masks: geometry and filters keep binary masks binary
-* [x] YOLO models (ONNX, Ultralytics YOLOv8 / YOLO11 / YOLO26) run with OpenCV's DNN module: detection (boxes, classes, confidence) and instance segmentation (a mask per object) as an overlay, labels, a count and a table - in parallel in batch runs, the same in the exported script
+* [x] YOLO models (experimental; ONNX, Ultralytics YOLOv8 / YOLO11 / YOLO26) run with OpenCV's DNN module: detection (boxes, classes, confidence) and instance segmentation (a mask per object) as an overlay, labels, a count and a table; image classification (a class and a confidence per picture, top-5 table) - in parallel in batch runs, the same in the exported script
 * [x] Own implementations only where OpenCV has nothing (e.g. statistics of an existing label map); everything else uses OpenCV
 
 ### Performance
@@ -140,14 +140,14 @@ The list below is what already works in the app. It is kept up to date with ever
 
 ### Training data sets
 
-* [x] Dataset node: YOLO (Ultralytics) or COCO annotations, boxes or polygons
+* [x] Dataset node: YOLO (Ultralytics) or COCO annotations, boxes or polygons; or a classification data set (train/val class folders: the class covering the most pixels, a background class for images without objects)
 * [x] Several classes, one input each (e.g. fire, smoke)
 * [x] Reproducible train / val split, with consecutive frames kept together
 * [x] Augmentation of training images (flip, rotation, zoom, shift, brightness, contrast, colour, blur, noise) with the annotations moved along
 * [x] Preview of exactly what will be written
 * [x] Review window (Review annotations... in the Dataset node's parameters or right-click menu): correct what the pipeline found image by image - remove, re-class, move, resize or add boxes, leave bad frames out; corrections are stored in the project and written by the batch run (also into the augmented copies)
 * [x] Repeated runs add to the same data set without duplicates between train and val
-* [x] Training a YOLO model on the data set (Train model... in the Dataset node's menu): detection (boxes) or segmentation (polygons), YOLO11 n - x, epochs, image size, device; Ultralytics in your own Python (you install it), progress per epoch with mAP, stop with the best weights kept, export to ONNX and into a YOLO detector / segmentation node in one click
+* [x] Training a YOLO model on the data set (experimental; Train model... in the Dataset node's menu): detection (boxes), segmentation (polygons) or classification (class folders), YOLO11 n - x, epochs, image size, device; Ultralytics in your own Python (you install it), progress per epoch with mAP, stop with the best weights kept, export to ONNX and into a YOLO detector / segmentation / classifier node in one click
 
 <p align="center">
   <img src="examples/nuclei/nuclei-docs-images/review-annotations.png"
@@ -161,7 +161,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] The selection or the whole graph as a standalone Python script (numpy + opencv-contrib-python)
 * [x] Groups exported as functions, an optional command line that processes a file, a folder or a video like the batch run (a video result included)
 * [x] Golden tests: every node type and option is run in Python and compared with the app pixel by pixel
-* [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files
+* [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files or class folders
 * [x] Steps whose results may differ slightly are marked in the window and commented in the script
 
 <p align="center">
@@ -217,9 +217,9 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Thresholding** | Threshold, Otsu threshold, Adaptive threshold |
 | **Morphology** | Morphology (erode, dilate, open, close, gradient, top-hat, black-hat), Fill holes, Skeleton (thinning), Hit-or-miss |
 | **Geometry** | Crop, Resize, Flip / rotate 90, Rotate, Pad, Perspective |
-| **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency, YOLO segmentation (ONNX) |
-| **Detection** | Hough lines, Hough circles, Corners, Template matching, YOLO detector (ONNX) |
-| **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare, Evaluate segmentation |
+| **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency, YOLO segmentation (ONNX, experimental) |
+| **Detection** | Hough lines, Hough circles, Corners, Template matching, YOLO detector (ONNX, experimental) |
+| **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare, Evaluate segmentation, YOLO classifier (ONNX, experimental) |
 | **Scripting** | Python (experimental; your own code, e.g. scikit-image); My Python nodes (the ones you saved) |
 
 ## Quick start
@@ -343,7 +343,7 @@ VisionNodes/
 
 * No installer or packaged release yet - the app is built from source.
 * No command-line runner yet: batch runs start from the app (the exported Python script can run without it).
-* Experimental nodes (Python, Camera) work, but may cause problems - their help pages say which. With a heavy graph the camera's live preview stutters; a lower frame rate keeps the editor responsive.
+* Experimental nodes (Python, Camera, the YOLO nodes) and model training work, but may cause problems - their help pages say which. With a heavy graph the camera's live preview stutters; a lower frame rate keeps the editor responsive.
 
 ## Roadmap
 

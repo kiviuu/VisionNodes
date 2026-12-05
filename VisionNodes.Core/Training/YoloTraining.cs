@@ -24,13 +24,18 @@ public enum YoloModelSize
     ExtraLarge
 }
 
-/// <summary>What the model learns: boxes (a Dataset node with Shapes = Boxes) or outlines (Shapes = Polygons).</summary>
+/// <summary>
+/// What the model learns: boxes (a Dataset node with Shapes = Boxes), outlines (Shapes = Polygons) or one class per
+/// picture (Format = Classification).
+/// </summary>
 public enum YoloTask
 {
     [Description("Detection: boxes")]
     Detect,
     [Description("Segmentation: outlines")]
-    Segment
+    Segment,
+    [Description("Classification: one class per picture")]
+    Classify
 }
 
 /// <summary>Where the training runs.</summary>
@@ -47,7 +52,7 @@ public enum TrainingDevice
 /// <summary>How to train: the data set (a folder with data.yaml written by a Dataset node) and the settings.</summary>
 public sealed record YoloTrainingOptions
 {
-    /// <summary>The data set's folder: data.yaml, images/train, images/val, labels/...</summary>
+    /// <summary>The data set's folder: data.yaml, images/train, images/val, labels/... (classification: train/class, val/class).</summary>
     public required string DatasetFolder { get; init; }
 
     /// <summary>Where the runs go: one folder per run inside (weights, plots, results.csv).</summary>
@@ -70,7 +75,7 @@ public sealed record YoloTrainingOptions
 
     public TrainingDevice Device { get; init; } = TrainingDevice.Automatic;
 
-    /// <summary>The pretrained weights Ultralytics downloads on first use ("yolo11n.pt", "yolo11s-seg.pt"...).</summary>
+    /// <summary>The pretrained weights Ultralytics downloads on first use ("yolo11n.pt", "yolo11s-seg.pt", "yolo11n-cls.pt"...).</summary>
     public string BaseModel => "yolo11" + Size switch
     {
         YoloModelSize.Nano => "n",
@@ -78,7 +83,15 @@ public sealed record YoloTrainingOptions
         YoloModelSize.Medium => "m",
         YoloModelSize.Large => "l",
         _ => "x"
-    } + (Task == YoloTask.Segment ? "-seg" : "") + ".pt";
+    } + Task switch
+    {
+        YoloTask.Segment => "-seg",
+        YoloTask.Classify => "-cls",
+        _ => ""
+    } + ".pt";
+
+    /// <summary>The input size a task usually trains at: 224 for classification (as Ultralytics' own models), else 640.</summary>
+    public static int DefaultImageSize(YoloTask task) => task == YoloTask.Classify ? 224 : 640;
 }
 
 /// <summary>Something the training reported.</summary>
@@ -140,20 +153,31 @@ public static class YoloTraining
         {
             return "The Dataset node has no Folder: set it, then run the batch to write the data set.";
         }
-        if (dataset.Format != DatasetFormat.Yolo)
+        if (dataset.Format is not (DatasetFormat.Yolo or DatasetFormat.Classification))
         {
-            return "Training needs the YOLO format: set the Dataset node's Format to Yolo and run the batch again.";
+            return "Training needs the YOLO or the Classification format: set the Dataset node's Format and run the batch again.";
         }
-        return CheckFolder(dataset.Folder);
+        return CheckFolder(dataset.Folder, TaskOf(dataset));
     }
 
-    /// <summary>What a model trained on this data set learns: its Shapes - boxes or outlines (polygons).</summary>
+    /// <summary>
+    /// What a model trained on this data set learns: one class per picture (Format = Classification), else its
+    /// Shapes - boxes or outlines (polygons).
+    /// </summary>
     public static YoloTask TaskOf(DatasetNode dataset) =>
-        dataset.Shapes == AnnotationShape.Polygons ? YoloTask.Segment : YoloTask.Detect;
+        dataset.Format == DatasetFormat.Classification ? YoloTask.Classify
+        : dataset.Shapes == AnnotationShape.Polygons ? YoloTask.Segment : YoloTask.Detect;
 
-    /// <summary>The written data set: data.yaml and images in both splits.</summary>
-    public static string? CheckFolder(string folder)
+    /// <summary>
+    /// The written data set: data.yaml and images in both splits; for classification train/class and val/class
+    /// folders with images, at least two classes.
+    /// </summary>
+    public static string? CheckFolder(string folder, YoloTask task = YoloTask.Detect)
     {
+        if (task == YoloTask.Classify)
+        {
+            return CheckClassFolders(folder);
+        }
         if (!File.Exists(Path.Combine(folder, "data.yaml")))
         {
             return $"No data set in {folder} yet: run the batch (Batch > Run) to write it, then train.";
@@ -169,6 +193,31 @@ public static class YoloTraining
         return null;
 
         static bool HasImages(string path) => Directory.Exists(path) && Directory.EnumerateFiles(path).Any();
+    }
+
+    /// <summary>Classification: Ultralytics reads the classes from the folder names in train (and val).</summary>
+    private static string? CheckClassFolders(string folder)
+    {
+        string[] train = ClassesWithImages(Path.Combine(folder, "train"));
+        if (train.Length == 0)
+        {
+            return $"No data set in {folder} yet: run the batch (Batch > Run) to write it, then train.";
+        }
+        if (train.Length < 2)
+        {
+            return $"The data set has one class only ({train[0]}): a classifier needs at least two - e.g. pictures " +
+                   "without objects (Background class) besides the ones with.";
+        }
+        if (ClassesWithImages(Path.Combine(folder, "val")).Length == 0)
+        {
+            return "The data set has no validation images: set Validation (%) above 0 in the Dataset node and run the batch again.";
+        }
+        return null;
+
+        static string[] ClassesWithImages(string split) => Directory.Exists(split)
+            ? Directory.EnumerateDirectories(split).Where(d => Directory.EnumerateFiles(d).Any())
+                .Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray()
+            : [];
     }
 
     /// <summary>Where runs go when the user picks nothing: "models" next to the data set's folder.</summary>
@@ -197,7 +246,10 @@ public static class YoloTraining
         {
             ["mode"] = "train",
             ["model"] = options.BaseModel,
-            ["data"] = Path.GetFullPath(Path.Combine(options.DatasetFolder, "data.yaml")),
+            // Classification takes the folder itself (train/class, val/class); the others its data.yaml.
+            ["data"] = options.Task == YoloTask.Classify
+                ? Path.GetFullPath(options.DatasetFolder)
+                : Path.GetFullPath(Path.Combine(options.DatasetFolder, "data.yaml")),
             ["epochs"] = options.Epochs,
             ["imgsz"] = options.ImageSize,
             ["batch"] = options.Batch,

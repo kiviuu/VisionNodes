@@ -54,7 +54,7 @@ public sealed class YoloTrainingTests : IDisposable
     public void CheckDataset_SaysWhatIsMissing()
     {
         Assert.Contains("no Folder", YoloTraining.CheckDataset(new DatasetNode()));
-        Assert.Contains("YOLO format", YoloTraining.CheckDataset(new DatasetNode { Folder = _folder, Format = DatasetFormat.Coco }));
+        Assert.Contains("YOLO or the Classification format", YoloTraining.CheckDataset(new DatasetNode { Folder = _folder, Format = DatasetFormat.Coco }));
         Assert.Contains("run the batch", YoloTraining.CheckFolder(Dataset(yaml: false)));
     }
 
@@ -63,6 +63,33 @@ public sealed class YoloTrainingTests : IDisposable
     {
         Assert.Contains("no validation images", YoloTraining.CheckFolder(Dataset(val: false)));
         Assert.Null(YoloTraining.CheckFolder(Dataset()));
+    }
+
+    /// <summary>A classification data set: split/class/picture (a new folder each time).</summary>
+    private string ClassFolders(string[] train, string[] val)
+    {
+        string dataset = Path.Combine(_folder, "classes-" + Guid.NewGuid().ToString("N")[..8]);
+        foreach ((string split, string[] classes) in new[] { ("train", train), ("val", val) })
+        {
+            foreach (string name in classes)
+            {
+                Directory.CreateDirectory(Path.Combine(dataset, split, name));
+                File.WriteAllText(Path.Combine(dataset, split, name, "a.jpg"), "");
+            }
+        }
+        return dataset;
+    }
+
+    [Fact]
+    public void CheckFolder_Classification_NeedsTwoClassesAndValidation()
+    {
+        Assert.Contains("run the batch", YoloTraining.CheckFolder(Path.Combine(_folder, "nothing"), YoloTask.Classify));
+        Assert.Contains("one class only (fire)", YoloTraining.CheckFolder(ClassFolders(["fire"], ["fire"]), YoloTask.Classify));
+        Assert.Contains("no validation images", YoloTraining.CheckFolder(ClassFolders(["fire", "background"], []), YoloTask.Classify));
+        string good = ClassFolders(["fire", "background"], ["fire"]);
+        Assert.Null(YoloTraining.CheckFolder(good, YoloTask.Classify));
+        Assert.Null(YoloTraining.CheckDataset(new DatasetNode { Folder = good, Format = DatasetFormat.Classification }));
+        Assert.Contains("run the batch", YoloTraining.CheckDataset(new DatasetNode { Folder = good, Format = DatasetFormat.Yolo })); // no data.yaml
     }
 
     [Fact]
@@ -75,6 +102,9 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Equal("yolo11s.pt", new YoloTrainingOptions { DatasetFolder = "d", OutputFolder = "o", Size = YoloModelSize.Small }.BaseModel);
         Assert.Equal("yolo11x-seg.pt", new YoloTrainingOptions
             { DatasetFolder = "d", OutputFolder = "o", Size = YoloModelSize.ExtraLarge, Task = YoloTask.Segment }.BaseModel);
+        Assert.Equal("yolo11n-cls.pt", new YoloTrainingOptions { DatasetFolder = "d", OutputFolder = "o", Task = YoloTask.Classify }.BaseModel);
+        Assert.Equal(224, YoloTrainingOptions.DefaultImageSize(YoloTask.Classify));
+        Assert.Equal(640, YoloTrainingOptions.DefaultImageSize(YoloTask.Detect));
     }
 
     [Fact]
@@ -82,6 +112,7 @@ public sealed class YoloTrainingTests : IDisposable
     {
         Assert.Equal(YoloTask.Detect, YoloTraining.TaskOf(new DatasetNode { Shapes = AnnotationShape.Boxes }));
         Assert.Equal(YoloTask.Segment, YoloTraining.TaskOf(new DatasetNode { Shapes = AnnotationShape.Polygons }));
+        Assert.Equal(YoloTask.Classify, YoloTraining.TaskOf(new DatasetNode { Format = DatasetFormat.Classification, Shapes = AnnotationShape.Polygons }));
     }
 
     // ---- the run, with a stand-in Ultralytics ----
@@ -214,6 +245,20 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains("opset=12 imgsz=320"));
         // The settings reached Ultralytics: the data set's data.yaml.
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains(Path.Combine(_folder, "dataset", "data.yaml")));
+    }
+
+    [PythonFact]
+    public async Task Classification_GivesUltralyticsTheFolder()
+    {
+        var events = new Events();
+        string dataset = ClassFolders(["fire", "background"], ["fire", "background"]);
+
+        TrainingResult result = await YoloTraining.TrainAsync(Python(), Options() with { DatasetFolder = dataset, Task = YoloTask.Classify },
+            Path.Combine(_folder, "work"), events, CancellationToken.None, FakeUltralytics());
+
+        Assert.True(result.Outcome == TrainingOutcome.Succeeded, result.Error);
+        // Classification: the folder itself (its train / val class folders), not a data.yaml.
+        Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.EndsWith("training " + Path.GetFullPath(dataset), StringComparison.Ordinal));
     }
 
     [PythonFact]

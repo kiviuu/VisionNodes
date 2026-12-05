@@ -1,6 +1,6 @@
 # Dataset
 
-Turns the pipeline into a training data set for object detection or segmentation (e.g. YOLO). A batch run saves the image of every item into images/train or images/val and writes the objects as YOLO or COCO annotations of one or more classes. In the editor the node shows what will be written.
+Turns the pipeline into a training data set for object detection, segmentation (e.g. YOLO) or image classification. A batch run saves the image of every item into images/train or images/val and writes the objects as YOLO or COCO annotations of one or more classes - or, for classification, sorts the images into one folder per class. In the editor the node shows what will be written.
 
 ## Inputs
 - **Image**: what is saved as the training image - usually the original image or video frame, not the mask.
@@ -8,12 +8,13 @@ Turns the pipeline into a training data set for object detection or segmentation
 - Class inputs may stay unconnected: that class then gets no objects in this run (useful when one recording shows only fire, another only smoke). At least one class must be connected for a batch run.
 
 ## Outputs
-- **Preview**: the image with exactly what the files get - the boxes (or outlines) and the class names, one colour per class. Check it before a long run.
+- **Preview**: the image with exactly what the files get - the boxes (or outlines) and the class names, one colour per class. Check it before a long run. For classification it also says the class the image is filed under ("Class: fire").
 - **Objects**: how many objects of all classes the image has; a column of measurements.csv in a batch run.
 
 ## Parameters
 - **Folder**: the data set's folder. Created if missing.
-- **Format**: **YOLO** (Ultralytics: one .txt per image plus data.yaml) or **COCO** (one JSON file per split).
+- **Format**: **YOLO** (Ultralytics: one .txt per image plus data.yaml), **COCO** (one JSON file per split) or **Classification** (one folder per class, see below).
+- **Background class** (Classification only): the class of images without any object, e.g. `no_fire`. Empty = such images are left out.
 - **Shapes**: **Boxes** for object detection, **Polygons** (outlines) for instance segmentation. A polygon may leave the pixel outline by at most 1 px; holes are not written.
 - **Classes**: the class names, separated by commas, e.g. `fire, smoke`. Each gets its own input. The class number in the files is its position (fire = 0, smoke = 1): add new classes at the END, so that earlier runs into the same folder keep their numbers. Removing a class removes the wire of its input.
 - **Image format**: JPEG (quality 95) is the usual choice for photos and video frames.
@@ -41,6 +42,20 @@ COCO: folder/annotations/instances_train.json, instances_val.json
 - The file names are the Output node's file names, so for a video they contain the frame number.
 - An image without objects is saved too, with an empty .txt: a background example (it teaches the model what is NOT the class).
 
+## Classification
+A classifier says what the WHOLE picture shows ("fire" / "no fire"), not where. With **Format: Classification** the class inputs decide the class of every image:
+- the class whose objects cover the most pixels (the lower class number on a tie) - a picture with a big flame and a bit of smoke is `fire`;
+- an image without any object gets the **Background class** (or is left out when it is empty).
+
+```
+folder/train/fire/clip_0010.jpg     folder/train/background/clip_0011.jpg
+folder/val/fire/...                 folder/val/background/...
+```
+- No annotation files: the folder names are the classes (train with: `yolo classify train data=folder`). Class names must be valid folder names, and the background class must not be one of them.
+- **Shapes** does not matter here. Augmented copies go into the same class folder as their image.
+- A later run that files an image under another class (or leaves it out) removes it - and its copies - from the old class folder.
+- A classifier needs at least two classes with images: usually your class(es) plus the background class.
+
 ## Batch run
 - Several runs into the same folder add to the data set - e.g. one run per video. An image of the same name is replaced, also when it moves to the other split (it is never left in both); COCO files are merged.
 - The batch window shows how many images go to train and val before the run starts.
@@ -61,10 +76,13 @@ The pipeline finds most objects, but rarely all of them, and not only them. **Re
 - The Python export does NOT apply the corrections yet (the export window and the script say so): run the batch in the app for the corrected data set.
 
 ## Training a model
-**Train model...** in the node's right-click menu trains a YOLO model on the data set the batch run wrote (Format: Yolo) - a detection model when **Shapes** is Boxes, a segmentation model (outlines) when it is Polygons - with [Ultralytics](https://docs.ultralytics.com/) in your own Python (Tools > Python nodes; install it with `pip install ultralytics`, which brings PyTorch: a few GB).
-- **Settings**: the model size (n is fastest; l and x need a graphics card), epochs, image size, batch, patience (stop when it no longer improves), the device and the folder the runs go to (default: `models` next to the data set).
-- **While it trains** the window shows the epoch, the validation numbers of every epoch (mAP50: how well the model finds the objects of the validation images, 0..1) and Ultralytics' log. The editor stays usable. **Stop** ends it - the best weights so far are kept and **Export weights** turns them into a model. Closing the window stops the training too.
-- **At the end** the best weights are exported as ONNX (`best.onnx` in the run's folder). **Use in graph** puts the model into a **YOLO detector** (or **YOLO segmentation**) node - a new one below this node, fed the same picture, or the one already in the graph.
+> [!WARNING]
+> **Experimental.** Training is tested with a stand-in for Ultralytics, not yet with many real runs: Ultralytics changes between versions, and long trainings, graphics cards and large data sets may bring problems. Keep the run folders: the weights (best.pt) can always be exported again.
+
+**Train model...** in the node's right-click menu trains a YOLO model on the data set the batch run wrote - with Format Yolo a detection model when **Shapes** is Boxes, a segmentation model (outlines) when it is Polygons; with Format Classification a classification model - with [Ultralytics](https://docs.ultralytics.com/) in your own Python (Tools > Python nodes; install it with `pip install ultralytics`, which brings PyTorch: a few GB).
+- **Settings**: the model size (n is fastest; l and x need a graphics card), epochs, image size (640; for classification 224), batch, patience (stop when it no longer improves), the device and the folder the runs go to (default: `models` next to the data set).
+- **While it trains** the window shows the epoch, the validation numbers of every epoch (mAP50: how well the model finds the objects of the validation images, 0..1; for classification Top-1: the share of validation images classified right) and Ultralytics' log. The editor stays usable. **Stop** ends it - the best weights so far are kept and **Export weights** turns them into a model. Closing the window stops the training too.
+- **At the end** the best weights are exported as ONNX (`best.onnx` in the run's folder). **Use in graph** puts the model into a **YOLO detector** (or **YOLO segmentation**, **YOLO classifier**) node - a new one below this node, fed the same picture, or the one already in the graph.
 - Training runs outside the Python nodes' sandbox (it needs the graphics card, and the first run downloads the pretrained weights from the internet). Ultralytics is licensed under AGPL-3.0; it is not part of VisionNodes - you install it yourself.
 
 ## Tips

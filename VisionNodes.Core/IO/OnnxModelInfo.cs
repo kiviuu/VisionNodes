@@ -19,6 +19,9 @@ public sealed record OnnxModelInfo(int InputWidth, int InputHeight, IReadOnlyLis
     /// <summary>The input size used when neither the file nor its metadata fix one (Ultralytics' default).</summary>
     public const int DefaultInputSize = 640;
 
+    /// <summary>The same for a classification model (Ultralytics trains them at 224).</summary>
+    public const int DefaultClassifyInputSize = 224;
+
     /// <summary>The name of class <paramref name="index"/>, or "class n" when the model has no name for it.</summary>
     public string ClassName(int index) => index >= 0 && index < ClassNames.Count ? ClassNames[index] : $"class {index}";
 

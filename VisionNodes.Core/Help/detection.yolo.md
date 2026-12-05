@@ -1,5 +1,8 @@
 # YOLO detector
 
+> [!WARNING]
+> **Experimental.** Not yet tested with many real models: results and speed (the model runs on the processor) depend on the model and its export, and the node may still change in later versions. Check what it finds - e.g. with Ground truth + Evaluate segmentation - before relying on it.
+
 Finds objects with a YOLO model: a trained neural network saved as an ONNX file. Every object it finds gets a box, a class (fire, smoke, cell...) and a confidence.
 
 ## How it works
@@ -21,7 +24,7 @@ Ground truth -> Objects ----------------> Evaluate segmentation (Truth)
 - Ultralytics YOLOv8, YOLO11 and YOLO26 / YOLOv10 (end-to-end) detection models exported to ONNX: `yolo export model=best.pt format=onnx opset=12`.
 - A model trained in VisionNodes (**Train model...** in a Dataset node's menu) is exported this way and selected here automatically.
 - A segmentation model works too - its boxes are used. For its masks use **YOLO segmentation**.
-- Pose, oriented-box and classification models are not supported yet (the node says so).
+- A classification model: use the **YOLO classifier**. Pose and oriented-box models are not supported yet (the node says so).
 
 ## Tips
 - The model runs on the processor (OpenCV DNN): a small model (n, s) takes tens of milliseconds per picture, a large one (l, x) much longer. For a batch run the pictures are processed in parallel.

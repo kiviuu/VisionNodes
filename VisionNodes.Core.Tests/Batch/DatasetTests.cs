@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Batch;
+using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Export.Python;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Conversion;
@@ -365,6 +366,100 @@ public sealed class DatasetTests : IDisposable
         Assert.DoesNotContain(Files(), name => name.EndsWith(".png", StringComparison.Ordinal)); // no result images
     }
 
+    // ---- classification: one folder per class ----
+
+    /// <summary>Black pictures: nothing above any threshold - no objects, so the background class.</summary>
+    private void AddEmptyImages(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            using var image = new Mat(40, 60, MatType.CV_8UC3, Scalar.All(0));
+            Cv2.ImWrite(Path.Combine(_images, $"empty{i:00}.png"), image);
+        }
+    }
+
+    /// <summary>Every file below the data set folder: "train/fire/img00.jpg" (the CSV left out).</summary>
+    private string[] AllFiles() => Directory.GetFiles(DatasetFolder, "*", SearchOption.AllDirectories)
+        .Select(f => Path.GetRelativePath(DatasetFolder, f).Replace('\\', '/'))
+        .Where(f => f != BatchPlan.CsvFileName).Order(StringComparer.Ordinal).ToArray();
+
+    [Fact]
+    public async Task Classification_SortsTheImagesIntoClassFolders()
+    {
+        AddEmptyImages(4);
+
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Classification; d.BackgroundClass = "no_fire"; d.ValidationPercent = 30; }));
+
+        string[] files = AllFiles();
+        Assert.Equal(ImageCount + 4, files.Length);
+        Assert.All(files, f => Assert.Matches(@"^(train|val)/(fire|no_fire)/[a-z]+\d\d\.jpg$", f));
+        Assert.Equal(ImageCount, files.Count(f => f.Contains("/fire/img")));
+        Assert.Equal(4, files.Count(f => f.Contains("/no_fire/empty")));
+        Assert.Equal(4, files.Count(f => f.StartsWith("val/", StringComparison.Ordinal))); // 30 % of 14
+        Assert.False(File.Exists(Path.Combine(DatasetFolder, "data.yaml"))); // the folder names are the classes
+    }
+
+    [Fact]
+    public async Task Classification_WithoutBackground_LeavesEmptyImagesOut()
+    {
+        AddEmptyImages(3);
+
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Classification; d.BackgroundClass = ""; }));
+
+        Assert.Equal(ImageCount, AllFiles().Length);
+        Assert.DoesNotContain(AllFiles(), f => f.Contains("empty"));
+    }
+
+    [Fact]
+    public void Classification_TheClassCoveringTheMostPixels_Wins()
+    {
+        AnnotatedObject Box(int area) => new(new Rect(0, 0, area, 1), area, []);
+        string[] classes = ["fire", "smoke"];
+
+        Assert.Equal("smoke", DatasetNode.ImageClass([new(0, Box(10)), new(1, Box(8)), new(1, Box(4))], classes, "background"));
+        Assert.Equal("fire", DatasetNode.ImageClass([new(0, Box(6)), new(1, Box(6))], classes, "background")); // tie: the lower number
+        Assert.Equal("background", DatasetNode.ImageClass([], classes, "background"));
+        Assert.Null(DatasetNode.ImageClass([], classes, null));
+    }
+
+    [Fact]
+    public async Task Classification_ARunWithAnotherClass_MovesTheImagesAndTheirCopies()
+    {
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Classification; d.AugmentCopies = 2; }));
+        Assert.Contains(AllFiles(), f => f.StartsWith("train/fire/", StringComparison.Ordinal) && f.Contains("_aug2"));
+
+        // The same pictures now say "smoke", without copies: nothing may stay under fire.
+        await Run(Pipeline(d => { d.Format = DatasetFormat.Classification; d.ClassName = "smoke"; d.Seed = 2; }));
+
+        string[] files = AllFiles();
+        Assert.Equal(ImageCount, files.Length);
+        Assert.All(files, f => Assert.Contains("/smoke/", f));
+        Assert.DoesNotContain(files, f => f.Contains("_aug"));
+    }
+
+    [Fact]
+    public void Classification_Plan_RefusesBadFolderNames()
+    {
+        Assert.Contains("background class 'Fire' is also one of the classes", PlanError(Pipeline(d => { d.Format = DatasetFormat.Classification; d.BackgroundClass = "Fire"; })));
+        Assert.Contains("cannot be a folder name", PlanError(Pipeline(d => { d.Format = DatasetFormat.Classification; d.ClassName = "fire:red"; })));
+        Assert.Contains("cannot be a folder name", PlanError(Pipeline(d => { d.Format = DatasetFormat.Classification; d.BackgroundClass = ".."; })));
+    }
+
+    [Fact]
+    public void Classification_Preview_SaysTheClass()
+    {
+        Graph graph = Pipeline(d => { d.Format = DatasetFormat.Classification; });
+        Graph plain = Pipeline(_ => { });
+        using EvaluationCache withCaption = GraphEvaluator.Evaluate(graph);
+        using EvaluationCache without = GraphEvaluator.Evaluate(plain);
+        Mat a = withCaption.GetImage(graph.Nodes.OfType<DatasetNode>().Single().Id, DatasetNode.PreviewPort)!;
+        Mat b = without.GetImage(plain.Nodes.OfType<DatasetNode>().Single().Id, DatasetNode.PreviewPort)!;
+
+        using Mat difference = new Mat();
+        Cv2.Absdiff(a, b, difference);
+        Assert.True(Cv2.CountNonZero(difference.Reshape(1)) > 0); // "Class: fire" in the corner
+    }
+
     // ---- the exported Python script writes the same data set ----
 
     /// <summary>The app's batch run into the data set folder, the exported script (command line) into another one.</summary>
@@ -440,6 +535,22 @@ public sealed class DatasetTests : IDisposable
             d.Seed = 3;
         }));
         AssertSameDataSet(pythonSet);
+    }
+
+    [PythonFact]
+    public async Task ExportedScript_WritesTheSameDataSet_Classification_WithCopies()
+    {
+        AddEmptyImages(3);
+        string pythonSet = await RunAppAndScript(TwoClasses(d =>
+        {
+            d.Format = DatasetFormat.Classification;
+            d.ImageFormat = OutputFormat.Png;
+            d.AugmentCopies = 1;
+            d.ValidationPercent = 30;
+            d.Seed = 4;
+        }));
+        AssertSameDataSet(pythonSet);
+        Assert.Contains(Directory.GetDirectories(Path.Combine(pythonSet, "train")), d => Path.GetFileName(d) == "background");
     }
 
     [PythonFact]

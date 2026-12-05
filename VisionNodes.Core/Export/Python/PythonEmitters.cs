@@ -151,8 +151,13 @@ internal static class PythonEmitters
             e.Line("    raise ValueError(\"Dataset: the objects must have the size of the image.\")");
             e.Line("# The data set itself (YOLO / COCO files) is written by the app's batch run, not by this script.");
             e.Line($"{objects} = _dataset_objects({labels}, {Bool(polygons)})");
-            Assign(e, DatasetNode.PreviewPort, $"_dataset_preview({image}, {objects}, [{string.Join(", ", n.Classes.Select(String))}], " +
-                                               $"{Bool(polygons)}, {Bool(n.Format == DatasetFormat.Coco)})");
+            string names = $"[{string.Join(", ", n.Classes.Select(String))}]";
+            // Classification: the class the image is filed under, written on the preview (as the app does).
+            string caption = n.Format == DatasetFormat.Classification
+                ? $", \"Class: \" + (_image_class({objects}, {names}, {String(DatasetNode.BackgroundOf(n.BackgroundClass))}) or \"(left out)\")"
+                : "";
+            Assign(e, DatasetNode.PreviewPort, $"_dataset_preview({image}, {objects}, {names}, " +
+                                               $"{Bool(polygons)}, {Bool(n.Format == DatasetFormat.Coco)}{caption})");
             Assign(e, DatasetNode.CountPort, $"float(len({objects}))");
         });
 
@@ -775,6 +780,44 @@ internal static class PythonEmitters
                 Assign(e, YoloSegmentationNode.MaskPort, $"((({objects}) > 0).astype(np.uint8) * 255)");
             }
         });
+        Register<YoloClassifierNode>((e, n) =>
+        {
+            if (Model(e, n.ModelPath, ["classify"]) is not { } info)
+            {
+                return;
+            }
+            int width = info.InputWidth > 0 ? info.InputWidth : OnnxModelInfo.DefaultClassifyInputSize;
+            int height = info.InputHeight > 0 ? info.InputHeight : OnnxModelInfo.DefaultClassifyInputSize;
+            e.Use("_yolo_classify");
+            e.Line($"{e.Out(YoloClassifierNode.OutputPort)}, {e.Out(YoloClassifierNode.ClassPort)}, " +
+                   $"{e.Out(YoloClassifierNode.ConfidencePort)}, {e.Out(YoloClassifierNode.TablePort)} = " +
+                   $"_yolo_classify({e.In(YoloClassifierNode.ImagePort)}, {String(Path.GetFullPath(n.ModelPath!))}, " +
+                   $"{Int(width)}, {Int(height)}, [{string.Join(", ", info.ClassNames.Select(String))}], {Int(YoloClassifierNode.TopClasses)})");
+        });
+    }
+
+    /// <summary>
+    /// The model file's description (input size, class names, task) - or null after e.Fail (no model, an unreadable
+    /// file, a wrong task: the same errors as the node).
+    /// </summary>
+    private static OnnxModelInfo? Model(NodeEmitContext e, string? modelPath, string[] tasks)
+    {
+        if (string.IsNullOrWhiteSpace(modelPath))
+        {
+            e.Fail("No model selected: choose an .onnx file in Model.");
+            return null;
+        }
+        try
+        {
+            OnnxModelInfo info = OnnxModelInfo.Read(modelPath);
+            YoloDetectorNode.CheckTask(info, tasks);
+            return info;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        {
+            e.Fail(ex.Message);
+            return null;
+        }
     }
 
     /// <summary>
@@ -785,20 +828,16 @@ internal static class PythonEmitters
     private static string? Yolo(NodeEmitContext e, string? modelPath, string? classes, double confidence, double overlap,
         bool segment, string[] tasks)
     {
-        if (string.IsNullOrWhiteSpace(modelPath))
+        if (Model(e, modelPath, tasks) is not { } info)
         {
-            e.Fail("No model selected: choose an .onnx file in Model.");
             return null;
         }
-        OnnxModelInfo info;
         IReadOnlySet<int>? keep;
         try
         {
-            info = OnnxModelInfo.Read(modelPath);
-            YoloDetectorNode.CheckTask(info, tasks);
             keep = YoloDetectorNode.ParseClasses(classes, info);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
             e.Fail(ex.Message);
             return null;
@@ -807,7 +846,7 @@ internal static class PythonEmitters
         int height = info.InputHeight > 0 ? info.InputHeight : OnnxModelInfo.DefaultInputSize;
         string keepText = keep is null ? "None" : "{" + string.Join(", ", keep.Order().Select(i => Int(i))) + "}";
         e.Use("_yolo");
-        return $"_yolo({e.In(YoloDetectorNode.ImagePort)}, {String(Path.GetFullPath(modelPath))}, {Int(width)}, {Int(height)}, " +
+        return $"_yolo({e.In(YoloDetectorNode.ImagePort)}, {String(Path.GetFullPath(modelPath!))}, {Int(width)}, {Int(height)}, " +
                $"[{string.Join(", ", info.ClassNames.Select(String))}], {Float(confidence)}, {Float(overlap)}, {keepText}, {Bool(segment)})";
     }
 

@@ -82,7 +82,8 @@ internal static class GoldenCases
         foreach (NodeDescriptor descriptor in Registry.Nodes.Where(d => !d.IsHidden
                      && d.NodeType != typeof(LoadImageNode) && d.NodeType != typeof(ImageFolderNode)
                      && d.NodeType != typeof(VideoNode) && d.NodeType != typeof(CameraNode) && d.NodeType != typeof(OutputNode) && d.NodeType != typeof(GroundTruthNode)
-                     && d.NodeType != typeof(YoloDetectorNode) && d.NodeType != typeof(YoloSegmentationNode))) // need a model file: own cases below
+                     && d.NodeType != typeof(YoloDetectorNode) && d.NodeType != typeof(YoloSegmentationNode)
+                     && d.NodeType != typeof(YoloClassifierNode))) // need a model file: own cases below
         {
             cases.Add(new GoldenCase($"{descriptor.TypeId}/defaults", descriptor.Create));
             foreach (ParameterDescriptor parameter in descriptor.Parameters)
@@ -115,6 +116,8 @@ internal static class GoldenCases
         cases.Add(Special<LabelOverlayNode>("numbers", n => { n.Numbers = true; n.Outline = 2; }));
         cases.Add(Special<DatasetNode>("two-classes", n => n.ClassName = "fire, smoke"));
         cases.Add(Special<DatasetNode>("coco-polygons", n => { n.Format = DatasetFormat.Coco; n.Shapes = AnnotationShape.Polygons; }));
+        cases.Add(Special<DatasetNode>("classification", n => { n.Format = DatasetFormat.Classification; n.ClassName = "fire, smoke"; }));
+        cases.Add(Special<DatasetNode>("classification-no-background", n => { n.Format = DatasetFormat.Classification; n.BackgroundClass = ""; }));
 
         // The YOLO detector with the tests' tiny model (a real ONNX file): the sample picture (64 x 48) is letterboxed,
         // its colours become confidences; overlapping boxes, both output layouts, a class filter, three classes.
@@ -132,6 +135,11 @@ internal static class GoldenCases
         cases.Add(Special<YoloSegmentationNode>("three-classes", n => { n.ModelPath = Nodes.TinyYoloModel.File(classes: 3, size: 96, grid: 4, boxScale: 1.5, masks: 3); n.Confidence = 0.05; n.Classes = "red, blue"; }));
         cases.Add(Special<YoloSegmentationNode>("end-to-end", n => { n.ModelPath = Nodes.TinyYoloModel.File(size: 60, grid: 3, endToEnd: true, masks: 1); n.Confidence = 0.1; }));
         cases.Add(Special<YoloSegmentationNode>("mask-in", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2, masks: 1); n.Confidence = 0.1; }, mask: true));
+        // YOLO classifier: the centre crop (shrunk with INTER_AREA, enlarged bilinearly), softmax, the top-5 table.
+        cases.Add(Special<YoloClassifierNode>("tiny", n => n.ModelPath = Nodes.TinyYoloModel.ClassifierFile(classes: 3)));
+        cases.Add(Special<YoloClassifierNode>("seven-classes", n => n.ModelPath = Nodes.TinyYoloModel.ClassifierFile(classes: 7, size: 48, sharpness: 2)));
+        cases.Add(Special<YoloClassifierNode>("large-input", n => n.ModelPath = Nodes.TinyYoloModel.ClassifierFile(size: 512)));
+        cases.Add(Special<YoloClassifierNode>("mask-in", n => n.ModelPath = Nodes.TinyYoloModel.ClassifierFile(), mask: true));
 
         // The Python node: every port type, both colour orders, a mask in - converted alike in the app's worker and the script.
         cases.Add(PythonCase("all-outputs", "image: Gray -> mask: Mask, regions: Labels, scaled: Image, count: Number", """

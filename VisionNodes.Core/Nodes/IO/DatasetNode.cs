@@ -13,7 +13,11 @@ public enum DatasetFormat
     Yolo,
 
     [Description("COCO: one JSON file per split (instances_train.json, instances_val.json) with boxes and polygons.")]
-    Coco
+    Coco,
+
+    [Description("Image classification (Ultralytics): train/<class>/ and val/<class>/ folders, one class per image - the " +
+                 "class with the most object pixels, or the background class for an image without objects.")]
+    Classification
 }
 
 /// <summary>What is written for every object.</summary>
@@ -156,6 +160,36 @@ public sealed class DatasetNode : Node
         }
     }
     private string _className = "object";
+
+    [Param("Background class",
+        Description = "Classification only: the class of images without objects (e.g. no_fire) - a classifier must learn what " +
+                      "is NOT fire too. Empty = such images are left out.")]
+    public string BackgroundClass
+    {
+        get => _backgroundClass;
+        set => SetParameter(ref _backgroundClass, value);
+    }
+    private string _backgroundClass = "background";
+
+    /// <summary>The background class's name; null when there is none (empty).</summary>
+    public static string? BackgroundOf(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    /// <summary>
+    /// Classification: the class of a whole image - the class whose objects cover the most pixels (the lower class
+    /// number on a tie), or <paramref name="background"/> when there are no objects (null: the image is left out).
+    /// </summary>
+    public static string? ImageClass(IReadOnlyList<ClassedObject> objects, IReadOnlyList<string> classes, string? background)
+    {
+        if (objects.Count == 0)
+        {
+            return background;
+        }
+        int best = objects.GroupBy(o => o.Class)
+            .Select(g => (Class: g.Key, Pixels: g.Sum(o => (long)o.Object.Area)))
+            .OrderByDescending(c => c.Pixels).ThenBy(c => c.Class)
+            .First().Class;
+        return best < classes.Count ? classes[best] : $"class {best}";
+    }
 
     [Param("Image format", Description = "How the images are saved. JPEG (quality 95) is the usual choice for photos and video frames.")]
     public OutputFormat ImageFormat
@@ -337,8 +371,12 @@ public sealed class DatasetNode : Node
             }
         }
         IReadOnlyList<ClassedObject> objects = Annotations.Extract(labels, Shapes == AnnotationShape.Polygons);
+        // Classification: what the image is filed under, written on it.
+        string? caption = Format == DatasetFormat.Classification
+            ? $"Class: {ImageClass(objects, Classes, BackgroundOf(BackgroundClass)) ?? "(left out)"}"
+            : null;
         Annotations.Draw(image, objects, Classes, Shapes == AnnotationShape.Polygons, allOutlines: Format == DatasetFormat.Coco,
-            outputs.CreateImage(PreviewPort));
+            outputs.CreateImage(PreviewPort), caption);
         outputs.SetNumber(CountPort, objects.Count);
     }
 }

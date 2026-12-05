@@ -114,6 +114,75 @@ internal static class TinyYoloModel
             graph.Message(12, v => ValueInfo(v, "output1", [1, masks, size / 4, size / 4]));
         }
 
+        return Model(graph, metadata);
+    }
+
+    /// <summary>The model written to a temporary file (one per setting, reused).</summary>
+    public static string File(int classes = 2, int size = 64, int grid = 2, double boxScale = 1, bool endToEnd = false, int masks = 0)
+    {
+        string name = $"tiny-{classes}-{size}-{grid}-{boxScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
+                      $"{(endToEnd ? "-e2e" : "")}{(masks > 0 ? $"-seg{masks}" : "")}.onnx";
+        return Write(name, Create(classes, size, grid, boxScale, endToEnd, masks: masks));
+    }
+
+    /// <summary>
+    /// A YOLO classification model: input S x S, class c = <paramref name="sharpness"/> x the mean of colour channel
+    /// c % 3 (R, G, B) over the whole input, then softmax. A red picture -> "red" with ~0.98 (2 classes, sharpness 4).
+    /// Graph: Conv (kernel = stride = S) -> Reshape [1, n] -> Softmax: the output [1, n] of Ultralytics' -cls models.
+    /// </summary>
+    public static byte[] CreateClassifier(int classes = 2, int size = 32, double sharpness = 4,
+        IReadOnlyDictionary<string, string>? metadata = null)
+    {
+        var weights = new float[classes * 3 * size * size];
+        float mean = (float)(sharpness / (size * size));
+        for (int c = 0; c < classes; c++)
+        {
+            for (int i = 0; i < size * size; i++)
+            {
+                weights[((c * 3) + c % 3) * size * size + i] = mean;
+            }
+        }
+        metadata ??= new Dictionary<string, string>
+        {
+            ["task"] = "classify",
+            ["imgsz"] = $"[{size}, {size}]",
+            ["names"] = "{" + string.Join(", ", Enumerable.Range(0, classes).Select(i => $"{i}: '{new[] { "red", "green", "blue" }[i % 3]}{(i >= 3 ? i : "")}'")) + "}"
+        };
+
+        var graph = new ProtoWriter();
+        graph.Message(1, n => Node(n, "Conv", ["images", "W"], ["conv"],
+            a => { Ints(a, "kernel_shape", size, size); }, a => { Ints(a, "strides", size, size); }));
+        graph.Message(1, n => Node(n, "Reshape", ["conv", "shape"], ["flat"]));
+        graph.Message(1, n => Node(n, "Softmax", ["flat"], ["output0"]));
+        graph.String(2, "tiny-yolo-cls");
+        graph.Message(5, t => FloatTensor(t, "W", [classes, 3, size, size], weights));
+        graph.Message(5, t => Int64Tensor(t, "shape", [1, classes]));
+        graph.Message(11, v => ValueInfo(v, "images", [1, 3, size, size]));
+        graph.Message(12, v => ValueInfo(v, "output0", [1, classes]));
+        return Model(graph, metadata);
+    }
+
+    /// <summary>The classification model written to a temporary file (one per setting, reused).</summary>
+    public static string ClassifierFile(int classes = 2, int size = 32, double sharpness = 4)
+    {
+        string name = $"tiny-cls-{classes}-{size}-{sharpness.ToString(System.Globalization.CultureInfo.InvariantCulture)}.onnx";
+        return Write(name, CreateClassifier(classes, size, sharpness));
+    }
+
+    private static string Write(string name, byte[] bytes)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "visionnodes-tests", "onnx");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, name);
+        if (!System.IO.File.Exists(path) || !System.IO.File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+        {
+            System.IO.File.WriteAllBytes(path, bytes);
+        }
+        return path;
+    }
+
+    private static byte[] Model(ProtoWriter graph, IReadOnlyDictionary<string, string> metadata)
+    {
         var model = new ProtoWriter();
         model.Varint(1, 7); // ir_version
         model.String(2, "VisionNodes tests");
@@ -124,21 +193,6 @@ internal static class TinyYoloModel
             model.Message(14, e => { e.String(1, key); e.String(2, value); });
         }
         return model.ToArray();
-    }
-
-    /// <summary>The model written to a temporary file (one per setting, reused).</summary>
-    public static string File(int classes = 2, int size = 64, int grid = 2, double boxScale = 1, bool endToEnd = false, int masks = 0)
-    {
-        string folder = Path.Combine(Path.GetTempPath(), "visionnodes-tests", "onnx");
-        Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"tiny-{classes}-{size}-{grid}-{boxScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
-                                           $"{(endToEnd ? "-e2e" : "")}{(masks > 0 ? $"-seg{masks}" : "")}.onnx");
-        byte[] bytes = Create(classes, size, grid, boxScale, endToEnd, masks: masks);
-        if (!System.IO.File.Exists(path) || !System.IO.File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
-        {
-            System.IO.File.WriteAllBytes(path, bytes);
-        }
-        return path;
     }
 
     private static void Node(ProtoWriter node, string op, string[] inputs, string[] outputs, params Action<ProtoWriter>[] attributes)
