@@ -1,0 +1,6 @@
+# Made by prepare_data.py from D-Fire (about 200 MB) - not part of the repository, see DATA-LICENSE.md
+data/
+# Written by a batch run and by Train model... of fire.vnproj
+dataset*/
+models/
+results/

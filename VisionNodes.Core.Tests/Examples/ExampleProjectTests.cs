@@ -2,6 +2,7 @@ using VisionNodes.Core.Batch;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Analysis;
+using VisionNodes.Core.Nodes.Detection;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Nodes.Utility;
@@ -81,6 +82,36 @@ public sealed class ExampleProjectTests
         Assert.Equal("Find galaxies", python.Title);
         // The security rule: code that comes with a project runs only after the user has reviewed and approved it.
         Assert.False(PythonNode.IsApproved(python.Code, runtime: null));
+    }
+
+    // ---- fire: D-Fire pictures and boxes -> YOLO data set -> trained detector / classifier ----
+
+    /// <summary>The pictures are not in the repository (prepare_data.py makes them): only the project is checked.</summary>
+    [Fact]
+    public async Task Fire_Loads_WithoutWarnings_AndIsWiredAsItsReadmeSays()
+    {
+        string folder = Path.Combine(Examples, "fire");
+        Graph graph = await Load("fire", "fire.vnproj");
+
+        ImageFolderNode pictures = graph.Nodes.OfType<ImageFolderNode>().Single();
+        Assert.Equal(Path.Combine(folder, "data", "train", "images"), pictures.Folder);
+        List<GroundTruthNode> truths = graph.Nodes.OfType<GroundTruthNode>().ToList();
+        Assert.Equal(["{name}_all.png", "{name}_fire.png", "{name}_smoke.png"], truths.Select(t => t.FileName).Order());
+        Assert.All(truths, t => Assert.Equal(Path.Combine(folder, "data", "train", "truth"), t.Folder));
+
+        DatasetNode dataset = graph.Nodes.OfType<DatasetNode>().Single();
+        Assert.Equal(["fire", "smoke"], dataset.Classes);
+        Assert.Equal(Path.Combine(folder, "dataset"), dataset.Folder);
+        // Each class input is fed by the Ground truth of its own boxes.
+        foreach ((string className, int index) in new[] { ("fire", 0), ("smoke", 1) })
+        {
+            Connection wire = graph.Connections.Single(c => c.TargetNodeId == dataset.Id && c.TargetPortId == DatasetNode.ObjectsPortOf(index));
+            Assert.Equal($"{{name}}_{className}.png", truths.Single(t => t.Id == wire.SourceNodeId).FileName);
+        }
+        // The YOLO nodes start empty: Use in graph (training window) fills them.
+        Assert.Null(graph.Nodes.OfType<YoloDetectorNode>().Single().ModelPath);
+        Assert.Null(graph.Nodes.OfType<YoloClassifierNode>().Single().ModelPath);
+        Assert.Null(graph.Nodes.OfType<OutputNode>().Single().Folder); // the first batch run writes only the data set
     }
 
     [ScikitImageFact]

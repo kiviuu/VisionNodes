@@ -1,0 +1,215 @@
+{
+  "formatVersion": 1,
+  "nodes": [
+    {
+      "id": "7f012f24-2d3f-421c-a79b-d8ad8fdb4116",
+      "typeId": "io.image-folder",
+      "x": 240,
+      "y": 40,
+      "state": {
+        "folder": "data/train/images",
+        "filter": "*.jpg",
+        "deepImages": "Stretch",
+        "previewIndex": 1
+      }
+    },
+    {
+      "id": "43d1f396-195f-4c84-ae98-b2eeec75c8eb",
+      "typeId": "io.ground-truth",
+      "x": 240,
+      "y": 330,
+      "state": {
+        "folder": "data/train/truth",
+        "fileName": "{name}_fire.png",
+        "objects": "Values"
+      }
+    },
+    {
+      "id": "3009037a-aa2c-4984-a38a-5b5f84273370",
+      "typeId": "io.ground-truth",
+      "x": 240,
+      "y": 560,
+      "state": {
+        "folder": "data/train/truth",
+        "fileName": "{name}_smoke.png",
+        "objects": "Values"
+      }
+    },
+    {
+      "id": "91ac341d-971a-41bf-a7a3-ea5461bc361d",
+      "typeId": "io.ground-truth",
+      "x": 240,
+      "y": 790,
+      "state": {
+        "folder": "data/train/truth",
+        "fileName": "{name}_all.png",
+        "objects": "Values"
+      }
+    },
+    {
+      "id": "72c9e741-4b59-4eaa-a34f-4c64ba38aadc",
+      "typeId": "io.dataset",
+      "x": 760,
+      "y": 120,
+      "state": {
+        "folder": "dataset",
+        "format": "Yolo",
+        "shapes": "Boxes",
+        "className": "fire, smoke",
+        "backgroundClass": "none",
+        "imageFormat": "Jpeg",
+        "validationPercent": 20,
+        "keepTogether": 1,
+        "seed": 1,
+        "corrections": "",
+        "augmentCopies": 0,
+        "augmentFlip": true,
+        "augmentRotate": 10,
+        "augmentScale": 10,
+        "augmentShift": 5,
+        "augmentBrightness": 20,
+        "augmentContrast": 15,
+        "augmentSaturation": 20,
+        "augmentHue": 0,
+        "augmentBlur": 1,
+        "augmentNoise": 5,
+        "augmentMinVisible": 30
+      }
+    },
+    {
+      "id": "fa8bb9de-8efe-4db3-a5c5-4de895151c0a",
+      "typeId": "detection.yolo",
+      "x": 1280,
+      "y": 120,
+      "state": {
+        "modelPath": null,
+        "confidence": 0.25,
+        "overlap": 0.45,
+        "classes": null
+      }
+    },
+    {
+      "id": "ba17c5ae-2a1b-4fe2-82bd-d0516ec99400",
+      "typeId": "io.output",
+      "x": 1760,
+      "y": 60,
+      "state": {
+        "folder": null,
+        "fileName": "{name}",
+        "format": "Png",
+        "frameRate": 0,
+        "writeCsv": true
+      }
+    },
+    {
+      "id": "f14306fd-e60f-4cae-afa4-d2653b313559",
+      "typeId": "analysis.evaluate-segmentation",
+      "x": 1760,
+      "y": 400,
+      "state": {
+        "ioUThreshold": 0.5
+      }
+    },
+    {
+      "id": "b66dd8b0-3c25-4a84-ac29-38b4cf807e1c",
+      "typeId": "analysis.yolo-classifier",
+      "x": 1280,
+      "y": 760,
+      "state": {
+        "modelPath": null
+      }
+    }
+  ],
+  "connections": [
+    {
+      "sourceNodeId": "7f012f24-2d3f-421c-a79b-d8ad8fdb4116",
+      "sourcePortId": "out",
+      "targetNodeId": "72c9e741-4b59-4eaa-a34f-4c64ba38aadc",
+      "targetPortId": "image"
+    },
+    {
+      "sourceNodeId": "43d1f396-195f-4c84-ae98-b2eeec75c8eb",
+      "sourcePortId": "labels",
+      "targetNodeId": "72c9e741-4b59-4eaa-a34f-4c64ba38aadc",
+      "targetPortId": "objects"
+    },
+    {
+      "sourceNodeId": "3009037a-aa2c-4984-a38a-5b5f84273370",
+      "sourcePortId": "labels",
+      "targetNodeId": "72c9e741-4b59-4eaa-a34f-4c64ba38aadc",
+      "targetPortId": "objects2"
+    },
+    {
+      "sourceNodeId": "7f012f24-2d3f-421c-a79b-d8ad8fdb4116",
+      "sourcePortId": "out",
+      "targetNodeId": "fa8bb9de-8efe-4db3-a5c5-4de895151c0a",
+      "targetPortId": "image"
+    },
+    {
+      "sourceNodeId": "fa8bb9de-8efe-4db3-a5c5-4de895151c0a",
+      "sourcePortId": "out",
+      "targetNodeId": "ba17c5ae-2a1b-4fe2-82bd-d0516ec99400",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "fa8bb9de-8efe-4db3-a5c5-4de895151c0a",
+      "sourcePortId": "objects",
+      "targetNodeId": "f14306fd-e60f-4cae-afa4-d2653b313559",
+      "targetPortId": "found"
+    },
+    {
+      "sourceNodeId": "91ac341d-971a-41bf-a7a3-ea5461bc361d",
+      "sourcePortId": "labels",
+      "targetNodeId": "f14306fd-e60f-4cae-afa4-d2653b313559",
+      "targetPortId": "truth"
+    },
+    {
+      "sourceNodeId": "7f012f24-2d3f-421c-a79b-d8ad8fdb4116",
+      "sourcePortId": "out",
+      "targetNodeId": "b66dd8b0-3c25-4a84-ac29-38b4cf807e1c",
+      "targetPortId": "image"
+    }
+  ],
+  "frames": [
+    {
+      "id": "977a5dc8-9735-4c9d-8ece-db323673a60d",
+      "title": "1. Pictures and their labels",
+      "text": "D-Fire pictures (data/train) and their hand-made boxes, drawn as label maps by prepare_data.py: fire, smoke and both together.",
+      "color": "Blue",
+      "x": 220,
+      "y": -130,
+      "width": 480,
+      "height": 1180
+    },
+    {
+      "id": "c5e40a69-6ca5-4069-a479-290d65f39b14",
+      "title": "2. Training data set",
+      "text": "Batch \u003E Run writes dataset/ (YOLO boxes, train / val). Format Classification sorts the pictures into fire / smoke / none instead. Then right-click \u003E Train model...",
+      "color": "Green",
+      "x": 730,
+      "y": -50,
+      "width": 500,
+      "height": 620
+    },
+    {
+      "id": "40b0d893-65ec-4497-9dd3-6f428545df6b",
+      "title": "3. Detector",
+      "text": "Empty until a model is trained: Use in graph puts it here. Evaluate compares the found boxes with the labels (any class, IoU 0.5).",
+      "color": "Orange",
+      "x": 1255,
+      "y": -50,
+      "width": 900,
+      "height": 760
+    },
+    {
+      "id": "d9d27d24-82fb-43c9-8bd0-abc1f5797fb3",
+      "title": "4. Classifier",
+      "text": "Train with the Dataset node\u0027s Format set to Classification; Use in graph puts the model here.",
+      "color": "Purple",
+      "x": 1255,
+      "y": 740,
+      "width": 500,
+      "height": 380
+    }
+  ]
+}
