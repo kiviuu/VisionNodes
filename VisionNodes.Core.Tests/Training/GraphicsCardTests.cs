@@ -30,6 +30,36 @@ public sealed class GraphicsCardTests
         Assert.Null(GraphicsCard.Parse("", "Quadro P1000, 470.10")!.Cuda);
     }
 
+    /// <summary>The header of the 61x drivers (seen on a real machine): "KMD" and "CUDA UMD" instead of "Driver" and "CUDA".</summary>
+    [Fact]
+    public void TheNewerHeader_IsRead_Too()
+    {
+        const string newer = """
+            | NVIDIA-SMI 616.92                 KMD Version: 616.92        CUDA UMD Version: 13.4     |
+            """;
+        Assert.Equal(new NvidiaGpu("NVIDIA GeForce RTX 2080", "616.92", new Version(13, 4)),
+            GraphicsCard.Parse(newer, "NVIDIA GeForce RTX 2080\n"));
+        Assert.Equal("cu128", GraphicsCard.CudaBuildFor(GraphicsCard.Parse(newer, "NVIDIA GeForce RTX 2080, 616.92")!.Cuda));
+    }
+
+    /// <summary>A header no regex knows any more: the driver's version still tells the CUDA it supports.</summary>
+    [Theory]
+    [InlineData("616.92", "12.8")]
+    [InlineData("572.16", "12.8")]
+    [InlineData("566.36", "12.6")]
+    [InlineData("560.94", null)]
+    [InlineData("470.10", null)]
+    [InlineData("abc", null)]
+    [InlineData(null, null)]
+    public void TheDriversVersion_TellsTheCuda_WhenTheHeaderDoesNot(string? driver, string? cuda)
+    {
+        Assert.Equal(cuda is null ? null : Version.Parse(cuda), GraphicsCard.CudaOfDriver(driver));
+        if (driver is not null)
+        {
+            Assert.Equal(GraphicsCard.CudaOfDriver(driver), GraphicsCard.Parse("| some future header |", $"RTX, {driver}")?.Cuda);
+        }
+    }
+
     [Theory]
     [InlineData("12.8", "cu128")]
     [InlineData("13.0", "cu128")]

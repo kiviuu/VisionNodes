@@ -1,12 +1,16 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace VisionNodes.Core.Training;
 
 /// <summary>An NVIDIA graphics card as nvidia-smi describes it.</summary>
 /// <param name="Driver">The driver's version ("560.94").</param>
-/// <param name="Cuda">The newest CUDA version the driver supports ("CUDA Version: 12.6" of nvidia-smi); null if not shown.</param>
+/// <param name="Cuda">
+/// The newest CUDA version the driver supports: nvidia-smi's "CUDA Version: 12.6" ("CUDA UMD Version: 13.4" since the
+/// 61x drivers) - or, when neither is shown, what the driver's version implies; null if nothing is known.
+/// </param>
 public sealed record NvidiaGpu(string Name, string? Driver, Version? Cuda);
 
 /// <summary>
@@ -43,7 +47,8 @@ public static partial class GraphicsCard
 
     /// <summary>
     /// The card from nvidia-smi's output: the query's first line "NVIDIA GeForce RTX 2080, 560.94" and the summary's
-    /// header "... Driver Version: 560.94   CUDA Version: 12.6 ...". Null when no card is named.
+    /// header - "Driver Version: 560.94   CUDA Version: 12.6" in older drivers, "KMD Version: 616.92   CUDA UMD
+    /// Version: 13.4" in newer ones. Null when no card is named.
     /// </summary>
     public static NvidiaGpu? Parse(string summary, string query)
     {
@@ -60,7 +65,26 @@ public static partial class GraphicsCard
         {
             driver = d.Groups[1].Value;
         }
-        return new NvidiaGpu(name, string.IsNullOrEmpty(driver) ? null : driver, version);
+        if (string.IsNullOrEmpty(driver))
+        {
+            driver = null;
+        }
+        // nvidia-smi's header changed before (see above): if it changes again, the driver's version still tells.
+        return new NvidiaGpu(name, driver, version ?? CudaOfDriver(driver));
+    }
+
+    /// <summary>
+    /// The CUDA version a driver supports at least, from NVIDIA's minimum driver versions (Windows; the Linux minimums
+    /// are a little lower, so this never says too much): 572 -> CUDA 12.8, 561 -> CUDA 12.6. Null: older or unknown.
+    /// </summary>
+    public static Version? CudaOfDriver(string? driver)
+    {
+        string major = driver?.Split('.')[0] ?? "";
+        if (!int.TryParse(major, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
+        {
+            return null;
+        }
+        return number >= 572 ? new Version(12, 8) : number >= 561 ? new Version(12, 6) : null;
     }
 
     /// <summary>
@@ -156,9 +180,9 @@ public static partial class GraphicsCard
         }
     }
 
-    [GeneratedRegex(@"CUDA Version:\s*(\d+\.\d+)")]
+    [GeneratedRegex(@"CUDA (?:UMD )?Version:\s*(\d+\.\d+)")]
     private static partial Regex CudaVersion();
 
-    [GeneratedRegex(@"Driver Version:\s*([\d.]+)")]
+    [GeneratedRegex(@"(?:Driver|KMD) Version:\s*([\d.]+)")]
     private static partial Regex DriverVersion();
 }
