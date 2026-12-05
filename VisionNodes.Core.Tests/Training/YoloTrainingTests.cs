@@ -70,8 +70,19 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Equal(Path.Combine(_folder, "models"), YoloTraining.DefaultOutputFolder(Path.Combine(_folder, "dataset") + Path.DirectorySeparatorChar));
 
     [Fact]
-    public void Options_NameTheBaseModel() =>
+    public void Options_NameTheBaseModel()
+    {
         Assert.Equal("yolo11s.pt", new YoloTrainingOptions { DatasetFolder = "d", OutputFolder = "o", Size = YoloModelSize.Small }.BaseModel);
+        Assert.Equal("yolo11x-seg.pt", new YoloTrainingOptions
+            { DatasetFolder = "d", OutputFolder = "o", Size = YoloModelSize.ExtraLarge, Task = YoloTask.Segment }.BaseModel);
+    }
+
+    [Fact]
+    public void Task_FollowsTheDataSetsShapes()
+    {
+        Assert.Equal(YoloTask.Detect, YoloTraining.TaskOf(new DatasetNode { Shapes = AnnotationShape.Boxes }));
+        Assert.Equal(YoloTask.Segment, YoloTraining.TaskOf(new DatasetNode { Shapes = AnnotationShape.Polygons }));
+    }
 
     // ---- the run, with a stand-in Ultralytics ----
 

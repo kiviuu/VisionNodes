@@ -30,7 +30,9 @@ public sealed record TrainingChoice(string Label, Enum Value)
 }
 
 /// <summary>One finished epoch in the table: the validation numbers that say how good the model is now.</summary>
-public sealed record TrainingEpochRow(int Epoch, string Map50, string Map5095, string Precision, string Recall, string BoxLoss);
+/// <param name="MaskMap50">Segmentation: how well the outlines (not only the boxes) fit; "-" for detection.</param>
+public sealed record TrainingEpochRow(int Epoch, string Map50, string Map5095, string MaskMap50, string Precision, string Recall,
+    string BoxLoss);
 
 /// <summary>
 /// The training window: a YOLO model trained on a Dataset node's data set with Ultralytics (in the user's Python),
@@ -47,6 +49,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
 
     private readonly Guid _datasetId;
     private readonly string _datasetFolder;
+    private readonly YoloTask _task;
     private readonly PythonRuntime? _python;
     private readonly string _weightsCache;
     private readonly IFileDialogService _dialogs;
@@ -64,6 +67,10 @@ public sealed partial class TrainingViewModel : ViewModelBase
     {
         _datasetId = dataset.Id;
         _datasetFolder = dataset.Folder ?? "";
+        _task = YoloTraining.TaskOf(dataset);
+        TaskText = _task == YoloTask.Segment
+            ? "Segmentation (outlines): the Dataset node writes polygons. The model goes into a YOLO segmentation node."
+            : "Detection (boxes): the Dataset node writes boxes. The model goes into a YOLO detector node. (Polygons in the Dataset node train a segmentation model.)";
         _python = python;
         _weightsCache = weightsCache;
         _dialogs = dialogs;
@@ -87,6 +94,9 @@ public sealed partial class TrainingViewModel : ViewModelBase
     public string Title => $"Train model - {Path.GetFileName(_datasetFolder.TrimEnd('/', '\\'))}";
 
     public string DatasetText { get; }
+
+    /// <summary>What the model learns - from the Dataset node's Shapes.</summary>
+    public string TaskText { get; }
 
     /// <summary>Why this data set cannot be trained on (null: it can).</summary>
     public string? DatasetProblem { get; }
@@ -246,6 +256,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
         {
             DatasetFolder = _datasetFolder,
             OutputFolder = string.IsNullOrWhiteSpace(OutputFolder) ? YoloTraining.DefaultOutputFolder(_datasetFolder) : OutputFolder,
+            Task = _task,
             Size = Size?.Value is YoloModelSize size ? size : YoloModelSize.Nano,
             Device = Device?.Value is TrainingDevice device ? device : TrainingDevice.Automatic,
             Epochs = (int)Epochs,
@@ -293,7 +304,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
         if (OnnxPath is { } path)
         {
             _useModel(path, _datasetId);
-            ResultText = "The model is in the YOLO detector node (Ctrl+Z undoes it).";
+            ResultText = $"The model is in the {(_task == YoloTask.Segment ? "YOLO segmentation" : "YOLO detector")} node (Ctrl+Z undoes it).";
         }
     }
 
@@ -353,7 +364,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
                 OnnxPath = result.OnnxPath;
                 LeftWeights = null;
                 ProgressText = "Done.";
-                ResultText = $"The model is ready: {result.OnnxPath}. Use in graph puts it into a YOLO detector.";
+                ResultText = $"The model is ready: {result.OnnxPath}. Use in graph puts it into the graph.";
                 break;
             case TrainingOutcome.Cancelled:
                 LeftWeights = result.Weights;
@@ -375,7 +386,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
     private static TrainingEpochRow Row(TrainingEpoch epoch)
     {
         string Value(string key) => epoch.Metrics.TryGetValue(key, out double v) ? v.ToString("0.000", CultureInfo.InvariantCulture) : "-";
-        return new TrainingEpochRow(epoch.Epoch, Value("metrics/mAP50(B)"), Value("metrics/mAP50-95(B)"),
+        return new TrainingEpochRow(epoch.Epoch, Value("metrics/mAP50(B)"), Value("metrics/mAP50-95(B)"), Value("metrics/mAP50(M)"),
             Value("metrics/precision(B)"), Value("metrics/recall(B)"), Value("train/box_loss"));
     }
 

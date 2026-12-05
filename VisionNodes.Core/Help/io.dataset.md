@@ -61,10 +61,10 @@ The pipeline finds most objects, but rarely all of them, and not only them. **Re
 - The Python export does NOT apply the corrections yet (the export window and the script say so): run the batch in the app for the corrected data set.
 
 ## Training a model
-**Train model...** in the node's right-click menu trains a YOLO detection model on the data set the batch run wrote (Format: Yolo) - with [Ultralytics](https://docs.ultralytics.com/) in your own Python (Tools > Python nodes; install it with `pip install ultralytics`, which brings PyTorch: a few GB).
+**Train model...** in the node's right-click menu trains a YOLO model on the data set the batch run wrote (Format: Yolo) - a detection model when **Shapes** is Boxes, a segmentation model (outlines) when it is Polygons - with [Ultralytics](https://docs.ultralytics.com/) in your own Python (Tools > Python nodes; install it with `pip install ultralytics`, which brings PyTorch: a few GB).
 - **Settings**: the model size (n is fastest; l and x need a graphics card), epochs, image size, batch, patience (stop when it no longer improves), the device and the folder the runs go to (default: `models` next to the data set).
 - **While it trains** the window shows the epoch, the validation numbers of every epoch (mAP50: how well the model finds the objects of the validation images, 0..1) and Ultralytics' log. The editor stays usable. **Stop** ends it - the best weights so far are kept and **Export weights** turns them into a model. Closing the window stops the training too.
-- **At the end** the best weights are exported as ONNX (`best.onnx` in the run's folder). **Use in graph** puts the model into a **YOLO detector** node - a new one below this node, fed the same picture, or the detector already in the graph.
+- **At the end** the best weights are exported as ONNX (`best.onnx` in the run's folder). **Use in graph** puts the model into a **YOLO detector** (or **YOLO segmentation**) node - a new one below this node, fed the same picture, or the one already in the graph.
 - Training runs outside the Python nodes' sandbox (it needs the graphics card, and the first run downloads the pretrained weights from the internet). Ultralytics is licensed under AGPL-3.0; it is not part of VisionNodes - you install it yourself.
 
 ## Tips

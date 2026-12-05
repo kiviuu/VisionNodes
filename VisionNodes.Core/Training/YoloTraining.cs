@@ -24,6 +24,15 @@ public enum YoloModelSize
     ExtraLarge
 }
 
+/// <summary>What the model learns: boxes (a Dataset node with Shapes = Boxes) or outlines (Shapes = Polygons).</summary>
+public enum YoloTask
+{
+    [Description("Detection: boxes")]
+    Detect,
+    [Description("Segmentation: outlines")]
+    Segment
+}
+
 /// <summary>Where the training runs.</summary>
 public enum TrainingDevice
 {
@@ -47,6 +56,8 @@ public sealed record YoloTrainingOptions
     /// <summary>The run's folder name; null = model and time ("yolo11n-20261205-1530").</summary>
     public string? RunName { get; init; }
 
+    public YoloTask Task { get; init; } = YoloTask.Detect;
+
     public YoloModelSize Size { get; init; } = YoloModelSize.Nano;
     public int Epochs { get; init; } = 50;
     public int ImageSize { get; init; } = 640;
@@ -59,7 +70,7 @@ public sealed record YoloTrainingOptions
 
     public TrainingDevice Device { get; init; } = TrainingDevice.Automatic;
 
-    /// <summary>The pretrained weights Ultralytics downloads on first use.</summary>
+    /// <summary>The pretrained weights Ultralytics downloads on first use ("yolo11n.pt", "yolo11s-seg.pt"...).</summary>
     public string BaseModel => "yolo11" + Size switch
     {
         YoloModelSize.Nano => "n",
@@ -67,7 +78,7 @@ public sealed record YoloTrainingOptions
         YoloModelSize.Medium => "m",
         YoloModelSize.Large => "l",
         _ => "x"
-    } + ".pt";
+    } + (Task == YoloTask.Segment ? "-seg" : "") + ".pt";
 }
 
 /// <summary>Something the training reported.</summary>
@@ -135,6 +146,10 @@ public static class YoloTraining
         }
         return CheckFolder(dataset.Folder);
     }
+
+    /// <summary>What a model trained on this data set learns: its Shapes - boxes or outlines (polygons).</summary>
+    public static YoloTask TaskOf(DatasetNode dataset) =>
+        dataset.Shapes == AnnotationShape.Polygons ? YoloTask.Segment : YoloTask.Detect;
 
     /// <summary>The written data set: data.yaml and images in both splits.</summary>
     public static string? CheckFolder(string folder)

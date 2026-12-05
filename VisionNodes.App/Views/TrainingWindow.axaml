@@ -18,6 +18,7 @@
             <TextBlock Text="{Binding DatasetText}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding DatasetProblem}" TextWrapping="Wrap" Foreground="#E53935"
                        IsVisible="{Binding HasDatasetProblem}" />
+            <TextBlock Text="{Binding TaskText}" TextWrapping="Wrap" Opacity="0.8" />
 
             <TextBlock Text="Python" FontWeight="SemiBold" Margin="0,6,0,0" />
             <TextBlock Text="{Binding PythonText}" TextWrapping="Wrap" />
@@ -82,7 +83,7 @@
                 <Button Content="Stop" Command="{Binding StartCancelCommand}" IsVisible="{Binding StartCommand.IsRunning}"
                         ToolTip.Tip="Ends the training; the best weights so far stay and can be exported" />
                 <Button Content="Use in graph" Command="{Binding UseModelCommand}" Margin="16,0,0,0"
-                        ToolTip.Tip="Puts the model into a YOLO detector node (a new one next to the Dataset node, or the one already in the graph)" />
+                        ToolTip.Tip="Puts the model into a YOLO detector / YOLO segmentation node (a new one below the Dataset node, or the one already in the graph)" />
                 <Button Content="Export weights" Command="{Binding ExportWeightsCommand}"
                         ToolTip.Tip="The best weights of the stopped run as an ONNX model" />
                 <Button Content="Open run folder" Click="OnOpenRunFolder" IsVisible="{Binding HasRunFolder}" />
@@ -94,15 +95,17 @@
 
         <Grid RowDefinitions="Auto,150,Auto,*" Margin="0,8,0,0">
             <!-- Epochs: what the validation says after each one. mAP50 = how well the boxes find the objects (0..1). -->
-            <Grid ColumnDefinitions="60,90,90,90,90,90" Margin="4,0">
+            <Grid ColumnDefinitions="60,90,90,90,90,90,90" Margin="4,0">
                 <TextBlock Text="Epoch" FontWeight="SemiBold" />
                 <TextBlock Grid.Column="1" Text="mAP50" FontWeight="SemiBold"
                            ToolTip.Tip="Mean average precision at IoU 0.5: how well the model finds the objects of the validation images (0..1, higher = better)" />
                 <TextBlock Grid.Column="2" Text="mAP50-95" FontWeight="SemiBold"
                            ToolTip.Tip="The same, averaged over stricter box overlaps (IoU 0.5 to 0.95): also how exact the boxes are" />
-                <TextBlock Grid.Column="3" Text="Precision" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="4" Text="Recall" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="5" Text="Box loss" FontWeight="SemiBold"
+                <TextBlock Grid.Column="3" Text="Mask mAP50" FontWeight="SemiBold"
+                           ToolTip.Tip="Segmentation models: the same for the outlines (masks) instead of the boxes" />
+                <TextBlock Grid.Column="4" Text="Precision" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="5" Text="Recall" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="6" Text="Box loss" FontWeight="SemiBold"
                            ToolTip.Tip="Training error of the boxes: should go down" />
             </Grid>
             <Border Grid.Row="1" BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Margin="0,4,0,0">
@@ -110,13 +113,14 @@
                     <ItemsControl ItemsSource="{Binding EpochRows}" Margin="4,2">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:TrainingEpochRow">
-                                <Grid ColumnDefinitions="60,90,90,90,90,90">
+                                <Grid ColumnDefinitions="60,90,90,90,90,90,90">
                                     <TextBlock Text="{Binding Epoch}" />
                                     <TextBlock Grid.Column="1" Text="{Binding Map50}" />
                                     <TextBlock Grid.Column="2" Text="{Binding Map5095}" />
-                                    <TextBlock Grid.Column="3" Text="{Binding Precision}" />
-                                    <TextBlock Grid.Column="4" Text="{Binding Recall}" />
-                                    <TextBlock Grid.Column="5" Text="{Binding BoxLoss}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding MaskMap50}" />
+                                    <TextBlock Grid.Column="4" Text="{Binding Precision}" />
+                                    <TextBlock Grid.Column="5" Text="{Binding Recall}" />
+                                    <TextBlock Grid.Column="6" Text="{Binding BoxLoss}" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
