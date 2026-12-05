@@ -313,14 +313,47 @@ public sealed class YoloTrainingTests : IDisposable
     public async Task WithoutUltralytics_TheVersionIsNull_AndTrainingSaysHowToInstallIt()
     {
         var withFake = FakeUltralytics();
-        Assert.Equal("0.0-test", await YoloTraining.UltralyticsVersionAsync(Python(), CancellationToken.None, withFake));
+        UltralyticsCheck ready = await YoloTraining.CheckUltralyticsAsync(Python(), CancellationToken.None, withFake);
+        Assert.Equal("0.0-test", ready.Version);
+        // torch, matplotlib... are not installed in the tests' Python: not installed is not "broken".
+        Assert.True(ready.Ready, string.Join("; ", ready.Broken.Select(b => $"{b.Module}: {b.Error}")));
+        Assert.Null(YoloTraining.Advice(ready, Python()));
 
         // An empty PYTHONPATH and -I-free start: the real interpreter of the tests has no ultralytics.
-        Assert.Null(await YoloTraining.UltralyticsVersionAsync(Python(), CancellationToken.None));
+        UltralyticsCheck missing = await YoloTraining.CheckUltralyticsAsync(Python(), CancellationToken.None);
+        Assert.Null(missing.Version);
+        Assert.StartsWith("ModuleNotFoundError", missing.ImportError);
+        Assert.Contains("pip install ultralytics", YoloTraining.Advice(missing, Python()));
         TrainingResult result = await YoloTraining.TrainAsync(Python(), Options(), Path.Combine(_folder, "work"), new Events(),
             CancellationToken.None);
         Assert.Equal(TrainingOutcome.Failed, result.Outcome);
         Assert.Contains("pip install ultralytics", result.Error);
+    }
+
+    /// <summary>
+    /// The case seen on a real machine: Ultralytics imports, but matplotlib - imported only once training starts -
+    /// was built for NumPy 1.x under NumPy 2. The check must find it and give the command that fixes it.
+    /// </summary>
+    [PythonFact]
+    public async Task APackageBuiltForAnotherNumPy_IsFound_WithTheCommandThatFixesIt()
+    {
+        Dictionary<string, string> environment = FakeUltralytics();
+        string broken = Path.Combine(_folder, "broken-packages");
+        Directory.CreateDirectory(Path.Combine(broken, "matplotlib"));
+        File.WriteAllText(Path.Combine(broken, "matplotlib", "__init__.py"),
+            "raise ImportError('numpy.core.multiarray failed to import')\n");
+        environment["PYTHONPATH"] = broken + Path.PathSeparator + environment["PYTHONPATH"];
+
+        UltralyticsCheck check = await YoloTraining.CheckUltralyticsAsync(Python(), CancellationToken.None, environment);
+
+        Assert.Equal("0.0-test", check.Version);
+        Assert.False(check.Ready);
+        BrokenPackage package = Assert.Single(check.Broken); // pyplot and font_manager: one package
+        Assert.Equal("matplotlib", package.Package);
+        Assert.True(YoloTraining.IsNumPyMismatch(package.Error));
+        string advice = YoloTraining.Advice(check, Python())!;
+        Assert.Contains("NumPy", advice);
+        Assert.Contains("-m pip install --upgrade matplotlib", advice);
     }
 
     [Fact]

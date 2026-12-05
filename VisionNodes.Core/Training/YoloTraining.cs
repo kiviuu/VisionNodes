@@ -127,6 +127,19 @@ public enum TrainingOutcome
 /// <param name="Weights">The best weights so far (best.pt) - also after a cancelled or failed run, if any were saved.</param>
 public sealed record TrainingResult(TrainingOutcome Outcome, string? OnnxPath, string? Weights, string? RunFolder, string? Error);
 
+/// <summary>What <see cref="YoloTraining.CheckUltralyticsAsync"/> found.</summary>
+/// <param name="Version">Ultralytics' version; null = it does not import.</param>
+/// <param name="ImportError">Why "import ultralytics" failed ("ModuleNotFoundError: ..." = not installed).</param>
+/// <param name="Broken">Installed packages Ultralytics trains with that do not load (one per pip package).</param>
+public sealed record UltralyticsCheck(string? Version, string? ImportError, IReadOnlyList<BrokenPackage> Broken)
+{
+    public bool Ready => Version is not null && Broken.Count == 0;
+}
+
+/// <param name="Module">What was imported ("matplotlib.pyplot").</param>
+/// <param name="Package">Its pip package ("matplotlib"; "opencv-python" for cv2).</param>
+public sealed record BrokenPackage(string Module, string Package, string Error);
+
 /// <summary>
 /// Trains a YOLO detection model on a data set written by a Dataset node, with Ultralytics in the user's own Python
 /// (installed by the user: pip install ultralytics), and exports it as ONNX for the YOLO detector node.
@@ -228,16 +241,107 @@ public static class YoloTraining
     public static string DefaultOutputFolder(string datasetFolder) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(datasetFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? datasetFolder, "models");
 
-    /// <summary>The installed Ultralytics version; null = not installed (or it does not import). Takes seconds (PyTorch).</summary>
-    public static async Task<string?> UltralyticsVersionAsync(PythonInterpreter python, CancellationToken cancellationToken,
+    /// <summary>
+    /// Is Ultralytics there, and do the packages it trains with load? Takes seconds (PyTorch).
+    /// </summary>
+    /// <remarks>
+    /// "import ultralytics" alone is not enough: some packages are imported only once training starts (matplotlib
+    /// for fonts and plots, scipy...). A package built for NumPy 1.x under NumPy 2 ("numpy.core.multiarray failed to
+    /// import") then stops the training after the user pressed Start - with a message that does not say what to do.
+    /// A package that is NOT installed is not reported: Ultralytics installs or asks for what it misses itself.
+    /// </remarks>
+    public static async Task<UltralyticsCheck> CheckUltralyticsAsync(PythonInterpreter python, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? environment = null)
     {
         var lines = new List<string>();
-        int exit = await RunPythonAsync(python, ["-c", "import ultralytics, sys; sys.stdout.write('VERSION ' + ultralytics.__version__)"],
-            workingFolder: null, environment, line => lines.Add(line), cancellationToken);
-        string? version = lines.FirstOrDefault(l => l.StartsWith("VERSION ", StringComparison.Ordinal))?["VERSION ".Length..];
-        return exit == 0 ? version : null;
+        await RunPythonAsync(python, ["-c", CheckScript], workingFolder: null, environment, line => lines.Add(line), cancellationToken);
+        string? json = lines.LastOrDefault(l => l.StartsWith("CHECK ", StringComparison.Ordinal))?["CHECK ".Length..];
+        if (json is null)
+        {
+            return new UltralyticsCheck(null, lines.LastOrDefault() ?? "Python printed nothing.", []);
+        }
+        JsonNode data = JsonNode.Parse(json)!;
+        var broken = new List<BrokenPackage>();
+        foreach (JsonNode? item in data["broken"]?.AsArray() ?? [])
+        {
+            string module = item!["module"]!.GetValue<string>();
+            string package = PackageOf(module);
+            if (broken.All(b => b.Package != package))
+            {
+                broken.Add(new BrokenPackage(module, package, item["error"]!.GetValue<string>()));
+            }
+        }
+        return new UltralyticsCheck(data["version"]?.GetValue<string>(), data["error"]?.GetValue<string>(), broken);
+
+        // The pip name of an import name.
+        static string PackageOf(string module) => module.Split('.')[0] switch
+        {
+            "cv2" => "opencv-python",
+            "PIL" => "pillow",
+            "yaml" => "pyyaml",
+            var name => name
+        };
     }
+
+    /// <summary>
+    /// What the user can do about a check that is not ready (null when it is ready): the reason and a pip command
+    /// for this interpreter, ready to copy.
+    /// </summary>
+    public static string? Advice(UltralyticsCheck check, PythonInterpreter python)
+    {
+        if (check.Version is null)
+        {
+            return check.ImportError is { } error && !error.StartsWith("ModuleNotFoundError", StringComparison.Ordinal)
+                ? $"Ultralytics is installed but does not load ({error}). Reinstalling it usually helps: {python.PipCommand("--upgrade ultralytics")}"
+                : "Ultralytics is not installed in this Python. Install it (it brings PyTorch - a few GB): pip install ultralytics";
+        }
+        if (check.Broken.Count == 0)
+        {
+            return null;
+        }
+        string names = string.Join(", ", check.Broken.Select(b => b.Package));
+        string command = python.PipCommand("--upgrade " + string.Join(" ", check.Broken.Select(b => b.Package)));
+        bool numpy = check.Broken.Any(b => IsNumPyMismatch(b.Error));
+        return numpy
+            ? $"Ultralytics {check.Version} is installed, but {names} was built for another NumPy version than the one in this " +
+              $"Python, so training would stop with \"numpy.core.multiarray failed to import\". Update it, then Check again:\n{command}"
+            : $"Ultralytics {check.Version} is installed, but {names} does not load ({check.Broken[0].Error}). " +
+              $"Reinstalling usually helps, then Check again:\n{command}";
+    }
+
+    /// <summary>The errors of a package compiled against another major version of NumPy (1.x vs 2.x).</summary>
+    public static bool IsNumPyMismatch(string error) =>
+        error.Contains("numpy.core.multiarray", StringComparison.Ordinal) || error.Contains("_ARRAY_API", StringComparison.Ordinal)
+        || error.Contains("compiled using NumPy", StringComparison.Ordinal) || error.Contains("numpy.dtype size changed", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The check run with "python -c": imports Ultralytics, then the packages it uses only while training, and prints
+    /// one line "CHECK {json}". Not-installed packages are skipped (see <see cref="CheckUltralyticsAsync"/>).
+    /// </summary>
+    private const string CheckScript = """
+        import importlib, json, sys
+        result = {"version": None, "error": None, "broken": []}
+        try:
+            import ultralytics
+            result["version"] = str(ultralytics.__version__)
+        except Exception as error:
+            result["error"] = f"{type(error).__name__}: {error}"
+        if result["version"] is not None:
+            try:
+                import matplotlib
+                matplotlib.use("Agg")  # no window: the check must not need a display
+            except Exception:
+                pass
+            for module in ("numpy", "cv2", "PIL.Image", "yaml", "torch", "torchvision", "scipy", "matplotlib.pyplot", "matplotlib.font_manager"):
+                try:
+                    importlib.import_module(module)
+                except ModuleNotFoundError as error:
+                    if error.name != module.split(".")[0]:
+                        result["broken"].append({"module": module, "error": f"{type(error).__name__}: {error}"})
+                except Exception as error:
+                    result["broken"].append({"module": module, "error": f"{type(error).__name__}: {error}"})
+        sys.stdout.write("CHECK " + json.dumps(result) + "\n")
+        """;
 
     /// <summary>Trains, then exports the best weights as ONNX.</summary>
     /// <param name="workingFolder">Python's current folder: Ultralytics downloads the pretrained weights there (kept for the next run).</param>

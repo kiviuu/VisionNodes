@@ -155,16 +155,15 @@ public sealed partial class TrainingViewModel : ViewModelBase
         UltralyticsText = "Checking Ultralytics...";
         try
         {
-            string? version = await Task.Run(() => YoloTraining.UltralyticsVersionAsync(interpreter, token), token);
+            UltralyticsCheck check = await Task.Run(() => YoloTraining.CheckUltralyticsAsync(interpreter, token), token);
             if (token.IsCancellationRequested)
             {
                 return;
             }
-            UltralyticsReady = version is not null;
-            CanInstall = version is null;
-            UltralyticsText = version is not null
-                ? $"Ultralytics {version}"
-                : "Ultralytics is not installed in this Python. Install it (it brings PyTorch - a few GB): pip install ultralytics";
+            UltralyticsReady = check.Ready;
+            // "Install..." only when it is missing; a broken package is fixed with the command shown (it needs --upgrade).
+            CanInstall = check.Version is null && check.ImportError?.StartsWith("ModuleNotFoundError", StringComparison.Ordinal) != false;
+            UltralyticsText = YoloTraining.Advice(check, interpreter) ?? $"Ultralytics {check.Version}";
         }
         catch (OperationCanceledException)
         {
@@ -395,6 +394,13 @@ public sealed partial class TrainingViewModel : ViewModelBase
                 LeftWeights = result.Weights;
                 ProgressText = "Failed.";
                 ResultText = $"Training failed: {result.Error}";
+                if (result.Error is { } error && YoloTraining.IsNumPyMismatch(error))
+                {
+                    // Not a problem of the data or the settings, but of the Python packages: the check names them
+                    // and shows the pip command (under Python, above).
+                    ResultText += "\nA package of this Python does not fit its NumPy version - see Python above for the command that fixes it.";
+                    _ = CheckPythonAsync();
+                }
                 break;
         }
         ExportWeightsCommand.NotifyCanExecuteChanged();
