@@ -462,7 +462,11 @@ public sealed partial class TrainingViewModel : ViewModelBase
             }, DispatcherPriority.Background);
         }
 
-        static bool IsProgressBar(string text) => text.Contains("%|", StringComparison.Ordinal) || text.Contains("it/s]", StringComparison.Ordinal);
+        // tqdm: "45%|####   | 27/60 [00:10<00:12, 2.6it/s]"; Ultralytics' own bar (8.3+): "45% [line] 27/60 2.6it/s 0:10<0:12"
+        // or "4.0s/it" when a step takes longer than a second.
+        static bool IsProgressBar(string text) =>
+            text.Contains("%|", StringComparison.Ordinal) || text.Contains("it/s", StringComparison.Ordinal)
+            || text.Contains("s/it", StringComparison.Ordinal);
         static bool SameBar(string a, string b) => a.Length >= 12 && b.Length >= 12 && a.AsSpan(0, 12).SequenceEqual(b.AsSpan(0, 12));
     }
 

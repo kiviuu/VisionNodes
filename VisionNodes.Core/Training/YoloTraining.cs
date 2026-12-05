@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Scripting;
 
@@ -143,6 +144,9 @@ public sealed record TrainingResult(TrainingOutcome Outcome, string? OnnxPath, s
 public static class YoloTraining
 {
     private const string EventPrefix = "@@VISIONNODES@@ ";
+
+    /// <summary>ANSI escape sequences (colours, "erase line" ESC[K, cursor moves) that terminals interpret.</summary>
+    private static readonly Regex AnsiCodes = new(@"\x1B(?:\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])", RegexOptions.Compiled);
 
     /// <summary>
     /// Can this data set be trained on? Null = yes; else why not, in words for the user.
@@ -299,14 +303,23 @@ public static class YoloTraining
         await File.WriteAllTextAsync(settings, config.ToJsonString(), cancellationToken);
 
         string? runFolder = null, onnx = null, weights = null, error = null;
-        void OnLine(string line)
+        void OnLine(string raw)
         {
-            if (!line.StartsWith(EventPrefix, StringComparison.Ordinal))
+            // Terminal colour / "erase line" codes mean nothing in a text box.
+            string line = AnsiCodes.Replace(raw, "");
+            // A progress bar ends with \r instead of \n, so an event printed after it lands on ITS line:
+            // "  8/10  0G ... 46/60 4.0s/it@@VISIONNODES@@ {...}". The prefix is looked for anywhere.
+            int at = line.IndexOf(EventPrefix, StringComparison.Ordinal);
+            string text = at < 0 ? line : line[..at];
+            if (!string.IsNullOrWhiteSpace(text))
             {
-                progress.Report(new TrainingLog(line));
+                progress.Report(new TrainingLog(text.TrimEnd()));
+            }
+            if (at < 0)
+            {
                 return;
             }
-            TrainingEvent? parsed = Parse(line[EventPrefix.Length..], out string? problem);
+            TrainingEvent? parsed = Parse(line[(at + EventPrefix.Length)..], out string? problem);
             error ??= problem;
             switch (parsed)
             {

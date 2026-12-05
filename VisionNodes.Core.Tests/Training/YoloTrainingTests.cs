@@ -131,6 +131,7 @@ public sealed class YoloTrainingTests : IDisposable
             import os
             import pathlib
             import shutil
+            import sys
             import time
 
             __version__ = "0.0-test"
@@ -174,7 +175,11 @@ public sealed class YoloTrainingTests : IDisposable
                     for epoch in range(self.trainer.epochs):
                         self.trainer.epoch = epoch
                         self._fire("on_train_epoch_start")
-                        for _ in self.trainer.train_loader:
+                        for batch, _ in enumerate(self.trainer.train_loader, start=1):
+                            # Like Ultralytics' own progress bar: \r, an ANSI "erase line", no newline - the next
+                            # print (an event of the script) then lands on the same line.
+                            sys.stdout.write(f"\r\x1b[K  {epoch + 1}/{self.trainer.epochs}  0G  1.8  640: 50% \u2501\u2501\u2501 {batch}/3 4.0s/it")
+                            sys.stdout.flush()
                             self._fire("on_train_batch_end")
                         self.trainer.metrics = {"metrics/mAP50(B)": 0.2 * (epoch + 1), "metrics/mAP50-95(B)": 0.1 * (epoch + 1)}
                         self.trainer.best.parent.mkdir(parents=True, exist_ok=True)
@@ -242,6 +247,9 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Equal(0.6, epochs[^1].Metrics["metrics/mAP50(B)"], 6);
         Assert.Equal(0.5, epochs[^1].Metrics["train/box_loss"], 6);
         Assert.NotEmpty(events.All.OfType<TrainingBatch>());
+        // The progress bar's escape codes are gone, and an event printed after it (same line) is still an event.
+        Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.StartsWith("  3/3  0G", StringComparison.Ordinal));
+        Assert.DoesNotContain(events.All.OfType<TrainingLog>(), l => l.Line.Contains('\u001b') || l.Line.Contains("@@VISIONNODES@@"));
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains("opset=12 imgsz=320"));
         // The settings reached Ultralytics: the data set's data.yaml.
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains(Path.Combine(_folder, "dataset", "data.yaml")));
