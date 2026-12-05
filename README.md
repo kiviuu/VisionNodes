@@ -107,12 +107,13 @@ The list below is what already works in the app. It is kept up to date with ever
 
 ### Image processing
 
-* [x] 69 nodes in 16 categories (see [Available nodes](#available-nodes))
+* [x] 70 nodes in 16 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
 * [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Skeleton analysis: line ends and forks (crossing number) as ready-made Hit-or-miss patterns - e.g. the minutiae of a fingerprint
 * [x] Masks stay masks: geometry and filters keep binary masks binary
+* [x] YOLO models (ONNX, Ultralytics YOLOv8 / YOLO11 / YOLO26) run with OpenCV's DNN module: boxes, classes and confidence as an overlay, labels, a count and a table - in parallel in batch runs, the same in the exported script
 * [x] Own implementations only where OpenCV has nothing (e.g. statistics of an existing label map); everything else uses OpenCV
 
 ### Performance
@@ -146,6 +147,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Preview of exactly what will be written
 * [x] Review window (Review annotations... in the Dataset node's parameters or right-click menu): correct what the pipeline found image by image - remove, re-class, move, resize or add boxes, leave bad frames out; corrections are stored in the project and written by the batch run (also into the augmented copies)
 * [x] Repeated runs add to the same data set without duplicates between train and val
+* [x] Training a YOLO model on the data set (Train model... in the Dataset node's menu): YOLO11 n - x, epochs, image size, device; Ultralytics in your own Python (you install it), progress per epoch with mAP, stop with the best weights kept, export to ONNX and into a YOLO detector node in one click
 
 <p align="center">
   <img src="examples/nuclei/nuclei-docs-images/review-annotations.png"
@@ -216,7 +218,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Morphology** | Morphology (erode, dilate, open, close, gradient, top-hat, black-hat), Fill holes, Skeleton (thinning), Hit-or-miss |
 | **Geometry** | Crop, Resize, Flip / rotate 90, Rotate, Pad, Perspective |
 | **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency |
-| **Detection** | Hough lines, Hough circles, Corners, Template matching |
+| **Detection** | Hough lines, Hough circles, Corners, Template matching, YOLO detector (ONNX) |
 | **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare, Evaluate segmentation |
 | **Scripting** | Python (experimental; your own code, e.g. scikit-image); My Python nodes (the ones you saved) |
 
@@ -353,7 +355,6 @@ VisionNodes/
 ### Under consideration
 
 * Command-line runner for saved projects (batch runs without the UI)
-* A node running ONNX models (e.g. a YOLO model trained on a data set from VisionNodes)
 * Colour themes for the user interface (e.g. light / dark, higher contrast)
 
 ## Third-party software

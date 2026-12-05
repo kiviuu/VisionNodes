@@ -374,3 +374,4 @@ CLAUDE.local.md
 # Example projects: what their batch runs write (results, data sets) stays local
 examples/*/results/
 examples/*/dataset/
+examples/*/models/

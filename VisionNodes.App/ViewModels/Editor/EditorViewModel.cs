@@ -87,8 +87,9 @@ public partial class EditorViewModel : ViewModelBase
     public EditorViewModel(NodeRegistry registry, IFileDialogService dialogs, IClipboardService clipboard,
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
         IPythonExportWindowService pythonExport, IPythonCodeWindowService pythonCode, SavedPythonNodesViewModel savedPythonNodes,
-        IPythonSettingsWindowService pythonSettings, IDatasetReviewWindowService datasetReview)
+        IPythonSettingsWindowService pythonSettings, IDatasetReviewWindowService datasetReview, ITrainingWindowService training)
     {
+        _training = training;
         _datasetReview = datasetReview;
         _savedPythonNodes = savedPythonNodes;
         _pythonSettings = pythonSettings;

@@ -91,6 +91,9 @@ Which threshold, which kernel size? **Batch > Parameter sweep...** (Ctrl+Shift+B
 
 To compare against the correct answer, add **Ground truth** (the hand-made masks or label images that belong to the images) and **Evaluate segmentation**: the sweep then shows F1, precision, recall and IoU for every combination and sorts by F1 - the best setting is on top.
 
+## Training a model
+A data set written by a **Dataset** node (Format: Yolo) can train a YOLO detection model: **Train model...** in the Dataset node's right-click menu runs Ultralytics in your Python and exports the model as ONNX. **Use in graph** puts it into a **YOLO detector** node - so the same graph that made the training data now finds the objects with the model. Score it with Ground truth + Evaluate segmentation, tune its Confidence with a parameter sweep. See the Dataset node's help.
+
 ## Export to Python
 Turns nodes into a ready-to-run Python script - e.g. to prepare training data with exactly the processing you tuned here.
 - **Export**: select nodes and press Ctrl+Shift+E (or right-click > Export to Python..., or File > Export to Python...). With nothing selected: the whole graph - or, inside a group, the whole group.

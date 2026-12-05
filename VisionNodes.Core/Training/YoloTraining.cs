@@ -1,0 +1,535 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Scripting;
+
+namespace VisionNodes.Core.Training;
+
+/// <summary>The model to start from: YOLO11 pretrained on COCO, in five sizes (larger = better and slower).</summary>
+public enum YoloModelSize
+{
+    [Description("n - nano: fastest, for the processor")]
+    Nano,
+    [Description("s - small")]
+    Small,
+    [Description("m - medium")]
+    Medium,
+    [Description("l - large: needs a graphics card")]
+    Large,
+    [Description("x - extra large: needs a graphics card")]
+    ExtraLarge
+}
+
+/// <summary>Where the training runs.</summary>
+public enum TrainingDevice
+{
+    [Description("Automatic: the graphics card if PyTorch can use one, else the processor")]
+    Automatic,
+    [Description("Processor")]
+    Processor,
+    [Description("Graphics card (CUDA; Apple: MPS)")]
+    GraphicsCard
+}
+
+/// <summary>How to train: the data set (a folder with data.yaml written by a Dataset node) and the settings.</summary>
+public sealed record YoloTrainingOptions
+{
+    /// <summary>The data set's folder: data.yaml, images/train, images/val, labels/...</summary>
+    public required string DatasetFolder { get; init; }
+
+    /// <summary>Where the runs go: one folder per run inside (weights, plots, results.csv).</summary>
+    public required string OutputFolder { get; init; }
+
+    /// <summary>The run's folder name; null = model and time ("yolo11n-20261205-1530").</summary>
+    public string? RunName { get; init; }
+
+    public YoloModelSize Size { get; init; } = YoloModelSize.Nano;
+    public int Epochs { get; init; } = 50;
+    public int ImageSize { get; init; } = 640;
+
+    /// <summary>Pictures per step; -1 = as many as the graphics card's memory allows (on the processor: 16).</summary>
+    public int Batch { get; init; } = 16;
+
+    /// <summary>Stop early after this many epochs without improvement.</summary>
+    public int Patience { get; init; } = 20;
+
+    public TrainingDevice Device { get; init; } = TrainingDevice.Automatic;
+
+    /// <summary>The pretrained weights Ultralytics downloads on first use.</summary>
+    public string BaseModel => "yolo11" + Size switch
+    {
+        YoloModelSize.Nano => "n",
+        YoloModelSize.Small => "s",
+        YoloModelSize.Medium => "m",
+        YoloModelSize.Large => "l",
+        _ => "x"
+    } + ".pt";
+}
+
+/// <summary>Something the training reported.</summary>
+public abstract record TrainingEvent;
+
+/// <summary>A line Python / Ultralytics printed (its log).</summary>
+public sealed record TrainingLog(string Line) : TrainingEvent;
+
+/// <summary>Ultralytics is there and works: its version.</summary>
+public sealed record TrainingVersion(string Version) : TrainingEvent;
+
+/// <summary>The data was checked, the model loaded: training begins (in <paramref name="RunFolder"/>).</summary>
+public sealed record TrainingStarted(string RunFolder, int Epochs, string Device) : TrainingEvent;
+
+/// <summary>Progress inside an epoch (sent about twice a second).</summary>
+public sealed record TrainingBatch(int Epoch, int Epochs, int Batch, int Batches) : TrainingEvent;
+
+/// <summary>An epoch is done, with its validation numbers ("metrics/mAP50(B)", "val/box_loss", ...).</summary>
+public sealed record TrainingEpoch(int Epoch, int Epochs, IReadOnlyDictionary<string, double> Metrics) : TrainingEvent;
+
+/// <summary>The model is saved as ONNX.</summary>
+public sealed record TrainingExported(string OnnxPath, string Weights) : TrainingEvent;
+
+public enum TrainingOutcome
+{
+    Succeeded,
+    Cancelled,
+    Failed
+}
+
+/// <param name="RunFolder">The run's folder (known once training started).</param>
+/// <param name="Weights">The best weights so far (best.pt) - also after a cancelled or failed run, if any were saved.</param>
+public sealed record TrainingResult(TrainingOutcome Outcome, string? OnnxPath, string? Weights, string? RunFolder, string? Error);
+
+/// <summary>
+/// Trains a YOLO detection model on a data set written by a Dataset node, with Ultralytics in the user's own Python
+/// (installed by the user: pip install ultralytics), and exports it as ONNX for the YOLO detector node.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Not in the Python nodes' sandbox, on purpose: training needs the graphics card, downloads the pretrained weights
+/// (network) and writes the run's files. What runs is the script below, written by the app - no code from a project.
+/// </para>
+/// <para>
+/// Progress comes from Ultralytics' callbacks as lines "@@VISIONNODES@@ {json}" on standard output; everything else
+/// is its log. Cancelling ends Python and everything it started (the data loader's worker processes).
+/// </para>
+/// </remarks>
+public static class YoloTraining
+{
+    private const string EventPrefix = "@@VISIONNODES@@ ";
+
+    /// <summary>
+    /// Can this data set be trained on? Null = yes; else why not, in words for the user.
+    /// </summary>
+    public static string? CheckDataset(DatasetNode dataset)
+    {
+        if (string.IsNullOrWhiteSpace(dataset.Folder))
+        {
+            return "The Dataset node has no Folder: set it, then run the batch to write the data set.";
+        }
+        if (dataset.Format != DatasetFormat.Yolo)
+        {
+            return "Training needs the YOLO format: set the Dataset node's Format to Yolo and run the batch again.";
+        }
+        return CheckFolder(dataset.Folder);
+    }
+
+    /// <summary>The written data set: data.yaml and images in both splits.</summary>
+    public static string? CheckFolder(string folder)
+    {
+        if (!File.Exists(Path.Combine(folder, "data.yaml")))
+        {
+            return $"No data set in {folder} yet: run the batch (Batch > Run) to write it, then train.";
+        }
+        if (!HasImages(Path.Combine(folder, "images", "train")))
+        {
+            return "The data set has no training images: run the batch to write it.";
+        }
+        if (!HasImages(Path.Combine(folder, "images", "val")))
+        {
+            return "The data set has no validation images: set Validation (%) above 0 in the Dataset node and run the batch again.";
+        }
+        return null;
+
+        static bool HasImages(string path) => Directory.Exists(path) && Directory.EnumerateFiles(path).Any();
+    }
+
+    /// <summary>Where runs go when the user picks nothing: "models" next to the data set's folder.</summary>
+    public static string DefaultOutputFolder(string datasetFolder) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(datasetFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? datasetFolder, "models");
+
+    /// <summary>The installed Ultralytics version; null = not installed (or it does not import). Takes seconds (PyTorch).</summary>
+    public static async Task<string?> UltralyticsVersionAsync(PythonInterpreter python, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? environment = null)
+    {
+        var lines = new List<string>();
+        int exit = await RunPythonAsync(python, ["-c", "import ultralytics, sys; sys.stdout.write('VERSION ' + ultralytics.__version__)"],
+            workingFolder: null, environment, line => lines.Add(line), cancellationToken);
+        string? version = lines.FirstOrDefault(l => l.StartsWith("VERSION ", StringComparison.Ordinal))?["VERSION ".Length..];
+        return exit == 0 ? version : null;
+    }
+
+    /// <summary>Trains, then exports the best weights as ONNX.</summary>
+    /// <param name="workingFolder">Python's current folder: Ultralytics downloads the pretrained weights there (kept for the next run).</param>
+    /// <param name="environment">Extra environment variables for Python (tests: a stand-in Ultralytics on PYTHONPATH).</param>
+    public static Task<TrainingResult> TrainAsync(PythonInterpreter python, YoloTrainingOptions options, string workingFolder,
+        IProgress<TrainingEvent> progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? environment = null)
+    {
+        string name = options.RunName ?? $"{Path.GetFileNameWithoutExtension(options.BaseModel)}-{DateTime.Now:yyyyMMdd-HHmmss}";
+        var config = new JsonObject
+        {
+            ["mode"] = "train",
+            ["model"] = options.BaseModel,
+            ["data"] = Path.GetFullPath(Path.Combine(options.DatasetFolder, "data.yaml")),
+            ["epochs"] = options.Epochs,
+            ["imgsz"] = options.ImageSize,
+            ["batch"] = options.Batch,
+            ["patience"] = options.Patience,
+            ["project"] = Path.GetFullPath(options.OutputFolder),
+            ["name"] = name,
+            ["device"] = DeviceArgument(options.Device)
+        };
+        return RunScriptAsync(python, config, workingFolder, progress, environment, cancellationToken);
+    }
+
+    /// <summary>Exports weights (e.g. the best of a cancelled run) as ONNX.</summary>
+    public static Task<TrainingResult> ExportAsync(PythonInterpreter python, string weights, int imageSize, string workingFolder,
+        IProgress<TrainingEvent> progress, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? environment = null)
+    {
+        var config = new JsonObject { ["mode"] = "export", ["weights"] = Path.GetFullPath(weights), ["imgsz"] = imageSize };
+        return RunScriptAsync(python, config, workingFolder, progress, environment, cancellationToken);
+    }
+
+    private static string? DeviceArgument(TrainingDevice device) => device switch
+    {
+        TrainingDevice.Processor => "cpu",
+        TrainingDevice.GraphicsCard => OperatingSystem.IsMacOS() ? "mps" : "0",
+        _ => null // Ultralytics chooses
+    };
+
+    /// <summary>The weights a run saved: best.pt, else last.pt; null = none yet.</summary>
+    public static string? SavedWeights(string? runFolder)
+    {
+        if (runFolder is null)
+        {
+            return null;
+        }
+        return new[] { "best.pt", "last.pt" }.Select(f => Path.Combine(runFolder, "weights", f)).FirstOrDefault(File.Exists);
+    }
+
+    private static async Task<TrainingResult> RunScriptAsync(PythonInterpreter python, JsonObject config, string workingFolder,
+        IProgress<TrainingEvent> progress, IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken)
+    {
+        // The script and its settings in a temporary folder of their own: nothing of the app's lands in the run.
+        string folder = Path.Combine(Path.GetTempPath(), "visionnodes-training", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(workingFolder);
+        string script = Path.Combine(folder, "train_yolo.py");
+        string settings = Path.Combine(folder, "settings.json");
+        await File.WriteAllTextAsync(script, Script, cancellationToken);
+        await File.WriteAllTextAsync(settings, config.ToJsonString(), cancellationToken);
+
+        string? runFolder = null, onnx = null, weights = null, error = null;
+        void OnLine(string line)
+        {
+            if (!line.StartsWith(EventPrefix, StringComparison.Ordinal))
+            {
+                progress.Report(new TrainingLog(line));
+                return;
+            }
+            TrainingEvent? parsed = Parse(line[EventPrefix.Length..], out string? problem);
+            error ??= problem;
+            switch (parsed)
+            {
+                case TrainingStarted started:
+                    runFolder = started.RunFolder;
+                    break;
+                case TrainingExported exported:
+                    onnx = exported.OnnxPath;
+                    weights = exported.Weights;
+                    break;
+            }
+            if (parsed is not null)
+            {
+                progress.Report(parsed);
+            }
+        }
+
+        try
+        {
+            int exit = await RunPythonAsync(python, ["-u", script, settings], workingFolder, environment, OnLine, cancellationToken);
+            if (exit == 0 && onnx is not null && File.Exists(onnx))
+            {
+                return new TrainingResult(TrainingOutcome.Succeeded, onnx, weights, runFolder, null);
+            }
+            return new TrainingResult(TrainingOutcome.Failed, null, SavedWeights(runFolder), runFolder,
+                error ?? $"Python ended with code {exit} - see the log.");
+        }
+        catch (OperationCanceledException)
+        {
+            return new TrainingResult(TrainingOutcome.Cancelled, null, SavedWeights(runFolder), runFolder, null);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A temporary folder: left for the system's cleanup.
+            }
+        }
+    }
+
+    /// <summary>One event line's JSON -> the event; an "error" event -> null and its message.</summary>
+    public static TrainingEvent? Parse(string json, out string? error)
+    {
+        error = null;
+        JsonObject? data;
+        try
+        {
+            data = JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return new TrainingLog(json);
+        }
+        if (data is null)
+        {
+            return null;
+        }
+        int Int(string key) => data[key]?.GetValue<int>() ?? 0;
+        string Text(string key) => data[key]?.GetValue<string>() ?? "";
+        switch (Text("kind"))
+        {
+            case "version":
+                return new TrainingVersion(Text("version"));
+            case "started":
+                return new TrainingStarted(Text("save_dir"), Int("epochs"), Text("device"));
+            case "batch":
+                return new TrainingBatch(Int("epoch"), Int("epochs"), Int("batch"), Int("batches"));
+            case "epoch":
+                var metrics = new Dictionary<string, double>(StringComparer.Ordinal);
+                if (data["metrics"] is JsonObject values)
+                {
+                    foreach ((string key, JsonNode? value) in values)
+                    {
+                        if (value is JsonValue number && number.TryGetValue(out double d))
+                        {
+                            metrics[key] = d;
+                        }
+                    }
+                }
+                return new TrainingEpoch(Int("epoch"), Int("epochs"), metrics);
+            case "exported":
+                return new TrainingExported(Text("onnx"), Text("best"));
+            case "error":
+                error = Text("message");
+                return new TrainingLog("Error: " + error);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// Runs the interpreter and hands every line it prints - standard output and error - to <paramref name="line"/>.
+    /// Lines end at \n or \r: progress bars redraw one line with \r. Cancelling ends Python and its child processes.
+    /// </summary>
+    private static async Task<int> RunPythonAsync(PythonInterpreter python, IReadOnlyList<string> arguments, string? workingFolder,
+        IReadOnlyDictionary<string, string>? environment, Action<string> line, CancellationToken cancellationToken)
+    {
+        var start = new ProcessStartInfo(python.Executable)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true, // nothing may wait for an answer: the input is closed at once
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        if (workingFolder is not null)
+        {
+            start.WorkingDirectory = workingFolder;
+        }
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+        start.Environment["PYTHONIOENCODING"] = "utf-8";
+        start.Environment["PYTHONUNBUFFERED"] = "1";
+        foreach ((string key, string value) in environment ?? new Dictionary<string, string>())
+        {
+            start.Environment[key] = value;
+        }
+
+        using var process = new Process { StartInfo = start };
+        try
+        {
+            process.Start();
+        }
+        catch (Win32Exception ex)
+        {
+            throw new InvalidOperationException($"'{python.Executable}' could not be started: {ex.Message}", ex);
+        }
+        process.StandardInput.Close();
+        var gate = new object();
+        void Report(string text)
+        {
+            lock (gate) // two readers (output, error), one receiver
+            {
+                line(text);
+            }
+        }
+        Task output = ReadLinesAsync(process.StandardOutput, Report);
+        Task errors = ReadLinesAsync(process.StandardError, Report);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+                // Already finished.
+            }
+            throw;
+        }
+        await Task.WhenAll(output, errors);
+        return process.ExitCode;
+    }
+
+    private static async Task ReadLinesAsync(StreamReader reader, Action<string> line)
+    {
+        var buffer = new char[4096];
+        var current = new StringBuilder();
+        int count;
+        while ((count = await reader.ReadAsync(buffer)) > 0)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                char c = buffer[i];
+                if (c is '\n' or '\r')
+                {
+                    if (current.Length > 0)
+                    {
+                        line(current.ToString());
+                        current.Clear();
+                    }
+                }
+                else
+                {
+                    current.Append(c);
+                }
+            }
+        }
+        if (current.Length > 0)
+        {
+            line(current.ToString());
+        }
+    }
+
+    /// <summary>The script Python runs: train (or only export) and report through Ultralytics' callbacks.</summary>
+    internal const string Script = """
+        # Written and started by VisionNodes: trains a YOLO detection model with Ultralytics and exports it as ONNX.
+        import json
+        import sys
+        import time
+
+        PREFIX = "@@VISIONNODES@@ "
+
+
+        def emit(kind, **values):
+            print(PREFIX + json.dumps({"kind": kind, **values}), flush=True)
+
+
+        def numbers(values):
+            result = {}
+            for key, value in (values or {}).items():
+                try:
+                    result[str(key)] = float(value)
+                except (TypeError, ValueError):
+                    pass
+            return result
+
+
+        def export(weights, imgsz):
+            from ultralytics import YOLO
+            # opset 12, a fixed input size, no NMS inside the model: what OpenCV's DNN module runs best.
+            path = YOLO(weights).export(format="onnx", imgsz=imgsz, opset=12, dynamic=False, simplify=True)
+            emit("exported", onnx=str(path), best=str(weights))
+
+
+        def train(config):
+            from ultralytics import YOLO
+            model = YOLO(config["model"])
+            state = {"batch": 0, "last": 0.0}
+
+            def on_pretrain_routine_end(trainer):
+                emit("started", save_dir=str(trainer.save_dir), epochs=int(trainer.epochs), device=str(trainer.device))
+
+            def on_train_epoch_start(trainer):
+                state["batch"] = 0
+
+            def on_train_batch_end(trainer):
+                state["batch"] += 1
+                now = time.monotonic()
+                if now - state["last"] >= 0.5:
+                    state["last"] = now
+                    emit("batch", epoch=int(trainer.epoch) + 1, epochs=int(trainer.epochs), batch=state["batch"],
+                         batches=len(trainer.train_loader))
+
+            def on_fit_epoch_end(trainer):
+                metrics = numbers(trainer.metrics)
+                try:
+                    metrics.update(numbers(trainer.label_loss_items(trainer.tloss, prefix="train")))
+                except Exception:
+                    pass
+                emit("epoch", epoch=int(trainer.epoch) + 1, epochs=int(trainer.epochs), metrics=metrics)
+
+            model.add_callback("on_pretrain_routine_end", on_pretrain_routine_end)
+            model.add_callback("on_train_epoch_start", on_train_epoch_start)
+            model.add_callback("on_train_batch_end", on_train_batch_end)
+            model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
+
+            arguments = dict(data=config["data"], epochs=config["epochs"], imgsz=config["imgsz"], batch=config["batch"],
+                             patience=config["patience"], project=config["project"], name=config["name"], exist_ok=True)
+            if config.get("device") is not None:
+                arguments["device"] = config["device"]
+            model.train(**arguments)
+            best = model.trainer.best if model.trainer.best.exists() else model.trainer.last
+            export(str(best), config["imgsz"])
+
+
+        def main():
+            with open(sys.argv[1], encoding="utf-8") as file:
+                config = json.load(file)
+            try:
+                import ultralytics
+            except ImportError as error:
+                emit("error", message=f"Ultralytics is not installed in this Python ({error}). Install it: pip install ultralytics")
+                return 2
+            emit("version", version=ultralytics.__version__)
+            try:
+                if config["mode"] == "export":
+                    export(config["weights"], config["imgsz"])
+                else:
+                    train(config)
+            except Exception as error:
+                emit("error", message=f"{type(error).__name__}: {error}")
+                raise
+            return 0
+
+
+        # Required on Windows: the data loader's worker processes import this file again.
+        if __name__ == "__main__":
+            sys.exit(main())
+        """;
+}
