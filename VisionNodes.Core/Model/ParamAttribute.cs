@@ -4,7 +4,10 @@ namespace VisionNodes.Core.Model;
 public enum FileKind
 {
     Image,
-    Video
+    Video,
+
+    /// <summary>A neural network model (ONNX).</summary>
+    OnnxModel
 }
 
 /// <summary>How a parameter should be edited and stored.</summary>
@@ -91,7 +94,7 @@ public sealed class ParamAttribute : Attribute
 
     public ParamKind Kind { get; set; } = ParamKind.Default;
 
-    /// <summary>For Kind = FilePath: images (default) or videos - what the file dialog offers.</summary>
+    /// <summary>For Kind = FilePath: images (default), videos or models - what the file dialog offers.</summary>
     public FileKind Files { get; set; } = FileKind.Image;
 
     public string? Description { get; set; }

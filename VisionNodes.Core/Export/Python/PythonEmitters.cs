@@ -1,5 +1,6 @@
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Analysis;
 using VisionNodes.Core.Nodes.Arithmetic;
@@ -755,6 +756,41 @@ internal static class PythonEmitters
                    $"{e.Out(TemplateMatchNode.BestPort)}, {e.Out(TemplateMatchNode.TablePort)} = " +
                    $"_template_match({e.In(TemplateMatchNode.ImagePort)}, {e.In(TemplateMatchNode.TemplatePort)}, " +
                    $"{Bool(n.Method == MatchMethod.SquaredDifference)}, {Float(n.Threshold)}, {Int(n.MaxMatches)})");
+        });
+        Register<YoloDetectorNode>((e, n) =>
+        {
+            // What the model file says (input size, class names) is read now and written into the script: Python's
+            // OpenCV does not read it either, and this needs no onnx package there.
+            if (string.IsNullOrWhiteSpace(n.ModelPath))
+            {
+                e.Fail("No model selected: choose an .onnx file in Model.");
+                return;
+            }
+            OnnxModelInfo info;
+            IReadOnlySet<int>? keep;
+            try
+            {
+                info = OnnxModelInfo.Read(n.ModelPath);
+                if (info.Task is { } task && task != "detect")
+                {
+                    e.Fail($"This is a '{task}' model; the YOLO detector runs detection models.");
+                    return;
+                }
+                keep = YoloDetectorNode.ParseClasses(n.Classes, info);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            int width = info.InputWidth > 0 ? info.InputWidth : OnnxModelInfo.DefaultInputSize;
+            int height = info.InputHeight > 0 ? info.InputHeight : OnnxModelInfo.DefaultInputSize;
+            string keepText = keep is null ? "None" : "{" + string.Join(", ", keep.Order().Select(i => Int(i))) + "}";
+            e.Use("_yolo_detect");
+            e.Line($"{e.Out(YoloDetectorNode.OutputPort)}, {e.Out(YoloDetectorNode.ObjectsPort)}, " +
+                   $"{e.Out(YoloDetectorNode.CountPort)}, {e.Out(YoloDetectorNode.TablePort)} = " +
+                   $"_yolo_detect({e.In(YoloDetectorNode.ImagePort)}, {String(Path.GetFullPath(n.ModelPath))}, {Int(width)}, {Int(height)}, " +
+                   $"[{string.Join(", ", info.ClassNames.Select(String))}], {Float(n.Confidence)}, {Float(n.Overlap)}, {keepText})");
         });
     }
 

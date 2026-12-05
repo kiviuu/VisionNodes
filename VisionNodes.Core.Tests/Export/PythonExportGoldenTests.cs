@@ -81,7 +81,8 @@ internal static class GoldenCases
         var cases = new List<GoldenCase>();
         foreach (NodeDescriptor descriptor in Registry.Nodes.Where(d => !d.IsHidden
                      && d.NodeType != typeof(LoadImageNode) && d.NodeType != typeof(ImageFolderNode)
-                     && d.NodeType != typeof(VideoNode) && d.NodeType != typeof(CameraNode) && d.NodeType != typeof(OutputNode) && d.NodeType != typeof(GroundTruthNode)))
+                     && d.NodeType != typeof(VideoNode) && d.NodeType != typeof(CameraNode) && d.NodeType != typeof(OutputNode) && d.NodeType != typeof(GroundTruthNode)
+                     && d.NodeType != typeof(YoloDetectorNode))) // needs a model file: its own cases below
         {
             cases.Add(new GoldenCase($"{descriptor.TypeId}/defaults", descriptor.Create));
             foreach (ParameterDescriptor parameter in descriptor.Parameters)
@@ -114,6 +115,16 @@ internal static class GoldenCases
         cases.Add(Special<LabelOverlayNode>("numbers", n => { n.Numbers = true; n.Outline = 2; }));
         cases.Add(Special<DatasetNode>("two-classes", n => n.ClassName = "fire, smoke"));
         cases.Add(Special<DatasetNode>("coco-polygons", n => { n.Format = DatasetFormat.Coco; n.Shapes = AnnotationShape.Polygons; }));
+
+        // The YOLO detector with the tests' tiny model (a real ONNX file): the sample picture (64 x 48) is letterboxed,
+        // its colours become confidences; overlapping boxes, both output layouts, a class filter, three classes.
+        cases.Add(Special<YoloDetectorNode>("tiny", n => n.ModelPath = Nodes.TinyYoloModel.File()));
+        cases.Add(Special<YoloDetectorNode>("overlapping", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2); n.Confidence = 0.1; }));
+        cases.Add(Special<YoloDetectorNode>("overlap-high", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2); n.Confidence = 0.1; n.Overlap = 0.9; }));
+        cases.Add(Special<YoloDetectorNode>("three-classes", n => { n.ModelPath = Nodes.TinyYoloModel.File(classes: 3, size: 96, grid: 4, boxScale: 1.5); n.Confidence = 0.05; }));
+        cases.Add(Special<YoloDetectorNode>("only-classes", n => { n.ModelPath = Nodes.TinyYoloModel.File(classes: 3, size: 96, grid: 4, boxScale: 1.5); n.Confidence = 0.05; n.Classes = "blue, 0"; }));
+        cases.Add(Special<YoloDetectorNode>("end-to-end", n => { n.ModelPath = Nodes.TinyYoloModel.File(size: 60, grid: 3, endToEnd: true); n.Confidence = 0.1; }));
+        cases.Add(Special<YoloDetectorNode>("mask-in", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2); n.Confidence = 0.1; }, mask: true));
 
         // The Python node: every port type, both colour orders, a mask in - converted alike in the app's worker and the script.
         cases.Add(PythonCase("all-outputs", "image: Gray -> mask: Mask, regions: Labels, scaled: Image, count: Number", """

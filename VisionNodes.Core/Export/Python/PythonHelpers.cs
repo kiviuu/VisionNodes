@@ -717,6 +717,102 @@ internal static class PythonHelpers
                 return overlay, score_map, best, Table(["X", "Y", "Width", "Height", "Score"], rows)
             """", ["_same_channels", "_convert_scale", "_with_channels", "Table"]);
 
+        Add("_yolo_detect", """"
+            _YOLO_NETS = {}
+
+
+            def _yolo_net(path):
+                """The model, loaded once per file - and again when the file has changed (e.g. trained again)."""
+                stat = os.stat(path)
+                key = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+                net = _YOLO_NETS.get(key)
+                if net is None:
+                    # From bytes: OpenCV's own file reading cannot open non-ASCII paths on Windows.
+                    net = cv2.dnn.readNetFromONNX(np.fromfile(path, dtype=np.uint8))
+                    _YOLO_NETS[key] = net
+                return net
+
+
+            def _yolo_detect(image, path, input_w, input_h, names, confidence, overlap, keep):
+                """
+                A YOLO detection model (ONNX) on the image: overlay, objects (labels, 1 = most confident), count, table.
+                Letterbox as Ultralytics does it; outputs [1, 4 + classes, boxes] (v8 / 11) or [1, boxes, 6] (end-to-end).
+                """
+                h, w = image.shape[:2]
+                scale = min(input_h / h, input_w / w)
+                new_w, new_h = int(round(w * scale)), int(round(h * scale))
+                dw, dh = (input_w - new_w) / 2.0, (input_h - new_h) / 2.0
+                left, top = int(round(dw - 0.1)), int(round(dh - 0.1))
+                right, bottom = int(round(dw + 0.1)), int(round(dh + 0.1))
+                bgr = _with_channels(image, 3)
+                resized = bgr if (bgr.shape[1], bgr.shape[0]) == (new_w, new_h) else \
+                    cv2.resize(bgr, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+                padded = cv2.copyMakeBorder(resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114))
+                net = _yolo_net(path)
+                net.setInput(cv2.dnn.blobFromImage(padded, 1 / 255.0, swapRB=True, crop=False))
+                output = net.forward()
+                if output.ndim != 3 or output.shape[0] != 1:
+                    raise ValueError(f"The model's output has the shape {list(output.shape)}; a YOLO detection model "
+                                     f"gives [1, 4 + classes, boxes] or [1, boxes, 6].")
+                rows, columns = output.shape[1], output.shape[2]
+                data = output[0]
+                candidates = []  # (index, class, score, x1, y1, x2, y2, (x, y, width, height))
+
+                def add(index, cls, score, x1, y1, x2, y2):
+                    # Input pixels -> image pixels, clipped, rounded half to even (as the app); empty boxes are dropped.
+                    x1 = min(max((x1 - left) / scale, 0.0), float(w))
+                    y1 = min(max((y1 - top) / scale, 0.0), float(h))
+                    x2 = min(max((x2 - left) / scale, 0.0), float(w))
+                    y2 = min(max((y2 - top) / scale, 0.0), float(h))
+                    l, t, r, b = int(round(x1)), int(round(y1)), int(round(x2)), int(round(y2))
+                    if r > l and b > t:
+                        candidates.append((index, cls, score, x1, y1, x2, y2, (l, t, r - l, b - t)))
+
+                if columns == 6 and rows > 6:
+                    for i in range(rows):
+                        score, cls = float(data[i, 4]), int(data[i, 5])
+                        if score >= confidence and (keep is None or cls in keep):
+                            add(i, cls, score, float(data[i, 0]), float(data[i, 1]), float(data[i, 2]), float(data[i, 3]))
+                else:
+                    if rows - 4 < 1:
+                        raise ValueError(f"The model's output has {rows} rows per box; a detection model has 4 + one per class.")
+                    best = np.argmax(data[4:], axis=0)
+                    best_score = data[4:][best, np.arange(columns)].astype(np.float64)
+                    for i in np.nonzero(best_score >= confidence)[0]:
+                        cls = int(best[i])
+                        if keep is None or cls in keep:
+                            cx, cy, bw, bh = (float(data[k, i]) for k in range(4))
+                            add(int(i), cls, float(best_score[i]), cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)
+                    # Non-maximum suppression class by class (OpenCV's, on the unrounded boxes).
+                    kept = []
+                    for cls in sorted({c[1] for c in candidates}):
+                        members = [c for c in candidates if c[1] == cls]
+                        indices = cv2.dnn.NMSBoxes([(c[3], c[4], c[5] - c[3], c[6] - c[4]) for c in members],
+                                                   [c[2] for c in members], 0.0, overlap)
+                        kept.extend(members[int(i)] for i in np.array(indices).flatten())
+                    candidates = kept
+                candidates.sort(key=lambda c: (-c[2], c[1], c[0]))
+                found = candidates[:300]
+
+                overlay = bgr.copy()
+                labels = np.zeros((h, w), np.int32)
+                thickness = max(1, min(h, w) // 250)
+                text_thickness = max(1, thickness // 2)
+                for rank in range(len(found) - 1, -1, -1):  # the least confident first: the most confident ends on top
+                    _, cls, score, _, _, _, _, (x, y, bw, bh) = found[rank]
+                    colour = _CLASS_COLOURS[cls % len(_CLASS_COLOURS)]
+                    cv2.rectangle(overlay, (x, y), (x + bw - 1, y + bh - 1), colour, thickness)
+                    text_y = y - 3 * thickness if y >= 12 * thickness else y + bh + 11 * thickness
+                    name = names[cls] if cls < len(names) else f"class {cls}"
+                    percent = int(math.floor(score * 100.0 + 0.5))
+                    cv2.putText(overlay, f"{name} {percent}%", (x, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4 * thickness,
+                                colour, text_thickness)
+                    labels[y:y + bh, x:x + bw] = rank + 1
+                rows_out = [[float(c[1]), c[2], float(c[7][0]), float(c[7][1]), float(c[7][2]), float(c[7][3])] for c in found]
+                return (overlay, labels, float(len(found)),
+                        Table(["Class", "Confidence", "X", "Y", "Width", "Height"], rows_out))
+            """", ["_with_channels", "_dataset_preview", "Table"], ["import math", "import os"]);
+
         // ---- geometry ----
 
         Add("_keep_mask", """"
