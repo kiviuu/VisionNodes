@@ -253,11 +253,11 @@ public sealed class YoloDetectorTests
     [Fact]
     public void Node_RefusesOtherTasks()
     {
-        string path = Path.Combine(Path.GetTempPath(), "visionnodes-tests", "onnx", "segment-task.onnx");
-        File.WriteAllBytes(path, TinyYoloModel.Create(metadata: new Dictionary<string, string> { ["task"] = "segment" }));
+        string path = Path.Combine(Path.GetTempPath(), "visionnodes-tests", "onnx", "classify-task.onnx");
+        File.WriteAllBytes(path, TinyYoloModel.Create(metadata: new Dictionary<string, string> { ["task"] = "classify" }));
         using Mat image = Picture(64, 64);
 
-        Assert.Contains("'segment' model", Run(new YoloDetectorNode { ModelPath = path }, image).Outcome.Message);
+        Assert.Contains("'classify' model", Run(new YoloDetectorNode { ModelPath = path }, image).Outcome.Message);
     }
 
     /// <summary>

@@ -20,7 +20,8 @@ Ground truth -> Objects ----------------> Evaluate segmentation (Truth)
 ## Which models
 - Ultralytics YOLOv8, YOLO11 and YOLO26 / YOLOv10 (end-to-end) detection models exported to ONNX: `yolo export model=best.pt format=onnx opset=12`.
 - A model trained in VisionNodes (**Train model...** in a Dataset node's menu) is exported this way and selected here automatically.
-- Segmentation, pose and classification models are not supported yet (the node says so).
+- A segmentation model works too - its boxes are used. For its masks use **YOLO segmentation**.
+- Pose, oriented-box and classification models are not supported yet (the node says so).
 
 ## Tips
 - The model runs on the processor (OpenCV DNN): a small model (n, s) takes tens of milliseconds per picture, a large one (l, x) much longer. For a batch run the pictures are processed in parallel.

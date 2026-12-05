@@ -62,10 +62,7 @@ public sealed class YoloDetectorNode : Node, ITableProducer
 
         using OnnxNetworks.Lease lease = OnnxNetworks.Rent(path);
         OnnxModelInfo info = lease.Info;
-        if (info.Task is { } task && task != "detect")
-        {
-            throw new InvalidOperationException($"This is a '{task}' model; the YOLO detector runs detection models.");
-        }
+        CheckTask(info, "detect", "segment"); // a segmentation model's boxes are fine too
         IReadOnlySet<int>? keep = ParseClasses(Classes, info);
         IReadOnlyList<DetectedObject> detections = YoloDetector.Detect(lease.Net, info, image, Confidence, Overlap, keep);
 
@@ -75,6 +72,21 @@ public sealed class YoloDetectorNode : Node, ITableProducer
         outputs.SetTable(TablePort, new MeasurementTable(Columns, detections
             .Select(d => (IReadOnlyList<double>)[d.Class, d.Confidence, d.Box.X, d.Box.Y, d.Box.Width, d.Box.Height]).ToList()));
         outputs.Note = info.ClassNames.Count > 0 ? $"Classes: {string.Join(", ", info.ClassNames)}" : null;
+    }
+
+    /// <summary>The model's task (Ultralytics' metadata) must be one of <paramref name="allowed"/>; a file without one passes.</summary>
+    public static void CheckTask(OnnxModelInfo info, params string[] allowed)
+    {
+        if (info.Task is { } task && !allowed.Contains(task))
+        {
+            string hint = task switch
+            {
+                "detect" => " Use the YOLO detector for it.",
+                "segment" => " Use YOLO segmentation for it (or the YOLO detector for its boxes).",
+                _ => " Detection and segmentation models are supported."
+            };
+            throw new InvalidOperationException($"This is a '{task}' model.{hint}");
+        }
     }
 
     /// <summary>

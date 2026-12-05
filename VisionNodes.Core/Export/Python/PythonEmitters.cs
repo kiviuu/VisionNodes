@@ -759,39 +759,56 @@ internal static class PythonEmitters
         });
         Register<YoloDetectorNode>((e, n) =>
         {
-            // What the model file says (input size, class names) is read now and written into the script: Python's
-            // OpenCV does not read it either, and this needs no onnx package there.
-            if (string.IsNullOrWhiteSpace(n.ModelPath))
+            if (Yolo(e, n.ModelPath, n.Classes, n.Confidence, n.Overlap, segment: false, ["detect", "segment"]) is { } call)
             {
-                e.Fail("No model selected: choose an .onnx file in Model.");
-                return;
+                e.Line($"{e.Out(YoloDetectorNode.OutputPort)}, {e.Out(YoloDetectorNode.ObjectsPort)}, " +
+                       $"{e.Out(YoloDetectorNode.CountPort)}, {e.Out(YoloDetectorNode.TablePort)} = {call}");
             }
-            OnnxModelInfo info;
-            IReadOnlySet<int>? keep;
-            try
-            {
-                info = OnnxModelInfo.Read(n.ModelPath);
-                if (info.Task is { } task && task != "detect")
-                {
-                    e.Fail($"This is a '{task}' model; the YOLO detector runs detection models.");
-                    return;
-                }
-                keep = YoloDetectorNode.ParseClasses(n.Classes, info);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
-            {
-                e.Fail(ex.Message);
-                return;
-            }
-            int width = info.InputWidth > 0 ? info.InputWidth : OnnxModelInfo.DefaultInputSize;
-            int height = info.InputHeight > 0 ? info.InputHeight : OnnxModelInfo.DefaultInputSize;
-            string keepText = keep is null ? "None" : "{" + string.Join(", ", keep.Order().Select(i => Int(i))) + "}";
-            e.Use("_yolo_detect");
-            e.Line($"{e.Out(YoloDetectorNode.OutputPort)}, {e.Out(YoloDetectorNode.ObjectsPort)}, " +
-                   $"{e.Out(YoloDetectorNode.CountPort)}, {e.Out(YoloDetectorNode.TablePort)} = " +
-                   $"_yolo_detect({e.In(YoloDetectorNode.ImagePort)}, {String(Path.GetFullPath(n.ModelPath))}, {Int(width)}, {Int(height)}, " +
-                   $"[{string.Join(", ", info.ClassNames.Select(String))}], {Float(n.Confidence)}, {Float(n.Overlap)}, {keepText})");
         });
+        Register<YoloSegmentationNode>((e, n) =>
+        {
+            if (Yolo(e, n.ModelPath, n.Classes, n.Confidence, n.Overlap, segment: true, ["segment"]) is { } call)
+            {
+                string objects = e.Out(YoloSegmentationNode.ObjectsPort);
+                e.Line($"{e.Out(YoloSegmentationNode.OutputPort)}, {objects}, " +
+                       $"{e.Out(YoloSegmentationNode.CountPort)}, {e.Out(YoloSegmentationNode.TablePort)} = {call}");
+                Assign(e, YoloSegmentationNode.MaskPort, $"((({objects}) > 0).astype(np.uint8) * 255)");
+            }
+        });
+    }
+
+    /// <summary>
+    /// The call of the script's _yolo for a YOLO node - or null after e.Fail (no model, an unreadable file, a wrong task
+    /// or class: the same errors as the node). What the model file says (input size, class names) is read now and
+    /// written into the script: Python's OpenCV does not read it either, and this needs no onnx package there.
+    /// </summary>
+    private static string? Yolo(NodeEmitContext e, string? modelPath, string? classes, double confidence, double overlap,
+        bool segment, string[] tasks)
+    {
+        if (string.IsNullOrWhiteSpace(modelPath))
+        {
+            e.Fail("No model selected: choose an .onnx file in Model.");
+            return null;
+        }
+        OnnxModelInfo info;
+        IReadOnlySet<int>? keep;
+        try
+        {
+            info = OnnxModelInfo.Read(modelPath);
+            YoloDetectorNode.CheckTask(info, tasks);
+            keep = YoloDetectorNode.ParseClasses(classes, info);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        {
+            e.Fail(ex.Message);
+            return null;
+        }
+        int width = info.InputWidth > 0 ? info.InputWidth : OnnxModelInfo.DefaultInputSize;
+        int height = info.InputHeight > 0 ? info.InputHeight : OnnxModelInfo.DefaultInputSize;
+        string keepText = keep is null ? "None" : "{" + string.Join(", ", keep.Order().Select(i => Int(i))) + "}";
+        e.Use("_yolo");
+        return $"_yolo({e.In(YoloDetectorNode.ImagePort)}, {String(Path.GetFullPath(modelPath))}, {Int(width)}, {Int(height)}, " +
+               $"[{string.Join(", ", info.ClassNames.Select(String))}], {Float(confidence)}, {Float(overlap)}, {keepText}, {Bool(segment)})";
     }
 
     // ---- geometry ----

@@ -19,18 +19,24 @@ internal static class TinyYoloModel
     /// <param name="boxScale">Box size / cell size: 1 = the cell, 2 = twice as large (boxes of neighbours overlap).</param>
     /// <param name="endToEnd">[1, cells, 6] = x1, y1, x2, y2, score (red), class ((gx + gy) % classes) instead of [1, 4 + n, cells].</param>
     /// <param name="metadata">Ultralytics-style metadata (names, imgsz, task); null = the default for the classes.</param>
+    /// <param name="masks">
+    /// A segmentation model with this many mask prototypes (0 = detection): a second output [1, m, S/4, S/4] =
+    /// mean of colour channel j over 4 x 4 pixels - 0.5, and every box's coefficients (20, 0, 0...). So an object's
+    /// mask = the red pixels inside its box.
+    /// </param>
     public static byte[] Create(int classes = 2, int size = 64, int grid = 2, double boxScale = 1, bool endToEnd = false,
-        IReadOnlyDictionary<string, string>? metadata = null, bool dynamicInput = false)
+        IReadOnlyDictionary<string, string>? metadata = null, bool dynamicInput = false, int masks = 0)
     {
         int cell = size / grid;
-        int channels = endToEnd ? 6 : 4 + classes;
+        int fixedChannels = endToEnd ? 6 : 4 + classes;
+        int channels = fixedChannels + masks;
 
         // Conv weights [channels, 3, cell, cell]: a class channel averages its colour channel; the rest are 0.
         var weights = new float[channels * 3 * cell * cell];
         float mean = 1f / (cell * cell);
         for (int c = 0; c < channels; c++)
         {
-            int colour = endToEnd ? c == 4 ? 0 : -1 : c >= 4 ? c - 4 : -1;
+            int colour = c >= fixedChannels ? -1 : endToEnd ? c == 4 ? 0 : -1 : c >= 4 ? c - 4 : -1;
             if (colour is >= 0 and < 3)
             {
                 for (int i = 0; i < cell * cell; i++)
@@ -55,12 +61,16 @@ internal static class TinyYoloModel
                 {
                     constants[(c * grid + gy) * grid + gx] = values[c];
                 }
+                for (int j = 0; j < masks; j++)
+                {
+                    constants[((fixedChannels + j) * grid + gy) * grid + gx] = j == 0 ? 20 : 0;
+                }
             }
         }
 
         metadata ??= new Dictionary<string, string>
         {
-            ["task"] = "detect",
+            ["task"] = masks > 0 ? "segment" : "detect",
             ["imgsz"] = $"[{size}, {size}]",
             ["names"] = "{" + string.Join(", ", Enumerable.Range(0, classes).Select(i => $"{i}: '{new[] { "red", "green", "blue" }[i % 3]}'")) + "}"
         };
@@ -74,12 +84,35 @@ internal static class TinyYoloModel
         {
             graph.Message(1, n => Node(n, "Transpose", ["flat"], ["output0"], a => { Ints(a, "perm", 0, 2, 1); }));
         }
+        if (masks > 0)
+        {
+            graph.Message(1, n => Node(n, "Conv", ["images", "W2", "B2"], ["output1"],
+                a => { Ints(a, "kernel_shape", 4, 4); }, a => { Ints(a, "strides", 4, 4); }));
+        }
         graph.String(2, "tiny-yolo");
         graph.Message(5, t => FloatTensor(t, "W", [channels, 3, cell, cell], weights));
         graph.Message(5, t => FloatTensor(t, "P", [1, channels, grid, grid], constants));
         graph.Message(5, t => Int64Tensor(t, "shape", [1, channels, grid * grid]));
+        if (masks > 0)
+        {
+            // Prototype j = mean of colour j (R, G, B) over 4 x 4 pixels, minus 0.5.
+            var protoWeights = new float[masks * 3 * 16];
+            for (int j = 0; j < masks; j++)
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    protoWeights[(j * 3 + j % 3) * 16 + i] = 1f / 16;
+                }
+            }
+            graph.Message(5, t => FloatTensor(t, "W2", [masks, 3, 4, 4], protoWeights));
+            graph.Message(5, t => FloatTensor(t, "B2", [masks], Enumerable.Repeat(-0.5f, masks).ToArray()));
+        }
         graph.Message(11, v => ValueInfo(v, "images", dynamicInput ? [1, 3, 0, 0] : [1, 3, size, size]));
         graph.Message(12, v => ValueInfo(v, "output0", endToEnd ? [1, grid * grid, channels] : [1, channels, grid * grid]));
+        if (masks > 0)
+        {
+            graph.Message(12, v => ValueInfo(v, "output1", [1, masks, size / 4, size / 4]));
+        }
 
         var model = new ProtoWriter();
         model.Varint(1, 7); // ir_version
@@ -94,12 +127,13 @@ internal static class TinyYoloModel
     }
 
     /// <summary>The model written to a temporary file (one per setting, reused).</summary>
-    public static string File(int classes = 2, int size = 64, int grid = 2, double boxScale = 1, bool endToEnd = false)
+    public static string File(int classes = 2, int size = 64, int grid = 2, double boxScale = 1, bool endToEnd = false, int masks = 0)
     {
         string folder = Path.Combine(Path.GetTempPath(), "visionnodes-tests", "onnx");
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"tiny-{classes}-{size}-{grid}-{boxScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(endToEnd ? "-e2e" : "")}.onnx");
-        byte[] bytes = Create(classes, size, grid, boxScale, endToEnd);
+        string path = Path.Combine(folder, $"tiny-{classes}-{size}-{grid}-{boxScale.ToString(System.Globalization.CultureInfo.InvariantCulture)}" +
+                                           $"{(endToEnd ? "-e2e" : "")}{(masks > 0 ? $"-seg{masks}" : "")}.onnx");
+        byte[] bytes = Create(classes, size, grid, boxScale, endToEnd, masks: masks);
         if (!System.IO.File.Exists(path) || !System.IO.File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
         {
             System.IO.File.WriteAllBytes(path, bytes);

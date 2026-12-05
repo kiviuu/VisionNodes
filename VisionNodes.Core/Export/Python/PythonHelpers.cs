@@ -717,7 +717,7 @@ internal static class PythonHelpers
                 return overlay, score_map, best, Table(["X", "Y", "Width", "Height", "Score"], rows)
             """", ["_same_channels", "_convert_scale", "_with_channels", "Table"]);
 
-        Add("_yolo_detect", """"
+        Add("_yolo", """"
             _YOLO_NETS = {}
 
 
@@ -733,10 +733,34 @@ internal static class PythonHelpers
                 return net
 
 
-            def _yolo_detect(image, path, input_w, input_h, names, confidence, overlap, keep):
+            def _yolo_mask(coefficients, protos, box, scale_x, scale_y, left, top, input_w, input_h):
                 """
-                A YOLO detection model (ONNX) on the image: overlay, objects (labels, 1 = most confident), count, table.
-                Letterbox as Ultralytics does it; outputs [1, 4 + classes, boxes] (v8 / 11) or [1, boxes, 6] (end-to-end).
+                An object's mask inside its box (0 / 255): the prototypes under the box weighted by its coefficients
+                (summed in float64, one prototype after the other - as the app), scaled to the box by warpAffine.
+                """
+                count, height, width = protos.shape
+                x, y, w, h = box
+                rx, ry = width / input_w, height / input_h
+                a, b = scale_x * rx, ((x + 0.5) * scale_x + left) * rx - 0.5
+                c, d = scale_y * ry, ((y + 0.5) * scale_y + top) * ry - 0.5
+                u0 = min(max(int(math.floor(b)) - 1, 0), width - 1)
+                u1 = min(max(int(math.ceil(a * (w - 1) + b)) + 2, u0 + 1), width)
+                v0 = min(max(int(math.floor(d)) - 1, 0), height - 1)
+                v1 = min(max(int(math.ceil(c * (h - 1) + d)) + 2, v0 + 1), height)
+                logits = np.zeros((v1 - v0, u1 - u0), np.float64)
+                for j in range(count):
+                    logits += float(coefficients[j]) * protos[j, v0:v1, u0:u1].astype(np.float64)
+                transform = np.array([[a, 0.0, b - u0], [0.0, c, d - v0]], np.float64)
+                scaled = cv2.warpAffine(logits, transform, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                        borderMode=cv2.BORDER_REPLICATE)
+                return cv2.compare(scaled, 0.0, cv2.CMP_GT)
+
+
+            def _yolo(image, path, input_w, input_h, names, confidence, overlap, keep, segment):
+                """
+                A YOLO model (ONNX) on the image: overlay, objects (labels, 1 = most confident), count, table (+ Area for
+                segmentation). Letterbox as Ultralytics does it; outputs [1, 4 + classes (+ m), boxes] (v8 / 11) or
+                [1, boxes, 6 (+ m)] (end-to-end), plus the mask prototypes [1, m, h, w] of a segmentation model.
                 """
                 h, w = image.shape[:2]
                 scale = min(input_h / h, input_w / w)
@@ -750,15 +774,21 @@ internal static class PythonHelpers
                 padded = cv2.copyMakeBorder(resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114))
                 net = _yolo_net(path)
                 net.setInput(cv2.dnn.blobFromImage(padded, 1 / 255.0, swapRB=True, crop=False))
-                output = net.forward()
-                if output.ndim != 3 or output.shape[0] != 1:
-                    raise ValueError(f"The model's output has the shape {list(output.shape)}; a YOLO detection model "
-                                     f"gives [1, 4 + classes, boxes] or [1, boxes, 6].")
+                outputs = net.forward(net.getUnconnectedOutLayersNames())
+                output = next((o for o in outputs if o.ndim == 3), None)
+                protos = next((o for o in outputs if o.ndim == 4), None)
+                if output is None or output.shape[0] != 1:
+                    raise ValueError(f"The model's output has the shape {[list(o.shape) for o in outputs]}; a YOLO model gives "
+                                     f"[1, 4 + classes, boxes] or [1, boxes, 6] (and the mask prototypes [1, 32, h, w] for segmentation).")
+                if segment and protos is None:
+                    raise ValueError("This model gives no masks (no mask prototypes among its outputs): it is a detection "
+                                     "model - use the YOLO detector.")
+                m = 0 if protos is None else protos.shape[1]
                 rows, columns = output.shape[1], output.shape[2]
                 data = output[0]
-                candidates = []  # (index, class, score, x1, y1, x2, y2, (x, y, width, height))
+                candidates = []  # (index, class, score, x1, y1, x2, y2, (x, y, width, height), coefficients)
 
-                def add(index, cls, score, x1, y1, x2, y2):
+                def add(index, cls, score, x1, y1, x2, y2, coefficients):
                     # Input pixels -> image pixels, clipped, rounded half to even (as the app); empty boxes are dropped.
                     x1 = min(max((x1 - left) / scale, 0.0), float(w))
                     y1 = min(max((y1 - top) / scale, 0.0), float(h))
@@ -766,23 +796,26 @@ internal static class PythonHelpers
                     y2 = min(max((y2 - top) / scale, 0.0), float(h))
                     l, t, r, b = int(round(x1)), int(round(y1)), int(round(x2)), int(round(y2))
                     if r > l and b > t:
-                        candidates.append((index, cls, score, x1, y1, x2, y2, (l, t, r - l, b - t)))
+                        candidates.append((index, cls, score, x1, y1, x2, y2, (l, t, r - l, b - t), coefficients))
 
-                if columns == 6 and rows > 6:
+                if columns == 6 + m and rows > columns:
                     for i in range(rows):
                         score, cls = float(data[i, 4]), int(data[i, 5])
                         if score >= confidence and (keep is None or cls in keep):
-                            add(i, cls, score, float(data[i, 0]), float(data[i, 1]), float(data[i, 2]), float(data[i, 3]))
+                            add(i, cls, score, float(data[i, 0]), float(data[i, 1]), float(data[i, 2]), float(data[i, 3]),
+                                data[i, 6:6 + m])
                 else:
-                    if rows - 4 < 1:
+                    classes = rows - 4 - m
+                    if classes < 1:
                         raise ValueError(f"The model's output has {rows} rows per box; a detection model has 4 + one per class.")
-                    best = np.argmax(data[4:], axis=0)
-                    best_score = data[4:][best, np.arange(columns)].astype(np.float64)
+                    best = np.argmax(data[4:4 + classes], axis=0)
+                    best_score = data[4:4 + classes][best, np.arange(columns)].astype(np.float64)
                     for i in np.nonzero(best_score >= confidence)[0]:
                         cls = int(best[i])
                         if keep is None or cls in keep:
                             cx, cy, bw, bh = (float(data[k, i]) for k in range(4))
-                            add(int(i), cls, float(best_score[i]), cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)
+                            add(int(i), cls, float(best_score[i]), cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2,
+                                data[4 + classes:4 + classes + m, i])
                     # Non-maximum suppression class by class (OpenCV's, on the unrounded boxes).
                     kept = []
                     for cls in sorted({c[1] for c in candidates}):
@@ -793,24 +826,39 @@ internal static class PythonHelpers
                     candidates = kept
                 candidates.sort(key=lambda c: (-c[2], c[1], c[0]))
                 found = candidates[:300]
+                masks = [None] * len(found)
+                if segment:
+                    proto_data = protos[0]
+                    masks = [_yolo_mask(c[8], proto_data, c[7], new_w / w, new_h / h, left, top, input_w, input_h) for c in found]
 
                 overlay = bgr.copy()
                 labels = np.zeros((h, w), np.int32)
                 thickness = max(1, min(h, w) // 250)
                 text_thickness = max(1, thickness // 2)
                 for rank in range(len(found) - 1, -1, -1):  # the least confident first: the most confident ends on top
-                    _, cls, score, _, _, _, _, (x, y, bw, bh) = found[rank]
+                    _, cls, score, _, _, _, _, (x, y, bw, bh), _ = found[rank]
                     colour = _CLASS_COLOURS[cls % len(_CLASS_COLOURS)]
+                    mask = masks[rank]
+                    if mask is not None:
+                        # Half way to the class colour, in whole numbers: (pixel + colour + 1) // 2.
+                        part, inside = overlay[y:y + bh, x:x + bw], mask > 0
+                        part[inside] = ((part[inside].astype(np.uint16) + np.array(colour, np.uint16) + 1) // 2).astype(np.uint8)
+                        labels[y:y + bh, x:x + bw][inside] = rank + 1
+                    else:
+                        labels[y:y + bh, x:x + bw] = rank + 1
                     cv2.rectangle(overlay, (x, y), (x + bw - 1, y + bh - 1), colour, thickness)
                     text_y = y - 3 * thickness if y >= 12 * thickness else y + bh + 11 * thickness
                     name = names[cls] if cls < len(names) else f"class {cls}"
                     percent = int(math.floor(score * 100.0 + 0.5))
                     cv2.putText(overlay, f"{name} {percent}%", (x, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4 * thickness,
                                 colour, text_thickness)
-                    labels[y:y + bh, x:x + bw] = rank + 1
                 rows_out = [[float(c[1]), c[2], float(c[7][0]), float(c[7][1]), float(c[7][2]), float(c[7][3])] for c in found]
-                return (overlay, labels, float(len(found)),
-                        Table(["Class", "Confidence", "X", "Y", "Width", "Height"], rows_out))
+                columns_out = ["Class", "Confidence", "X", "Y", "Width", "Height"]
+                if segment:
+                    columns_out.append("Area")
+                    for row, mask in zip(rows_out, masks):
+                        row.append(float(np.count_nonzero(mask)))
+                return overlay, labels, float(len(found)), Table(columns_out, rows_out)
             """", ["_with_channels", "_dataset_preview", "Table"], ["import math", "import os"]);
 
         // ---- geometry ----

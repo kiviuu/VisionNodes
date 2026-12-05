@@ -82,7 +82,7 @@ internal static class GoldenCases
         foreach (NodeDescriptor descriptor in Registry.Nodes.Where(d => !d.IsHidden
                      && d.NodeType != typeof(LoadImageNode) && d.NodeType != typeof(ImageFolderNode)
                      && d.NodeType != typeof(VideoNode) && d.NodeType != typeof(CameraNode) && d.NodeType != typeof(OutputNode) && d.NodeType != typeof(GroundTruthNode)
-                     && d.NodeType != typeof(YoloDetectorNode))) // needs a model file: its own cases below
+                     && d.NodeType != typeof(YoloDetectorNode) && d.NodeType != typeof(YoloSegmentationNode))) // need a model file: own cases below
         {
             cases.Add(new GoldenCase($"{descriptor.TypeId}/defaults", descriptor.Create));
             foreach (ParameterDescriptor parameter in descriptor.Parameters)
@@ -125,6 +125,13 @@ internal static class GoldenCases
         cases.Add(Special<YoloDetectorNode>("only-classes", n => { n.ModelPath = Nodes.TinyYoloModel.File(classes: 3, size: 96, grid: 4, boxScale: 1.5); n.Confidence = 0.05; n.Classes = "blue, 0"; }));
         cases.Add(Special<YoloDetectorNode>("end-to-end", n => { n.ModelPath = Nodes.TinyYoloModel.File(size: 60, grid: 3, endToEnd: true); n.Confidence = 0.1; }));
         cases.Add(Special<YoloDetectorNode>("mask-in", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2); n.Confidence = 0.1; }, mask: true));
+        cases.Add(Special<YoloDetectorNode>("segmentation-model", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2, masks: 2); n.Confidence = 0.1; }));
+        // YOLO segmentation: the masks from the prototypes (two of them), through the letterbox; end-to-end; a filter.
+        cases.Add(Special<YoloSegmentationNode>("tiny", n => n.ModelPath = Nodes.TinyYoloModel.File(masks: 1)));
+        cases.Add(Special<YoloSegmentationNode>("overlapping", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2, masks: 2); n.Confidence = 0.1; }));
+        cases.Add(Special<YoloSegmentationNode>("three-classes", n => { n.ModelPath = Nodes.TinyYoloModel.File(classes: 3, size: 96, grid: 4, boxScale: 1.5, masks: 3); n.Confidence = 0.05; n.Classes = "red, blue"; }));
+        cases.Add(Special<YoloSegmentationNode>("end-to-end", n => { n.ModelPath = Nodes.TinyYoloModel.File(size: 60, grid: 3, endToEnd: true, masks: 1); n.Confidence = 0.1; }));
+        cases.Add(Special<YoloSegmentationNode>("mask-in", n => { n.ModelPath = Nodes.TinyYoloModel.File(boxScale: 2, masks: 1); n.Confidence = 0.1; }, mask: true));
 
         // The Python node: every port type, both colour orders, a mask in - converted alike in the app's worker and the script.
         cases.Add(PythonCase("all-outputs", "image: Gray -> mask: Mask, regions: Labels, scaled: Image, count: Number", """
