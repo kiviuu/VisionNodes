@@ -134,7 +134,18 @@ public sealed record TrainingResult(TrainingOutcome Outcome, string? OnnxPath, s
 public sealed record UltralyticsCheck(string? Version, string? ImportError, IReadOnlyList<BrokenPackage> Broken)
 {
     public bool Ready => Version is not null && Broken.Count == 0;
+
+    /// <summary>The installed PyTorch and what it can train on; null when it did not load.</summary>
+    public TorchInfo? Torch { get; init; }
 }
+
+/// <summary>PyTorch as the check found it.</summary>
+/// <param name="Version">"2.5.1+cu126", "2.5.1+cpu"...</param>
+/// <param name="Cuda">The CUDA version it was built for; null = a build for the processor only.</param>
+/// <param name="CudaAvailable">It can use an NVIDIA card now (built with CUDA, a card and a fitting driver present).</param>
+/// <param name="Device">The NVIDIA card it uses ("NVIDIA GeForce RTX 2080").</param>
+/// <param name="Mps">Apple's graphics (Metal) is available.</param>
+public sealed record TorchInfo(string Version, string? Cuda, bool CudaAvailable, string? Device, bool Mps);
 
 /// <param name="Module">What was imported ("matplotlib.pyplot").</param>
 /// <param name="Package">Its pip package ("matplotlib"; "opencv-python" for cv2).</param>
@@ -271,7 +282,11 @@ public static class YoloTraining
                 broken.Add(new BrokenPackage(module, package, item["error"]!.GetValue<string>()));
             }
         }
-        return new UltralyticsCheck(data["version"]?.GetValue<string>(), data["error"]?.GetValue<string>(), broken);
+        TorchInfo? torch = data["torch"] is JsonObject t
+            ? new TorchInfo(t["version"]!.GetValue<string>(), t["cuda"]?.GetValue<string>(), t["cuda_available"]!.GetValue<bool>(),
+                t["device"]?.GetValue<string>(), t["mps"]!.GetValue<bool>())
+            : null;
+        return new UltralyticsCheck(data["version"]?.GetValue<string>(), data["error"]?.GetValue<string>(), broken) { Torch = torch };
 
         // The pip name of an import name.
         static string PackageOf(string module) => module.Split('.')[0] switch
@@ -340,6 +355,20 @@ public static class YoloTraining
                         result["broken"].append({"module": module, "error": f"{type(error).__name__}: {error}"})
                 except Exception as error:
                     result["broken"].append({"module": module, "error": f"{type(error).__name__}: {error}"})
+            # Where PyTorch can train: an NVIDIA card (CUDA), Apple's graphics (MPS) or only the processor.
+            try:
+                import torch
+                cuda = bool(torch.cuda.is_available())
+                mps = getattr(torch.backends, "mps", None)
+                result["torch"] = {
+                    "version": str(torch.__version__),
+                    "cuda": torch.version.cuda,
+                    "cuda_available": cuda,
+                    "device": torch.cuda.get_device_name(0) if cuda else None,
+                    "mps": bool(mps is not None and mps.is_available()),
+                }
+            except Exception:
+                pass
         sys.stdout.write("CHECK " + json.dumps(result) + "\n")
         """;
 

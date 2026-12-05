@@ -356,6 +356,28 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Contains("-m pip install --upgrade matplotlib", advice);
     }
 
+    /// <summary>The case seen on a real machine: pip's PyTorch for the processor only, next to an RTX 2080.</summary>
+    [PythonFact]
+    public async Task ThePyTorchBuild_IsRead_SoTheWindowCanSayTheCardIsNotUsed()
+    {
+        Dictionary<string, string> environment = FakeUltralytics();
+        string fake = Path.Combine(_folder, "fake-torch");
+        Directory.CreateDirectory(Path.Combine(fake, "torch"));
+        File.WriteAllText(Path.Combine(fake, "torch", "__init__.py"), """
+            import types
+            __version__ = "2.5.1+cpu"
+            version = types.SimpleNamespace(cuda=None)
+            cuda = types.SimpleNamespace(is_available=lambda: False, get_device_name=lambda i: None)
+            backends = types.SimpleNamespace()
+            """);
+        environment["PYTHONPATH"] = fake + Path.PathSeparator + environment["PYTHONPATH"];
+
+        UltralyticsCheck check = await YoloTraining.CheckUltralyticsAsync(Python(), CancellationToken.None, environment);
+
+        Assert.Equal(new TorchInfo("2.5.1+cpu", null, false, null, false), check.Torch);
+        Assert.True(check.Ready);
+    }
+
     [Fact]
     public void EventLines_AreParsed()
     {

@@ -71,8 +71,54 @@ public static partial class PythonPackages
     /// Runs pip and returns its exit code (0: installed). Every line it prints goes to <paramref name="output"/>.
     /// Cancelling stops pip (and what it started).
     /// </summary>
-    public static async Task<int> InstallAsync(PythonInterpreter python, IReadOnlyList<string> packages, bool ignoreInstalled,
-        IProgress<string> output, CancellationToken cancellationToken, bool upgrade = false)
+    public static Task<int> InstallAsync(PythonInterpreter python, IReadOnlyList<string> packages, bool ignoreInstalled,
+        IProgress<string> output, CancellationToken cancellationToken, bool upgrade = false) =>
+        RunPipAsync(python, Arguments(packages, ignoreInstalled, upgrade), output, cancellationToken);
+
+    /// <summary>The packages of PyTorch: replaced together, so that torchvision fits torch.</summary>
+    public static readonly IReadOnlyList<string> PyTorchPackages = ["torch", "torchvision"];
+
+    /// <summary>
+    /// The two pip steps that replace PyTorch by its build for NVIDIA cards: uninstall (pip keeps an installed
+    /// "2.5.1+cpu" as it is, as the version number is the same), then install from PyTorch's own index.
+    /// </summary>
+    /// <param name="cudaBuild">One of <see cref="Training.GraphicsCard.CudaBuilds"/> ("cu126") - nothing else is accepted,
+    /// so the download address is always PyTorch's.</param>
+    public static IReadOnlyList<IReadOnlyList<string>> PyTorchCudaArguments(string cudaBuild)
+    {
+        if (!Training.GraphicsCard.CudaBuilds.Any(b => b.Build == cudaBuild))
+        {
+            throw new ArgumentException($"Unknown PyTorch build '{cudaBuild}'.", nameof(cudaBuild));
+        }
+        return
+        [
+            ["-m", "pip", "uninstall", "--disable-pip-version-check", "-y", .. PyTorchPackages],
+            ["-m", "pip", "install", "--disable-pip-version-check", .. PyTorchPackages, "--index-url", Training.GraphicsCard.PyTorchIndex + cudaBuild]
+        ];
+    }
+
+    /// <summary>The same two steps as commands to show before they run.</summary>
+    public static IReadOnlyList<string> PyTorchCudaCommands(PythonInterpreter python, string cudaBuild)
+    {
+        IReadOnlyList<IReadOnlyList<string>> steps = PyTorchCudaArguments(cudaBuild);
+        string prefix = (OperatingSystem.IsWindows() ? "& " : "") + $"\"{python.Path}\" ";
+        return steps.Select(step => prefix + string.Join(" ", step.Where(a => a != "--disable-pip-version-check"))).ToList();
+    }
+
+    /// <summary>
+    /// Replaces PyTorch by its CUDA build (see <see cref="PyTorchCudaArguments"/>). Returns pip's exit code: of the
+    /// install if the uninstall worked, else of the uninstall (then the old PyTorch is still there).
+    /// </summary>
+    public static async Task<int> InstallPyTorchForCudaAsync(PythonInterpreter python, string cudaBuild, IProgress<string> output,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<IReadOnlyList<string>> steps = PyTorchCudaArguments(cudaBuild);
+        int exit = await RunPipAsync(python, steps[0], output, cancellationToken);
+        return exit != 0 ? exit : await RunPipAsync(python, steps[1], output, cancellationToken);
+    }
+
+    private static async Task<int> RunPipAsync(PythonInterpreter python, IReadOnlyList<string> arguments, IProgress<string> output,
+        CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(python.Executable)
         {
@@ -82,7 +128,7 @@ public static partial class PythonPackages
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        foreach (string argument in Arguments(packages, ignoreInstalled, upgrade))
+        foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
         }

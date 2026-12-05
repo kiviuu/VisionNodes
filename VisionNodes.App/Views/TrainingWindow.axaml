@@ -7,6 +7,12 @@
         Width="940" Height="760" MinWidth="680" MinHeight="520"
         WindowStartupLocation="CenterOwner">
 
+    <Window.Styles>
+        <Style Selector="SelectableTextBlock.warning">
+            <Setter Property="Foreground" Value="#FB8C00" />
+        </Style>
+    </Window.Styles>
+
     <!--
       Top: the data set, Python + Ultralytics, the settings, Start / Stop and the progress.
       Bottom (filling the rest): the epochs (newest first) and Ultralytics' log.
@@ -36,6 +42,15 @@
                 </StackPanel>
                 <!-- Selectable: it may hold a pip command to copy. -->
                 <SelectableTextBlock Text="{Binding UltralyticsText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
+            <!-- What PyTorch trains on; orange when an NVIDIA card sits idle (a processor-only PyTorch). -->
+            <DockPanel IsVisible="{Binding HasTorchText}">
+                <Button DockPanel.Dock="Right" Content="Install PyTorch for NVIDIA" Margin="8,0,0,0" VerticalAlignment="Top"
+                        Command="{Binding InstallPyTorchForNvidiaCommand}" IsVisible="{Binding CanInstallCuda}"
+                        IsEnabled="{Binding !IsInstalling}" Classes="accent"
+                        ToolTip.Tip="Replaces PyTorch by its build for NVIDIA cards (CUDA, about 3 GB) from PyTorch's own server with pip - after you confirm the exact commands" />
+                <SelectableTextBlock Text="{Binding TorchText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                     Classes.warning="{Binding TorchCardIdle}" />
             </DockPanel>
             <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
                        Text="Runs Ultralytics (AGPL-3.0, installed by you) in your Python, outside the Python nodes' sandbox: it uses the graphics card and the first run downloads the pretrained weights (internet)." />

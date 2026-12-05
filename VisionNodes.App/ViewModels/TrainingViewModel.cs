@@ -144,6 +144,9 @@ public sealed partial class TrainingViewModel : ViewModelBase
         UltralyticsReady = false;
         CanInstall = false;
         CanFix = false;
+        CanInstallCuda = false;
+        TorchCardIdle = false;
+        TorchText = "";
         if (Interpreter is not { } interpreter)
         {
             PythonText = _python?.InterpreterError is { } error
@@ -156,7 +159,10 @@ public sealed partial class TrainingViewModel : ViewModelBase
         UltralyticsText = "Checking Ultralytics...";
         try
         {
+            // The card is asked once per window (nvidia-smi), at the same time as Python.
+            _gpu ??= Task.Run(() => GraphicsCard.DetectNvidiaAsync(CancellationToken.None));
             UltralyticsCheck check = await Task.Run(() => YoloTraining.CheckUltralyticsAsync(interpreter, token), token);
+            NvidiaGpu? gpu = await _gpu;
             if (token.IsCancellationRequested)
             {
                 return;
@@ -168,6 +174,12 @@ public sealed partial class TrainingViewModel : ViewModelBase
             CanInstall = missing;
             CanFix = _fixPackages.Count > 0;
             UltralyticsText = YoloTraining.Advice(check, interpreter) ?? $"Ultralytics {check.Version}";
+            if (check.Torch is { } torch)
+            {
+                TorchText = GraphicsCard.Describe(torch, gpu, out _cudaBuild);
+                CanInstallCuda = _cudaBuild is not null;
+                TorchCardIdle = gpu is not null && !torch.CudaAvailable;
+            }
         }
         catch (OperationCanceledException)
         {
@@ -183,7 +195,22 @@ public sealed partial class TrainingViewModel : ViewModelBase
     [ObservableProperty]
     public partial bool CanFix { get; set; }
 
-    /// <summary>pip is running (Install or Fix): its output goes to the log.</summary>
+    /// <summary>What PyTorch trains on ("PyTorch 2.5.1+cpu is the build for the processor only: ..."); "" before the check.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTorchText))]
+    public partial string TorchText { get; set; } = "";
+
+    public bool HasTorchText => TorchText.Length > 0;
+
+    /// <summary>There is an NVIDIA card, but PyTorch cannot use it: the line is shown as a warning.</summary>
+    [ObservableProperty]
+    public partial bool TorchCardIdle { get; set; }
+
+    /// <summary>Shows "Install PyTorch for NVIDIA": an NVIDIA card sits idle, and a CUDA build fits its driver.</summary>
+    [ObservableProperty]
+    public partial bool CanInstallCuda { get; set; }
+
+    /// <summary>pip is running (Install, Fix or PyTorch for NVIDIA): its output goes to the log.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
     public partial bool IsInstalling { get; set; }
@@ -192,6 +219,8 @@ public sealed partial class TrainingViewModel : ViewModelBase
     public Func<string, string, string, Task<bool>>? Confirm { get; set; }
 
     private IReadOnlyList<string> _fixPackages = [];
+    private string? _cudaBuild;
+    private Task<NvidiaGpu?>? _gpu;
     private CancellationTokenSource? _installing;
 
     /// <summary>
@@ -199,62 +228,87 @@ public sealed partial class TrainingViewModel : ViewModelBase
     /// manages (PEP 668) refuses pip: then Tools > Python nodes, which shows how to make a venv.
     /// </summary>
     [RelayCommand]
-    private Task InstallUltralyticsAsync()
-    {
-        if (Interpreter is { ExternallyManaged: true })
-        {
-            _openPythonSettings();
-            return Task.CompletedTask;
-        }
-        return RunPipAsync(["ultralytics"], upgrade: false);
-    }
+    private Task InstallUltralyticsAsync() => RunPackagesAsync(["ultralytics"], upgrade: false);
 
     /// <summary>Updates the packages that do not load (e.g. matplotlib built for NumPy 1.x) - after a confirmation.</summary>
     [RelayCommand]
-    private Task FixPackagesAsync()
+    private Task FixPackagesAsync() => RunPackagesAsync(_fixPackages, upgrade: true);
+
+    private Task RunPackagesAsync(IReadOnlyList<string> packages, bool upgrade)
     {
-        if (Interpreter is { ExternallyManaged: true })
+        if (Interpreter is not { } python || packages.Count == 0)
         {
-            _openPythonSettings();
             return Task.CompletedTask;
         }
-        return RunPipAsync(_fixPackages, upgrade: true);
+        string command = PythonPackages.Command(python, packages, ignoreInstalled: false, upgrade);
+        return RunPipAsync(upgrade ? "Update Python packages" : "Install Python packages", upgrade ? "Update" : "Install",
+            $"pip will download {string.Join(", ", packages)} from the internet (PyPI) and " +
+            (upgrade ? "replace the installed version by the newest one." : "install it."),
+            [command], $"Installing {string.Join(", ", packages)}",
+            (output, token) => PythonPackages.InstallAsync(python, packages, ignoreInstalled: false, output, token, upgrade));
+    }
+
+    /// <summary>
+    /// Replaces the processor-only PyTorch by its CUDA build for the NVIDIA card - two fixed pip steps (uninstall, then
+    /// install from PyTorch's own index), after the user confirmed both commands.
+    /// </summary>
+    [RelayCommand]
+    private Task InstallPyTorchForNvidiaAsync()
+    {
+        if (Interpreter is not { } python || _cudaBuild is not { } build)
+        {
+            return Task.CompletedTask;
+        }
+        return RunPipAsync("Install PyTorch for NVIDIA", "Install",
+            $"PyTorch (torch, torchvision) is uninstalled and installed again in its build for NVIDIA cards ({build}) from " +
+            $"PyTorch's own server ({GraphicsCard.PyTorchIndex}) - about 3 GB. If the download fails, the processor-only " +
+            "PyTorch is gone too: Install it again here (Fix or Install) or retry.",
+            PythonPackages.PyTorchCudaCommands(python, build), $"Installing PyTorch for NVIDIA ({build})",
+            (output, token) => PythonPackages.InstallPyTorchForCudaAsync(python, build, output, token));
     }
 
     /// <summary>
     /// pip in the interpreter - the same as Install in Tools > Python nodes: only after the user confirmed the exact
-    /// command (it downloads from the internet and runs outside the sandbox), its output in the log, then a new check.
+    /// commands (it downloads from the internet and runs outside the sandbox), its output in the log, then a new check.
     /// </summary>
-    private async Task RunPipAsync(IReadOnlyList<string> packages, bool upgrade)
+    private async Task RunPipAsync(string title, string confirmText, string what, IReadOnlyList<string> commands, string busyText,
+        Func<IProgress<string>, CancellationToken, Task<int>> run)
     {
-        if (Interpreter is not { } python || packages.Count == 0 || IsInstalling || StartCommand.IsRunning || Confirm is null)
+        if (Interpreter is not { } python || IsInstalling || StartCommand.IsRunning || Confirm is null)
         {
             return;
         }
-        string command = PythonPackages.Command(python, packages, ignoreInstalled: false, upgrade);
-        bool agreed = await Confirm(upgrade ? "Update Python packages" : "Install Python packages",
-            $"pip will download {string.Join(", ", packages)} from the internet (PyPI) and " +
-            (upgrade ? "replace the installed version by the newest one " : "install it ") +
-            $"in this interpreter:{Environment.NewLine}{python.Path}{Environment.NewLine}{Environment.NewLine}" +
-            "Like typing the command in a terminal: it runs outside the sandbox of Python nodes, and installing a package may run " +
-            $"that package's own code.{Environment.NewLine}{Environment.NewLine}{command}",
-            upgrade ? "Update" : "Install");
+        if (python.ExternallyManaged)
+        {
+            _openPythonSettings(); // pip refuses here (PEP 668): the settings show how to make a venv
+            return;
+        }
+        string nl = Environment.NewLine;
+        bool agreed = await Confirm(title,
+            $"{what}{nl}{nl}Into this interpreter:{nl}{python.Path}{nl}{nl}" +
+            "Like typing the commands in a terminal: it runs outside the sandbox of Python nodes, and installing a package may run " +
+            $"that package's own code.{nl}{nl}{string.Join(nl, commands)}",
+            confirmText);
         if (!agreed)
         {
             return;
         }
-        AppLog.Info($"Training: pip {(upgrade ? "--upgrade " : "")}{string.Join(" ", packages)} into {python.Path}");
+        AppLog.Info($"Training: {string.Join(" ; ", commands)}");
         IsInstalling = true;
         CanFix = false;
         CanInstall = false;
-        UltralyticsText = $"Installing {string.Join(", ", packages)}... (pip's output is in the log below)";
-        AddLog($"--- {command} ---");
+        CanInstallCuda = false;
+        UltralyticsText = $"{busyText}... (pip's output is in the log below)";
+        foreach (string command in commands)
+        {
+            AddLog($"--- {command} ---");
+        }
         _installing = new CancellationTokenSource();
         // Created here, on the UI thread: pip's lines arrive on other threads and are posted back.
         var output = new Progress<string>(AddLog);
         try
         {
-            int exit = await PythonPackages.InstallAsync(python, packages, ignoreInstalled: false, output, _installing.Token, upgrade);
+            int exit = await run(output, _installing.Token);
             AddLog(exit == 0 ? "--- pip: done ---" : $"--- pip stopped with exit code {exit}: see above ---");
         }
         catch (OperationCanceledException)
