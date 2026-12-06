@@ -113,7 +113,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Skeleton analysis: line ends and forks (crossing number) as ready-made Hit-or-miss patterns - e.g. the minutiae of a fingerprint
 * [x] Masks stay masks: geometry and filters keep binary masks binary
-* [x] YOLO models (experimental; ONNX, Ultralytics YOLOv8 / YOLO11 / YOLO26) run with OpenCV's DNN module: detection (boxes, classes, confidence) and instance segmentation (a mask per object) as an overlay, labels, a count and a table; image classification (a class and a confidence per picture, top-5 table) - in parallel in batch runs, the same in the exported script
+* [x] YOLO models (experimental; ONNX, Ultralytics YOLOv8 / YOLO11 / YOLO26) run with OpenCV's DNN module: detection (boxes, classes, confidence) and instance segmentation (a mask per object) as an overlay, labels, a count and a table; image classification (a class and a confidence per picture, top-5 table) - in parallel in batch runs (the batch window warns once about a YOLO node without its model), the same in the exported script
 * [x] Own implementations only where OpenCV has nothing (e.g. statistics of an existing label map); everything else uses OpenCV
 
 ### Performance
@@ -349,7 +349,6 @@ VisionNodes/
 ## Roadmap
 
 * [ ] Manual corrections in the exported Python script (today only the app's batch run applies them)
-* [ ] Documentation
 * [ ] Code review and extensive manual testing before the first release
 * [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 

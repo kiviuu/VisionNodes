@@ -148,7 +148,7 @@
                                    Text="Everything installed here can be used by the code of Python nodes - install what you need, not everything." />
 
                         <TextBox Text="{Binding InstallOutput, Mode=OneWay}" IsVisible="{Binding HasInstallOutput}" Classes="code"
-                                 IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="220" CaretIndex="{Binding InstallOutput.Length, Mode=OneWay}" />
+                                 IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="220" CaretIndex="{Binding InstallOutputLastLine, Mode=OneWay}" />
                     </StackPanel>
 
                     <TextBlock Text="System sandbox" Classes="section" />

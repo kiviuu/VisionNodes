@@ -47,8 +47,14 @@ public sealed partial class BatchViewModel : ViewModelBase
                                $" / {dataset.ValidationCount} val to {dataset.Folder}"
                              : "");
             Total = plan.Items.Count;
+            WarningText = string.Join(Environment.NewLine, plan.Warnings);
         }
     }
+
+    /// <summary>What fails on every image but does not stop the run (BatchPlan.Warnings), one per line; "" = nothing.</summary>
+    public string WarningText { get; } = "";
+
+    public bool HasWarnings => WarningText.Length > 0;
 
     /// <summary>Why the graph cannot run (null = ready).</summary>
     public string? Problem { get; }

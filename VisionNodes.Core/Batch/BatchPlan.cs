@@ -160,6 +160,12 @@ public sealed class BatchPlan
     /// </summary>
     public VideoExport? Video { get; private init; }
 
+    /// <summary>
+    /// What will go wrong on every item but does not stop the run - e.g. a YOLO node without its model: it fails on
+    /// each picture, the rest of the graph (a Dataset node, other results) still works. Said once, before the run.
+    /// </summary>
+    public IReadOnlyList<string> Warnings { get; private init; } = [];
+
     /// <summary>The default frame rate of a video made from an image folder (no source rate to follow).</summary>
     public const double ImageFolderFrameRate = 10;
 
@@ -247,9 +253,32 @@ public sealed class BatchPlan
         {
             IsVideo = source is VideoNode,
             Dataset = dataset,
-            Video = videoExport
+            Video = videoExport,
+            Warnings = ModelWarnings(snapshot)
         };
         return null;
+    }
+
+    /// <summary>
+    /// Active nodes whose model file is not chosen or not there (e.g. the fire example before its first training:
+    /// the run writes the data set, the YOLO nodes have nothing to run yet).
+    /// </summary>
+    internal static IReadOnlyList<string> ModelWarnings(GraphSnapshot snapshot)
+    {
+        var warnings = new List<string>();
+        foreach (Node node in snapshot.Nodes.Where(n => n is IModelFileNode && !n.IsBypassed))
+        {
+            string? path = ((IModelFileNode)node).ModelPath;
+            string? problem = string.IsNullOrWhiteSpace(path) ? "has no model"
+                : !File.Exists(path) ? $"cannot find its model {Path.GetFileName(path)}"
+                : null;
+            if (problem is not null)
+            {
+                warnings.Add($"{DisplayNameOf(node)} {problem}: it fails on every image and its outputs stay empty " +
+                             "(the rest of the graph runs). Choose a model or bypass the node (M).");
+            }
+        }
+        return warnings;
     }
 
     /// <summary>
