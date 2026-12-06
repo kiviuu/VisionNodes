@@ -135,6 +135,11 @@ internal static class PythonHelpers
                 magnitude = cv2.magnitude(real, imaginary)
                 if logarithmic:
                     magnitude = cv2.log(magnitude + np.float32(1))
+                else:
+                    # Scaled to the strongest frequency besides the mean (index 0, 0), which is clipped to white.
+                    others = magnitude.copy()
+                    others[0, 0] = 0
+                    magnitude = np.minimum(magnitude, others.max())
                 return cv2.normalize(np.fft.fftshift(magnitude), None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)
             """");
 

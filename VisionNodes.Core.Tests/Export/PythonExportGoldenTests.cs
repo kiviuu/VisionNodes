@@ -184,7 +184,8 @@ internal static class GoldenCases
         cases.Add(Special<FrequencyFilterNode>("band-pass-butterworth", n => { n.Pass = FrequencyPass.BandPass; n.Shape = FilterShape.Butterworth; n.Cutoff = 8; n.Bandwidth = 4; n.Order = 3; n.Scaling = ResultScaling.Stretch; }));
         cases.Add(Special<FrequencyFilterNode>("band-stop-gaussian", n => { n.Pass = FrequencyPass.BandStop; n.Shape = FilterShape.Gaussian; n.Cutoff = 6; n.Bandwidth = 3; }));
         cases.Add(Special<FrequencyFilterNode>("band-stop-ideal", n => { n.Pass = FrequencyPass.BandStop; n.Shape = FilterShape.Ideal; n.Cutoff = 5; n.Bandwidth = 2; }));
-        cases.Add(Special<FrequencyFilterNode>("high-pass-ideal", n => { n.Pass = FrequencyPass.HighPass; n.Shape = FilterShape.Ideal; n.Cutoff = 4; n.Scaling = ResultScaling.Stretch; }));
+        cases.Add(Special<FrequencyFilterNode>("high-pass-ideal", n => { n.Pass = FrequencyPass.HighPass; n.Shape = FilterShape.Ideal; n.Cutoff = 4; }));
+        cases.Add(Special<FrequencyFilterNode>("high-pass-clip", n => { n.Pass = FrequencyPass.HighPass; n.Cutoff = 4; n.Scaling = ResultScaling.Clip; }));
         cases.Add(Special<FrequencyFilterNode>("low-pass-butterworth", n => { n.Shape = FilterShape.Butterworth; n.Cutoff = 5; n.Order = 1; }));
         cases.Add(Special<FrequencyFilterNode>("mask-in", n => n.Cutoff = 6, mask: true));
         cases.Add(Special<NotchFilterNode>("points", n => { n.Points = "40,20; 32,30"; n.Radius = 3; }));

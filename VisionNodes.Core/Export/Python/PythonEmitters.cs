@@ -881,7 +881,7 @@ internal static class PythonEmitters
             e.Line($"{transfer} = _frequency_transfer({input}.shape[0], {input}.shape[1], {String(n.Pass.ToString())}, " +
                    $"{String(n.Shape.ToString())}, {Float(n.Cutoff)}, {Float(n.Bandwidth)}, {Int(n.Order)})");
             e.Line($"{e.Out(FrequencyFilterNode.OutputPort)}, {e.Out(FrequencyFilterNode.SpectrumPort)} = " +
-                   $"_frequency_apply({input}, {transfer}, {Bool(n.Scaling == ResultScaling.Stretch)})");
+                   $"_frequency_apply({input}, {transfer}, {Bool(n.EffectiveScaling == ResultScaling.Stretch)})");
             e.Line($"{transfer} = _convert_scale({transfer}, 255)");
         });
 

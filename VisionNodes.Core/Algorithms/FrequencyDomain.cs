@@ -35,6 +35,9 @@ public enum FilterShape
 /// <summary>How the filtered (real-valued) image becomes 8 bits.</summary>
 public enum ResultScaling
 {
+    [Description("Clip for low-pass and band-stop, Stretch for high-pass and band-pass - what each needs.")]
+    Auto,
+
     [Description("Values below 0 become 0, above 255 become 255. Right for low-pass and band-stop: the brightness stays.")]
     Clip,
 
@@ -110,6 +113,16 @@ public static class FrequencyDomain
         {
             Cv2.Add(magnitude, Scalar.All(1), magnitude);
             Cv2.Log(magnitude, magnitude);
+        }
+        else
+        {
+            // Linear: scaled to the strongest frequency EXCEPT the zero one (the mean, top-left before the shift),
+            // which is clipped to white. Scaled to the mean itself, everything else would be black.
+            float mean = magnitude.At<float>(0, 0);
+            magnitude.Set(0, 0, 0f);
+            Cv2.MinMaxLoc(magnitude, out double _, out double strongest);
+            magnitude.Set(0, 0, mean);
+            Cv2.Min(magnitude, strongest, magnitude);
         }
         using Mat centred = Shift(magnitude, inverse: false);
         Cv2.Normalize(centred, result, 0, 255, NormTypes.MinMax, (int)MatType.CV_8U);

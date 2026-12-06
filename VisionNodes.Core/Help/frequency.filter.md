@@ -14,7 +14,7 @@ D is the distance of a frequency from the centre of the spectrum, in spectrum pi
   - **Butterworth**: `1 / (1 + (D / D0)^(2n))` - between the two; **Order** n sets how sharp (1 soft, 10 almost ideal).
 - High-pass and band-pass are `1 - ` the low-pass and band-stop forms.
 
-**Result**: the filtered image can leave 0..255. **Clip** cuts it - right for low-pass and band-stop, which keep the mean brightness. **Stretch** maps its darkest value to 0 and the brightest to 255 - needed for high-pass and band-pass: they remove the mean (the zero frequency), so their result lies around 0, half of it negative.
+**Result**: the filtered image can leave 0..255. **Auto** (the default) picks what the pass needs: Clip for low-pass and band-stop, Stretch for high-pass and band-pass. **Clip** cuts it - right for low-pass and band-stop, which keep the mean brightness. **Stretch** maps its darkest value to 0 and the brightest to 255 - needed for high-pass and band-pass: they remove the mean (the zero frequency), so their result lies around 0, half of it negative.
 
 Outputs: the **Result**; the **Spectrum** after the filter (removed frequencies dark); the **Filter** H itself as a picture (white = kept).
 

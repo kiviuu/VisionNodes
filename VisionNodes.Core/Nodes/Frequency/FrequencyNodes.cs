@@ -20,7 +20,7 @@ public sealed class SpectrumNode : Node
         AddOutput(PhasePort, "Phase", PortType.GrayImage);
     }
 
-    [Param("Logarithmic", Description = "log(1 + |F|): shows the weak frequencies too. Off: only the mean (the bright centre) is visible - it is thousands of times stronger than the rest.")]
+    [Param("Logarithmic", Description = "log(1 + |F|): shows the weak frequencies too. Off: |F| itself, scaled to the strongest frequency besides the mean (the centre, thousands of times stronger, is just white) - only the few strongest ones show.")]
     public bool Logarithmic { get => _logarithmic; set => SetParameter(ref _logarithmic, value); }
     private bool _logarithmic = true;
 
@@ -77,7 +77,11 @@ public sealed class FrequencyFilterNode : Node
 
     [Param("Result")]
     public ResultScaling Scaling { get => _scaling; set => SetParameter(ref _scaling, value); }
-    private ResultScaling _scaling = ResultScaling.Clip;
+    private ResultScaling _scaling = ResultScaling.Auto;
+
+    /// <summary>Auto resolved: high-pass and band-pass remove the mean, half of their result is negative.</summary>
+    public ResultScaling EffectiveScaling => Scaling != ResultScaling.Auto ? Scaling
+        : Pass is FrequencyPass.HighPass or FrequencyPass.BandPass ? ResultScaling.Stretch : ResultScaling.Clip;
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
@@ -96,7 +100,7 @@ public sealed class FrequencyFilterNode : Node
         Mat image = inputs.GetImage(InputPort);
         using Mat transfer = FrequencyDomain.Transfer(image.Size(), Pass, Shape, cutoff, bandwidth, order);
         cancellationToken.ThrowIfCancellationRequested();
-        FrequencyDomain.ToImage(FrequencyDomain.Apply(image, transfer), Scaling, outputs.CreateImage(OutputPort));
+        FrequencyDomain.ToImage(FrequencyDomain.Apply(image, transfer), EffectiveScaling, outputs.CreateImage(OutputPort));
         FrequencyDomain.FilteredSpectrumImage(image, transfer, outputs.CreateImage(SpectrumPort));
         // H itself: white = let through, black = removed (centred like the spectrum).
         transfer.ConvertTo(outputs.CreateImage(TransferPort), MatType.CV_8U, 255);

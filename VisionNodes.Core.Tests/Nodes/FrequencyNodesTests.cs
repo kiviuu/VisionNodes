@@ -45,12 +45,15 @@ public class FrequencyNodesTests
 
         Mat magnitude = cache.GetImage(node.Id, SpectrumNode.MagnitudePort)!;
         Assert.Equal((Width, Height), (magnitude.Width, magnitude.Height)); // the image's size: points map 1:1
-        // The mean (128 x the pixel count) is the strongest; each side half of the stripes' 60 x the pixel count:
-        // 30 / 128 of the centre, about 60 after the stretch to 255.
+        // Linear: scaled to the strongest frequency besides the mean - the stripes' two dots are white, and the mean
+        // (four times stronger) is clipped to white too. Scaled to the mean, the dots would be only about 60.
         Assert.Equal(255, magnitude.At<byte>(Height / 2, Width / 2));
-        Assert.InRange(magnitude.At<byte>(Height / 2, Width / 2 + Cycles), 58, 62);
-        Assert.InRange(magnitude.At<byte>(Height / 2, Width / 2 - Cycles), 58, 62);
-        Assert.Equal(3, Cv2.CountNonZero(magnitude)); // nothing else
+        Assert.Equal(255, magnitude.At<byte>(Height / 2, Width / 2 + Cycles));
+        Assert.Equal(255, magnitude.At<byte>(Height / 2, Width / 2 - Cycles));
+        // Nothing else bright: only faint traces of the rounding of the cosine to whole gray levels.
+        using var bright = new Mat();
+        Cv2.Threshold(magnitude, bright, 127, 255, ThresholdTypes.Binary);
+        Assert.Equal(3, Cv2.CountNonZero(bright));
     }
 
     [Fact]
@@ -66,13 +69,13 @@ public class FrequencyNodesTests
     }
 
     [Fact]
-    public void HighPass_KeepsTheStripes_WithoutTheMean()
+    public void HighPass_KeepsTheStripes_WithoutTheMean_StretchedByDefault()
     {
         using Mat stripes = Stripes();
-        var node = new FrequencyFilterNode
-        {
-            Pass = FrequencyPass.HighPass, Cutoff = 4, Shape = FilterShape.Ideal, Scaling = ResultScaling.Stretch
-        };
+        // Result left at Auto: a high-pass result lies around 0, so Auto stretches it (Clip would keep only the
+        // positive half - a dark picture with bright edges).
+        var node = new FrequencyFilterNode { Pass = FrequencyPass.HighPass, Cutoff = 4, Shape = FilterShape.Ideal };
+        Assert.Equal(ResultScaling.Stretch, node.EffectiveScaling);
         using EvaluationCache cache = NodeHarness.Run(node, stripes, PortType.GrayImage);
 
         Mat result = cache.GetImage(node.Id, FrequencyFilterNode.OutputPort)!;

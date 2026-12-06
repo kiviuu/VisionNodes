@@ -10,7 +10,7 @@ F(u, v) = sum over x, y of  f(x, y) * exp(-2 pi i (u x / M + v y / N))
 - **Magnitude** `|F|`: how strong each frequency is. Centred: the zero frequency (the image's mean) is in the MIDDLE, low frequencies around it, the highest at the edges. A frequency at distance `d` from the centre is a stripe pattern with `d` periods across the image, perpendicular to the direction of the point.
 - **Phase**: the angle of F, 0..2 pi shown as black..white - WHERE the waves are. It looks like noise, yet it carries the image's structure: swap the magnitudes of two photos and each still looks like its own phase.
 
-**Logarithmic** shows `log(1 + |F|)`: the mean is usually thousands of times stronger than the rest, so without the logarithm only one bright dot is visible.
+**Logarithmic** shows `log(1 + |F|)`: the mean is usually thousands of times stronger than the rest. Without the logarithm the picture is scaled to the strongest frequency besides the mean (the centre is simply white) - and still only a few dots near the centre show: the strengths fall off that fast, which is why the logarithm is the usual view.
 
 The spectrum has the image's size, so a point on it is a pixel coordinate - see the **Notch filter**.
 
