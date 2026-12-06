@@ -35,6 +35,24 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         AppleUniformTypeIdentifiers = ["public.movie"]
     };
 
+    private static readonly FilePickerFileType OnnxModels = new("ONNX models")
+    {
+        Patterns = ["*.onnx"],
+        MimeTypes = ["application/octet-stream"],
+        AppleUniformTypeIdentifiers = ["public.data"]
+    };
+
+    public async Task<string?> OpenModelAsync()
+    {
+        IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open model",
+            AllowMultiple = false,
+            FileTypeFilter = [OnnxModels]
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
     public async Task<string?> OpenVideoAsync()
     {
         IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions

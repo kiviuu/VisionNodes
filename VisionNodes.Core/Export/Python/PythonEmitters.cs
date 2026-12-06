@@ -1,5 +1,6 @@
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Analysis;
 using VisionNodes.Core.Nodes.Arithmetic;
@@ -150,8 +151,13 @@ internal static class PythonEmitters
             e.Line("    raise ValueError(\"Dataset: the objects must have the size of the image.\")");
             e.Line("# The data set itself (YOLO / COCO files) is written by the app's batch run, not by this script.");
             e.Line($"{objects} = _dataset_objects({labels}, {Bool(polygons)})");
-            Assign(e, DatasetNode.PreviewPort, $"_dataset_preview({image}, {objects}, [{string.Join(", ", n.Classes.Select(String))}], " +
-                                               $"{Bool(polygons)}, {Bool(n.Format == DatasetFormat.Coco)})");
+            string names = $"[{string.Join(", ", n.Classes.Select(String))}]";
+            // Classification: the class the image is filed under, written on the preview (as the app does).
+            string caption = n.Format == DatasetFormat.Classification
+                ? $", \"Class: \" + (_image_class({objects}, {names}, {String(DatasetNode.BackgroundOf(n.BackgroundClass))}) or \"(left out)\")"
+                : "";
+            Assign(e, DatasetNode.PreviewPort, $"_dataset_preview({image}, {objects}, {names}, " +
+                                               $"{Bool(polygons)}, {Bool(n.Format == DatasetFormat.Coco)}{caption})");
             Assign(e, DatasetNode.CountPort, $"float(len({objects}))");
         });
 
@@ -756,6 +762,92 @@ internal static class PythonEmitters
                    $"_template_match({e.In(TemplateMatchNode.ImagePort)}, {e.In(TemplateMatchNode.TemplatePort)}, " +
                    $"{Bool(n.Method == MatchMethod.SquaredDifference)}, {Float(n.Threshold)}, {Int(n.MaxMatches)})");
         });
+        Register<YoloDetectorNode>((e, n) =>
+        {
+            if (Yolo(e, n.ModelPath, n.Classes, n.Confidence, n.Overlap, segment: false, ["detect", "segment"]) is { } call)
+            {
+                e.Line($"{e.Out(YoloDetectorNode.OutputPort)}, {e.Out(YoloDetectorNode.ObjectsPort)}, " +
+                       $"{e.Out(YoloDetectorNode.CountPort)}, {e.Out(YoloDetectorNode.TablePort)} = {call}");
+            }
+        });
+        Register<YoloSegmentationNode>((e, n) =>
+        {
+            if (Yolo(e, n.ModelPath, n.Classes, n.Confidence, n.Overlap, segment: true, ["segment"]) is { } call)
+            {
+                string objects = e.Out(YoloSegmentationNode.ObjectsPort);
+                e.Line($"{e.Out(YoloSegmentationNode.OutputPort)}, {objects}, " +
+                       $"{e.Out(YoloSegmentationNode.CountPort)}, {e.Out(YoloSegmentationNode.TablePort)} = {call}");
+                Assign(e, YoloSegmentationNode.MaskPort, $"((({objects}) > 0).astype(np.uint8) * 255)");
+            }
+        });
+        Register<YoloClassifierNode>((e, n) =>
+        {
+            if (Model(e, n.ModelPath, ["classify"]) is not { } info)
+            {
+                return;
+            }
+            int width = info.InputWidth > 0 ? info.InputWidth : OnnxModelInfo.DefaultClassifyInputSize;
+            int height = info.InputHeight > 0 ? info.InputHeight : OnnxModelInfo.DefaultClassifyInputSize;
+            e.Use("_yolo_classify");
+            e.Line($"{e.Out(YoloClassifierNode.OutputPort)}, {e.Out(YoloClassifierNode.ClassPort)}, " +
+                   $"{e.Out(YoloClassifierNode.ConfidencePort)}, {e.Out(YoloClassifierNode.TablePort)} = " +
+                   $"_yolo_classify({e.In(YoloClassifierNode.ImagePort)}, {String(Path.GetFullPath(n.ModelPath!))}, " +
+                   $"{Int(width)}, {Int(height)}, [{string.Join(", ", info.ClassNames.Select(String))}], {Int(YoloClassifierNode.TopClasses)})");
+        });
+    }
+
+    /// <summary>
+    /// The model file's description (input size, class names, task) - or null after e.Fail (no model, an unreadable
+    /// file, a wrong task: the same errors as the node).
+    /// </summary>
+    private static OnnxModelInfo? Model(NodeEmitContext e, string? modelPath, string[] tasks)
+    {
+        if (string.IsNullOrWhiteSpace(modelPath))
+        {
+            e.Fail("No model selected: choose an .onnx file in Model.");
+            return null;
+        }
+        try
+        {
+            OnnxModelInfo info = OnnxModelInfo.Read(modelPath);
+            YoloDetectorNode.CheckTask(info, tasks);
+            return info;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        {
+            e.Fail(ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The call of the script's _yolo for a YOLO node - or null after e.Fail (no model, an unreadable file, a wrong task
+    /// or class: the same errors as the node). What the model file says (input size, class names) is read now and
+    /// written into the script: Python's OpenCV does not read it either, and this needs no onnx package there.
+    /// </summary>
+    private static string? Yolo(NodeEmitContext e, string? modelPath, string? classes, double confidence, double overlap,
+        bool segment, string[] tasks)
+    {
+        if (Model(e, modelPath, tasks) is not { } info)
+        {
+            return null;
+        }
+        IReadOnlySet<int>? keep;
+        try
+        {
+            keep = YoloDetectorNode.ParseClasses(classes, info);
+        }
+        catch (InvalidOperationException ex)
+        {
+            e.Fail(ex.Message);
+            return null;
+        }
+        int width = info.InputWidth > 0 ? info.InputWidth : OnnxModelInfo.DefaultInputSize;
+        int height = info.InputHeight > 0 ? info.InputHeight : OnnxModelInfo.DefaultInputSize;
+        string keepText = keep is null ? "None" : "{" + string.Join(", ", keep.Order().Select(i => Int(i))) + "}";
+        e.Use("_yolo");
+        return $"_yolo({e.In(YoloDetectorNode.ImagePort)}, {String(Path.GetFullPath(modelPath!))}, {Int(width)}, {Int(height)}, " +
+               $"[{string.Join(", ", info.ClassNames.Select(String))}], {Float(confidence)}, {Float(overlap)}, {keepText}, {Bool(segment)})";
     }
 
     // ---- geometry ----

@@ -1,0 +1,211 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.TrainingWindow"
+        x:DataType="vm:TrainingViewModel"
+        Title="{Binding Title}"
+        Width="940" Height="760" MinWidth="680" MinHeight="520"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Styles>
+        <Style Selector="SelectableTextBlock.warning">
+            <Setter Property="Foreground" Value="#FB8C00" />
+        </Style>
+    </Window.Styles>
+
+    <!--
+      Top (scrolls when the window is too small): the data set, Python + Ultralytics, the settings.
+      Bottom (always in sight - what one watches while it trains): Start / Stop, the progress, the result and the
+      hints, the epochs (newest first) and Ultralytics' log. The splitter between them moves the border.
+      Not modal: training takes long and the editor stays usable. Closing the window stops the training.
+    -->
+    <Grid Margin="16" RowDefinitions="*,Auto,*">
+        <ScrollViewer MinHeight="100" HorizontalScrollBarVisibility="Disabled">
+            <!-- Right margin: the scroll bar must not cover the drop-downs. -->
+            <StackPanel Spacing="8" Margin="0,0,14,0">
+                <TextBlock Text="Data set" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding DatasetText}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding DatasetProblem}" TextWrapping="Wrap" Foreground="#E53935"
+                           IsVisible="{Binding HasDatasetProblem}" />
+                <TextBlock Text="{Binding TaskText}" TextWrapping="Wrap" Opacity="0.8" />
+
+                <TextBlock Text="Python" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <TextBlock Text="{Binding PythonText}" TextWrapping="Wrap" />
+                <!-- Buttons on the right, the text takes the rest and wraps (a fix advice with a pip command is long). -->
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="8,0,0,0">
+                        <Button Content="Install" Command="{Binding InstallUltralyticsCommand}" IsVisible="{Binding CanInstall}"
+                                IsEnabled="{Binding !IsInstalling}"
+                                ToolTip.Tip="Installs Ultralytics (with PyTorch: a few GB) into this Python with pip - after you confirm the exact command" />
+                        <Button Content="Fix" Command="{Binding FixPackagesCommand}" IsVisible="{Binding CanFix}"
+                                IsEnabled="{Binding !IsInstalling}" Classes="accent"
+                                ToolTip.Tip="Updates the packages named on the left to their newest version with pip - after you confirm the exact command" />
+                        <Button Content="Check again" Command="{Binding CheckPythonCommand}"
+                                ToolTip.Tip="After installing or updating packages, or choosing another Python" />
+                    </StackPanel>
+                    <!-- Selectable: it may hold a pip command to copy. -->
+                    <SelectableTextBlock Text="{Binding UltralyticsText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
+                <!-- What PyTorch trains on; orange when an NVIDIA card sits idle (a processor-only PyTorch). -->
+                <DockPanel IsVisible="{Binding HasTorchText}">
+                    <Button DockPanel.Dock="Right" Content="Install PyTorch for NVIDIA" Margin="8,0,0,0" VerticalAlignment="Top"
+                            Command="{Binding InstallPyTorchForNvidiaCommand}" IsVisible="{Binding CanInstallCuda}"
+                            IsEnabled="{Binding !IsInstalling}" Classes="accent"
+                            ToolTip.Tip="Replaces PyTorch by its build for NVIDIA cards (CUDA, about 3 GB) from PyTorch's own server with pip - after you confirm the exact commands" />
+                    <SelectableTextBlock Text="{Binding TorchText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                         Classes.warning="{Binding TorchCardIdle}" />
+                </DockPanel>
+                <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                           Text="Runs Ultralytics (AGPL-3.0, installed by you) in your Python, outside the Python nodes' sandbox: it uses the graphics card and the first run downloads the pretrained weights (internet)." />
+                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#FB8C00"
+                           Text="Experimental: not yet tested with many real trainings. Keep the run folders - their weights can be exported again." />
+
+                <TextBlock Text="Settings" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <Grid ColumnDefinitions="Auto,*,24,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" IsEnabled="{Binding !StartCommand.IsRunning}">
+                    <TextBlock Text="Model" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Sizes}" SelectedItem="{Binding Size}" HorizontalAlignment="Stretch"
+                              ToolTip.Tip="YOLO11 pretrained on everyday objects (COCO), trained further on your data. Larger = more accurate, slower.">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TrainingChoice">
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Grid.Column="3" Text="Device" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox Grid.Column="4" ItemsSource="{Binding Devices}" SelectedItem="{Binding Device}" HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TrainingChoice">
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+
+                    <TextBlock Grid.Row="1" Text="Epochs" VerticalAlignment="Center" Margin="0,6,8,0" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Epochs}" Minimum="1" Maximum="2000" Increment="10"
+                                   FormatString="0" Margin="0,6,0,0"
+                                   ToolTip.Tip="Passes over all training images. 50-100 is usual; it stops earlier when it stops improving (Patience)." />
+                    <TextBlock Grid.Row="1" Grid.Column="3" Text="Image size" VerticalAlignment="Center" Margin="0,6,8,0" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="4" Value="{Binding ImageSize}" Minimum="64" Maximum="2048" Increment="32"
+                                   FormatString="0" Margin="0,6,0,0"
+                                   ToolTip.Tip="The picture size the model works at (a multiple of 32). Larger finds smaller objects, but is slower." />
+
+                    <TextBlock Grid.Row="2" Text="Batch" VerticalAlignment="Center" Margin="0,6,8,0" />
+                    <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding Batch}" Minimum="-1" Maximum="512" Increment="1"
+                                   FormatString="0" Margin="0,6,0,0"
+                                   ToolTip.Tip="Pictures per step. -1 = as many as the graphics card's memory allows. Lower it if memory runs out." />
+                    <TextBlock Grid.Row="2" Grid.Column="3" Text="Patience" VerticalAlignment="Center" Margin="0,6,8,0" />
+                    <NumericUpDown Grid.Row="2" Grid.Column="4" Value="{Binding Patience}" Minimum="0" Maximum="1000" Increment="5"
+                                   FormatString="0" Margin="0,6,0,0"
+                                   ToolTip.Tip="Stop early after this many epochs without improvement (0 = never)." />
+
+                    <TextBlock Grid.Row="3" Text="Save to" VerticalAlignment="Center" Margin="0,6,8,0" />
+                    <DockPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="4" Margin="0,6,0,0">
+                        <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseOutputCommand}" Margin="8,0,0,0" />
+                        <TextBox Text="{Binding OutputFolder}"
+                                 ToolTip.Tip="One folder per run inside: weights (best.pt, best.onnx), plots, results.csv" />
+                    </DockPanel>
+                </Grid>
+
+                <!-- Collapsed: Ultralytics' defaults are right for most data sets. -->
+                <Expander Header="Advanced" HorizontalAlignment="Stretch" IsEnabled="{Binding !StartCommand.IsRunning}">
+                    <Grid ColumnDefinitions="Auto,*,24,Auto,*" RowDefinitions="Auto,Auto,Auto">
+                        <TextBlock Text="Optimizer" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Optimizers}" SelectedItem="{Binding Optimizer}" HorizontalAlignment="Stretch"
+                                  ToolTip.Tip="How the weights move after each step. Automatic also chooses the learning rate (AdamW for short trainings, SGD for long ones).">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TrainingChoice">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Grid.Column="3" Text="Learning rate" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <NumericUpDown Grid.Column="4" Value="{Binding LearningRate}" Minimum="0.00001" Maximum="0.1" Increment="0.001"
+                                       FormatString="0.#####" IsEnabled="{Binding CanSetLearningRate}"
+                                       ToolTip.Tip="How big the steps are at the start (it falls during training). Too high: the numbers jump or get worse; too low: it learns slowly. Off with Optimizer: Automatic, which chooses it itself." />
+
+                        <TextBlock Grid.Row="1" Text="Hue shift" VerticalAlignment="Center" Margin="0,6,8,0" />
+                        <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding HueShift}" Minimum="0" Maximum="0.5" Increment="0.005"
+                                       FormatString="0.###" Margin="0,6,0,0"
+                                       ToolTip.Tip="Augmentation while training: how far the colours of a picture may be turned (share of the colour circle, 0.015 = slightly). 0 when the colour defines the class - fire turned blue is no fire." />
+                        <TextBlock Grid.Row="1" Grid.Column="3" Text="Mirror left-right" VerticalAlignment="Center" Margin="0,6,8,0" />
+                        <NumericUpDown Grid.Row="1" Grid.Column="4" Value="{Binding FlipLeftRight}" Minimum="0" Maximum="1" Increment="0.1"
+                                       FormatString="0.##" Margin="0,6,0,0"
+                                       ToolTip.Tip="Augmentation while training: the share of pictures mirrored (0.5 = half). 0 when left and right differ - text, arrows, left / right hand." />
+
+                        <CheckBox Grid.Row="2" Grid.ColumnSpan="5" Content="Cosine learning rate" IsChecked="{Binding CosineLearningRate}" Margin="0,6,0,0"
+                                  ToolTip.Tip="The learning rate falls along a cosine curve (slowly at first and at the end) instead of a straight line. Sometimes a little better for long trainings." />
+                    </Grid>
+                </Expander>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <GridSplitter Grid.Row="1" ResizeDirection="Rows" Height="8" Background="Transparent"
+                      ToolTip.Tip="Drag: more room for the settings or for the progress and the log" />
+
+        <Grid Grid.Row="2" MinHeight="240" RowDefinitions="Auto,Auto,*,Auto,*">
+            <StackPanel Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Start training" Command="{Binding StartCommand}" IsDefault="True" />
+                    <Button Content="Stop" Command="{Binding StartCancelCommand}" IsVisible="{Binding StartCommand.IsRunning}"
+                            ToolTip.Tip="Ends the training; the best weights so far stay and can be exported" />
+                    <Button Content="Use in graph" Command="{Binding UseModelCommand}" Margin="16,0,0,0"
+                            ToolTip.Tip="Puts the model into a YOLO detector / YOLO segmentation node (a new one below the Dataset node, or the one already in the graph)" />
+                    <Button Content="Export weights" Command="{Binding ExportWeightsCommand}"
+                            ToolTip.Tip="The best weights of the stopped run as an ONNX model" />
+                    <Button Content="Open run folder" Click="OnOpenRunFolder" IsVisible="{Binding HasRunFolder}" />
+                </StackPanel>
+                <ProgressBar Minimum="0" Maximum="{Binding EpochTotal}" Value="{Binding EpochProgress}" Height="8" />
+                <TextBlock Text="{Binding ProgressText}" Opacity="0.8" FontSize="12" />
+                <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <!-- Under- / overfitting and the like (TrainingDiagnosis): orange when worth acting on. -->
+                <SelectableTextBlock Text="{Binding HintText}" TextWrapping="Wrap" IsVisible="{Binding HasHints}"
+                                     Classes.warning="{Binding HintIsWarning}" />
+            </StackPanel>
+            <!-- Epochs: what the validation says after each one. The columns depend on the task (VM Columns). -->
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="4,8,4,0">
+                <TextBlock Text="Epoch" FontWeight="SemiBold" Width="60" />
+                <ItemsControl ItemsSource="{Binding Columns}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TrainingColumn">
+                            <TextBlock Text="{Binding Header}" ToolTip.Tip="{Binding Tip}" FontWeight="SemiBold" Width="90" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            <Border Grid.Row="2" MinHeight="60" BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Margin="0,4,0,0">
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding EpochRows}" Margin="4,2">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TrainingEpochRow">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Epoch}" Width="60" />
+                                    <ItemsControl ItemsSource="{Binding Values}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <TextBlock Text="{Binding}" Width="90" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+            <TextBlock Grid.Row="3" Text="Log" FontWeight="SemiBold" Margin="0,8,0,4" />
+            <TextBox Grid.Row="4" MinHeight="60" x:Name="Log" Text="{Binding LogText}" IsReadOnly="True" TextWrapping="NoWrap"
+                     FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="12" AcceptsReturn="True" />
+        </Grid>
+    </Grid>
+</Window>

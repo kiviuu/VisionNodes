@@ -91,9 +91,10 @@ public sealed partial class PathParameterViewModel(Node node, ParameterDescripto
     [RelayCommand]
     private async Task BrowseAsync()
     {
-        // [Param(Files = ...)] says which files: images (Load image) or videos (Video).
+        // [Param(Files = ...)] says which files: images (Load image), videos (Video) or models (YOLO detector).
         string? selected = IsFolder ? await dialogs.PickFolderAsync()
             : Descriptor.Files == FileKind.Video ? await dialogs.OpenVideoAsync()
+            : Descriptor.Files == FileKind.OnnxModel ? await dialogs.OpenModelAsync()
             : await dialogs.OpenImageAsync();
         if (selected is not null)
         {

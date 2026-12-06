@@ -717,6 +717,187 @@ internal static class PythonHelpers
                 return overlay, score_map, best, Table(["X", "Y", "Width", "Height", "Score"], rows)
             """", ["_same_channels", "_convert_scale", "_with_channels", "Table"]);
 
+        Add("_yolo", """"
+            _YOLO_NETS = {}
+
+
+            def _yolo_net(path):
+                """The model, loaded once per file - and again when the file has changed (e.g. trained again)."""
+                stat = os.stat(path)
+                key = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+                net = _YOLO_NETS.get(key)
+                if net is None:
+                    # From bytes: OpenCV's own file reading cannot open non-ASCII paths on Windows.
+                    net = cv2.dnn.readNetFromONNX(np.fromfile(path, dtype=np.uint8))
+                    _YOLO_NETS[key] = net
+                return net
+
+
+            def _yolo_mask(coefficients, protos, box, scale_x, scale_y, left, top, input_w, input_h):
+                """
+                An object's mask inside its box (0 / 255): the prototypes under the box weighted by its coefficients
+                (summed in float64, one prototype after the other - as the app), scaled to the box by warpAffine.
+                """
+                count, height, width = protos.shape
+                x, y, w, h = box
+                rx, ry = width / input_w, height / input_h
+                a, b = scale_x * rx, ((x + 0.5) * scale_x + left) * rx - 0.5
+                c, d = scale_y * ry, ((y + 0.5) * scale_y + top) * ry - 0.5
+                u0 = min(max(int(math.floor(b)) - 1, 0), width - 1)
+                u1 = min(max(int(math.ceil(a * (w - 1) + b)) + 2, u0 + 1), width)
+                v0 = min(max(int(math.floor(d)) - 1, 0), height - 1)
+                v1 = min(max(int(math.ceil(c * (h - 1) + d)) + 2, v0 + 1), height)
+                logits = np.zeros((v1 - v0, u1 - u0), np.float64)
+                for j in range(count):
+                    logits += float(coefficients[j]) * protos[j, v0:v1, u0:u1].astype(np.float64)
+                transform = np.array([[a, 0.0, b - u0], [0.0, c, d - v0]], np.float64)
+                scaled = cv2.warpAffine(logits, transform, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                        borderMode=cv2.BORDER_REPLICATE)
+                return cv2.compare(scaled, 0.0, cv2.CMP_GT)
+
+
+            def _yolo(image, path, input_w, input_h, names, confidence, overlap, keep, segment):
+                """
+                A YOLO model (ONNX) on the image: overlay, objects (labels, 1 = most confident), count, table (+ Area for
+                segmentation). Letterbox as Ultralytics does it; outputs [1, 4 + classes (+ m), boxes] (v8 / 11) or
+                [1, boxes, 6 (+ m)] (end-to-end), plus the mask prototypes [1, m, h, w] of a segmentation model.
+                """
+                h, w = image.shape[:2]
+                scale = min(input_h / h, input_w / w)
+                new_w, new_h = int(round(w * scale)), int(round(h * scale))
+                dw, dh = (input_w - new_w) / 2.0, (input_h - new_h) / 2.0
+                left, top = int(round(dw - 0.1)), int(round(dh - 0.1))
+                right, bottom = int(round(dw + 0.1)), int(round(dh + 0.1))
+                bgr = _with_channels(image, 3)
+                resized = bgr if (bgr.shape[1], bgr.shape[0]) == (new_w, new_h) else \
+                    cv2.resize(bgr, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+                padded = cv2.copyMakeBorder(resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114))
+                net = _yolo_net(path)
+                net.setInput(cv2.dnn.blobFromImage(padded, 1 / 255.0, swapRB=True, crop=False))
+                outputs = net.forward(net.getUnconnectedOutLayersNames())
+                output = next((o for o in outputs if o.ndim == 3), None)
+                protos = next((o for o in outputs if o.ndim == 4), None)
+                if output is None or output.shape[0] != 1:
+                    raise ValueError(f"The model's output has the shape {[list(o.shape) for o in outputs]}; a YOLO model gives "
+                                     f"[1, 4 + classes, boxes] or [1, boxes, 6] (and the mask prototypes [1, 32, h, w] for segmentation).")
+                if segment and protos is None:
+                    raise ValueError("This model gives no masks (no mask prototypes among its outputs): it is a detection "
+                                     "model - use the YOLO detector.")
+                m = 0 if protos is None else protos.shape[1]
+                rows, columns = output.shape[1], output.shape[2]
+                data = output[0]
+                candidates = []  # (index, class, score, x1, y1, x2, y2, (x, y, width, height), coefficients)
+
+                def add(index, cls, score, x1, y1, x2, y2, coefficients):
+                    # Input pixels -> image pixels, clipped, rounded half to even (as the app); empty boxes are dropped.
+                    x1 = min(max((x1 - left) / scale, 0.0), float(w))
+                    y1 = min(max((y1 - top) / scale, 0.0), float(h))
+                    x2 = min(max((x2 - left) / scale, 0.0), float(w))
+                    y2 = min(max((y2 - top) / scale, 0.0), float(h))
+                    l, t, r, b = int(round(x1)), int(round(y1)), int(round(x2)), int(round(y2))
+                    if r > l and b > t:
+                        candidates.append((index, cls, score, x1, y1, x2, y2, (l, t, r - l, b - t), coefficients))
+
+                if columns == 6 + m and rows > columns:
+                    for i in range(rows):
+                        score, cls = float(data[i, 4]), int(data[i, 5])
+                        if score >= confidence and (keep is None or cls in keep):
+                            add(i, cls, score, float(data[i, 0]), float(data[i, 1]), float(data[i, 2]), float(data[i, 3]),
+                                data[i, 6:6 + m])
+                else:
+                    classes = rows - 4 - m
+                    if classes < 1:
+                        raise ValueError(f"The model's output has {rows} rows per box; a detection model has 4 + one per class.")
+                    best = np.argmax(data[4:4 + classes], axis=0)
+                    best_score = data[4:4 + classes][best, np.arange(columns)].astype(np.float64)
+                    for i in np.nonzero(best_score >= confidence)[0]:
+                        cls = int(best[i])
+                        if keep is None or cls in keep:
+                            cx, cy, bw, bh = (float(data[k, i]) for k in range(4))
+                            add(int(i), cls, float(best_score[i]), cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2,
+                                data[4 + classes:4 + classes + m, i])
+                    # Non-maximum suppression class by class (OpenCV's, on the unrounded boxes).
+                    kept = []
+                    for cls in sorted({c[1] for c in candidates}):
+                        members = [c for c in candidates if c[1] == cls]
+                        indices = cv2.dnn.NMSBoxes([(c[3], c[4], c[5] - c[3], c[6] - c[4]) for c in members],
+                                                   [c[2] for c in members], 0.0, overlap)
+                        kept.extend(members[int(i)] for i in np.array(indices).flatten())
+                    candidates = kept
+                candidates.sort(key=lambda c: (-c[2], c[1], c[0]))
+                found = candidates[:300]
+                masks = [None] * len(found)
+                if segment:
+                    proto_data = protos[0]
+                    masks = [_yolo_mask(c[8], proto_data, c[7], new_w / w, new_h / h, left, top, input_w, input_h) for c in found]
+
+                overlay = bgr.copy()
+                labels = np.zeros((h, w), np.int32)
+                thickness = max(1, min(h, w) // 250)
+                text_thickness = max(1, thickness // 2)
+                for rank in range(len(found) - 1, -1, -1):  # the least confident first: the most confident ends on top
+                    _, cls, score, _, _, _, _, (x, y, bw, bh), _ = found[rank]
+                    colour = _CLASS_COLOURS[cls % len(_CLASS_COLOURS)]
+                    mask = masks[rank]
+                    if mask is not None:
+                        # Half way to the class colour, in whole numbers: (pixel + colour + 1) // 2.
+                        part, inside = overlay[y:y + bh, x:x + bw], mask > 0
+                        part[inside] = ((part[inside].astype(np.uint16) + np.array(colour, np.uint16) + 1) // 2).astype(np.uint8)
+                        labels[y:y + bh, x:x + bw][inside] = rank + 1
+                    else:
+                        labels[y:y + bh, x:x + bw] = rank + 1
+                    cv2.rectangle(overlay, (x, y), (x + bw - 1, y + bh - 1), colour, thickness)
+                    text_y = y - 3 * thickness if y >= 12 * thickness else y + bh + 11 * thickness
+                    name = names[cls] if cls < len(names) else f"class {cls}"
+                    percent = int(math.floor(score * 100.0 + 0.5))
+                    cv2.putText(overlay, f"{name} {percent}%", (x, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4 * thickness,
+                                colour, text_thickness)
+                rows_out = [[float(c[1]), c[2], float(c[7][0]), float(c[7][1]), float(c[7][2]), float(c[7][3])] for c in found]
+                columns_out = ["Class", "Confidence", "X", "Y", "Width", "Height"]
+                if segment:
+                    columns_out.append("Area")
+                    for row, mask in zip(rows_out, masks):
+                        row.append(float(np.count_nonzero(mask)))
+                return overlay, labels, float(len(found)), Table(columns_out, rows_out)
+            """", ["_with_channels", "_dataset_preview", "Table"], ["import math", "import os"]);
+
+        Add("_yolo_classify", """"
+            def _yolo_classify(image, path, input_w, input_h, names, top):
+                """
+                A YOLO classification model (ONNX) on the image: overlay ("name 92%"), class, confidence, table of the
+                most likely classes. The image covers the input (shrunk with INTER_AREA, enlarged bilinearly) and its
+                middle is cut out - Ultralytics' Resize + CenterCrop.
+                """
+                bgr = _with_channels(image, 3)
+                h, w = bgr.shape[:2]
+                if w * input_h <= h * input_w:
+                    scaled_w, scaled_h = input_w, max(input_h, int(input_w * h / w))
+                else:
+                    scaled_w, scaled_h = max(input_w, int(input_h * w / h)), input_h
+                if (scaled_w, scaled_h) != (w, h):
+                    shrink = scaled_w < w or scaled_h < h
+                    resized = cv2.resize(bgr, (scaled_w, scaled_h), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
+                else:
+                    resized = bgr
+                left, top_edge = int(round((scaled_w - input_w) / 2.0)), int(round((scaled_h - input_h) / 2.0))
+                crop = np.ascontiguousarray(resized[top_edge:top_edge + input_h, left:left + input_w])
+                net = _yolo_net(path)
+                net.setInput(cv2.dnn.blobFromImage(crop, 1 / 255.0, swapRB=True, crop=False))
+                output = net.forward()
+                if output.ndim != 2 or output.shape[0] != 1:
+                    raise ValueError(f"The model's output has the shape {list(output.shape)}; a YOLO classification model gives "
+                                     f"[1, classes]. For a detection or segmentation model use the YOLO detector or YOLO segmentation.")
+                scores = sorted(((-float(p), c) for c, p in enumerate(output[0])))
+                if not scores:
+                    raise ValueError("The model gives no classes.")
+                best_probability, best = -scores[0][0], scores[0][1]
+                overlay = bgr.copy()
+                name = names[best] if best < len(names) else f"class {best}"
+                _caption(overlay, f"{name} {int(math.floor(best_probability * 100.0 + 0.5))}%")
+                rows = [[float(c), -p] for p, c in scores[:top]]
+                return overlay, float(best), best_probability, Table(["Class", "Confidence"], rows)
+            """", ["_yolo", "_with_channels", "_caption", "Table"], ["import math"]);
+
         // ---- geometry ----
 
         Add("_keep_mask", """"
@@ -868,8 +1049,9 @@ internal static class PythonHelpers
                               (0, 220, 220), (220, 220, 0), (80, 80, 255), (255, 255, 255)]
 
 
-            def _dataset_preview(image, objects, names, polygons, all_outlines):
-                """The picture with what the data set gets: boxes or outlines and class names, one colour per class."""
+            def _dataset_preview(image, objects, names, polygons, all_outlines, caption=None):
+                """The picture with what the data set gets: boxes or outlines and class names, one colour per class
+                (and for classification the image's class in the top left corner)."""
                 if image.ndim == 2:
                     result = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
                 elif image.shape[2] == 4:
@@ -887,7 +1069,29 @@ internal static class PythonHelpers
                     text_y = y - 3 * thickness if y >= 12 * thickness else y + h + 11 * thickness
                     name = names[class_index] if class_index < len(names) else f"class {class_index}"
                     cv2.putText(result, name, (x, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4 * thickness, colour, text_thickness)
+                if caption is not None:
+                    _caption(result, caption)
                 return result
+
+
+            def _image_class(objects, names, background):
+                """Classification: the class whose objects cover the most pixels (lower number on a tie), else background."""
+                if not objects:
+                    return background
+                pixels = {}
+                for class_index, _, area, _ in objects:
+                    pixels[class_index] = pixels.get(class_index, 0) + area
+                best = min(pixels, key=lambda c: (-pixels[c], c))
+                return names[best] if best < len(names) else f"class {best}"
+            """", ["_caption"]);
+
+        Add("_caption", """"
+            def _caption(image, text):
+                """White text with a black edge in the top left corner (drawn into the image)."""
+                thickness = max(1, min(image.shape[0], image.shape[1]) // 250)
+                origin, scale = (4 * thickness, 16 * thickness), 0.5 * thickness
+                cv2.putText(image, text, origin, cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thickness + 2)
+                cv2.putText(image, text, origin, cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), thickness)
             """");
 
         Add("_read_camera_frame", """"
@@ -1100,11 +1304,17 @@ internal static class PythonHelpers
                 SPLITS = ("train", "val")
                 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp")
 
-                def __init__(self, folder, coco, polygons, classes, extension, copies, augment, seed):
+                def __init__(self, folder, coco, polygons, classes, extension, copies, augment, seed, classification=False,
+                             background=None):
                     self.folder, self.coco, self.polygons, self.classes = Path(folder), coco, polygons, classes
                     self.extension, self.copies, self.augment, self.seed = extension, copies, augment, seed
+                    self.classification, self.background = classification, background
                     self.entries = []
                     self.existing = {}
+                    if classification:
+                        for split in self.SPLITS:
+                            (self.folder / split).mkdir(parents=True, exist_ok=True)
+                        return
                     for split in self.SPLITS:
                         (self.folder / "images" / split).mkdir(parents=True, exist_ok=True)
                         if not coco:
@@ -1120,6 +1330,9 @@ internal static class PythonHelpers
 
                 def write(self, index, stem, image, labels_per_class, split):
                     """One item: its image and annotations, and for a training item its augmented copies."""
+                    if self.classification:
+                        self._write_classified(index, stem, image, labels_per_class, split)
+                        return
                     self._remove_earlier(stem, self.folder / "images" / split / (stem + self.extension))
                     self._write_image(index, 0, split, stem, image, labels_per_class)
                     if split == "train" and self.augment is not None:
@@ -1127,6 +1340,31 @@ internal static class PythonHelpers
                             copy_image, copy_labels = _augment(image, labels_per_class, self.augment,
                                                                _copy_seed(self.seed, index, copy))
                             self._write_image(index, copy, split, f"{stem}_aug{copy}", copy_image, copy_labels)
+
+                def _write_classified(self, index, stem, image, labels_per_class, split):
+                    """Classification: the image and its copies into the folder of its class (the copies keep it)."""
+                    image_class = _image_class(_dataset_objects(labels_per_class, False), self.classes, self.background)
+                    path = None if image_class is None else self.folder / split / image_class / (stem + self.extension)
+                    copy_name = re.compile(re.escape(stem) + r"_aug\d+$", re.IGNORECASE)
+                    for old_split in self.SPLITS:
+                        split_folder = self.folder / old_split
+                        class_folders = [f for f in split_folder.iterdir() if f.is_dir()] if split_folder.is_dir() else []
+                        for class_folder in class_folders:
+                            for extension in self.IMAGE_EXTENSIONS:
+                                old = class_folder / (stem + extension)
+                                if old != path and old.exists():
+                                    old.unlink()
+                            for file in class_folder.glob(stem + "_aug*"):
+                                if copy_name.match(file.stem):
+                                    file.unlink()
+                    if path is None:
+                        return
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    _write_image(path, image)
+                    if split == "train" and self.augment is not None:
+                        for copy in range(1, self.copies + 1):
+                            copy_image, _ = _augment(image, labels_per_class, self.augment, _copy_seed(self.seed, index, copy))
+                            _write_image(path.parent / f"{stem}_aug{copy}{self.extension}", copy_image)
 
                 def _write_image(self, index, copy, split, stem, image, labels_per_class):
                     objects = _dataset_objects(labels_per_class, self.polygons)
@@ -1166,7 +1404,9 @@ internal static class PythonHelpers
                                         file.unlink()
 
                 def finish(self):
-                    """After the run: data.yaml (YOLO) or the merged COCO files."""
+                    """After the run: data.yaml (YOLO) or the merged COCO files (classification: nothing - the folders say it)."""
+                    if self.classification:
+                        return
                     if not self.coco:
                         names = "".join(f"  {i}: '{name.replace(chr(39), chr(39) * 2)}'\n" for i, name in enumerate(self.classes))
                         (self.folder / "data.yaml").write_text(
@@ -1210,7 +1450,7 @@ internal static class PythonHelpers
                             next_annotation += 1
                     return {"info": {"description": "Created by VisionNodes"}, "images": images, "annotations": annotations,
                             "categories": [{"id": i + 1, "name": n, "supercategory": "none"} for i, n in enumerate(self.classes)]}
-            """", ["_dataset_objects", "_augment", "_copy_seed", "_yolo_number", "_write_image"],
+            """", ["_dataset_objects", "_dataset_preview", "_augment", "_copy_seed", "_yolo_number", "_write_image"],
             ["import json", "import re", "from pathlib import Path"]);
 
         // ---- files (the command line part) ----

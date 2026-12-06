@@ -855,7 +855,10 @@ public static class PythonExporter
             string classes = $"[{string.Join(", ", dataset.Classes.Select(String))}]";
             code.Line($"dataset = _DatasetWriter(args.dataset, {Bool(dataset.Format == DatasetFormat.Coco)}, " +
                       $"{Bool(dataset.Shapes == AnnotationShape.Polygons)}, {classes}, {String(Batch.BatchPlan.ExtensionOf(dataset.ImageFormat))}, " +
-                      $"{Int(dataset.AugmentCopies)}, {augment}, {Int(dataset.Seed)})");
+                      $"{Int(dataset.AugmentCopies)}, {augment}, {Int(dataset.Seed)}" +
+                      (dataset.Format == DatasetFormat.Classification
+                          ? $", classification=True, background={String(DatasetNode.BackgroundOf(dataset.BackgroundClass))})"
+                          : ")"));
         }
 
         /// <summary>

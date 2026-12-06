@@ -51,6 +51,9 @@
             <MenuItem Header="Review annotations..." Command="{Binding ReviewContextDatasetCommand}"
                       IsVisible="{Binding SelectedNode.IsDataset, FallbackValue=False}"
                       ToolTip.Tip="Check and correct the objects the pipeline finds, image by image, before the data set is written" />
+            <MenuItem Header="Train model..." Command="{Binding TrainContextDatasetCommand}"
+                      IsVisible="{Binding SelectedNode.IsDataset, FallbackValue=False}"
+                      ToolTip.Tip="Train a YOLO model on the data set this node wrote (Ultralytics in your Python), then use it in a YOLO detector" />
             <!-- Camera nodes: record the raw picture into a video (stopped from the status bar). -->
             <MenuItem Header="Record to video..." Command="{Binding RecordContextCameraCommand}"
                       IsVisible="{Binding SelectedNode.IsCamera, FallbackValue=False}"

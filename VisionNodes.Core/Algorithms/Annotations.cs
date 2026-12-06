@@ -56,8 +56,9 @@ public static class Annotations
     /// </summary>
     /// <param name="allOutlines">Draw every outline of an object (COCO writes them all), or only the largest (YOLO).</param>
     /// <param name="result">A colour (BGR) copy of <paramref name="image"/> with the drawing.</param>
+    /// <param name="caption">A line in the top left corner (a classification data set: the image's class); null = none.</param>
     public static void Draw(Mat image, IReadOnlyList<ClassedObject> objects, IReadOnlyList<string> classNames, bool polygons,
-        bool allOutlines, Mat result)
+        bool allOutlines, Mat result, string? caption = null)
     {
         switch (image.Channels())
         {
@@ -92,6 +93,20 @@ public static class Annotations
             string name = classed.Class < classNames.Count ? classNames[classed.Class] : $"class {classed.Class}";
             Cv2.PutText(result, name, new Point(o.Box.X, y), HersheyFonts.HersheySimplex, fontScale, colour, textThickness);
         }
+        if (caption is not null)
+        {
+            Caption(result, caption);
+        }
+    }
+
+    /// <summary>White text with a black edge in the top left corner - readable on any picture.</summary>
+    public static void Caption(Mat image, string text)
+    {
+        int thickness = Math.Max(1, Math.Min(image.Width, image.Height) / 250);
+        var origin = new Point(4 * thickness, 16 * thickness);
+        double scale = 0.5 * thickness;
+        Cv2.PutText(image, text, origin, HersheyFonts.HersheySimplex, scale, Scalar.Black, thickness + 2);
+        Cv2.PutText(image, text, origin, HersheyFonts.HersheySimplex, scale, Scalar.White, thickness);
     }
 
     /// <summary>

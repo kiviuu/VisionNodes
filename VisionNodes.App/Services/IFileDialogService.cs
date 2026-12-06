@@ -18,6 +18,9 @@ public interface IFileDialogService
     /// <summary>A video file (Video node); null = cancelled.</summary>
     Task<string?> OpenVideoAsync();
 
+    /// <summary>An .onnx model (YOLO detector). Null if cancelled.</summary>
+    Task<string?> OpenModelAsync();
+
     /// <summary>Asks the user for a folder. Returns its full path, or null when cancelled.</summary>
     Task<string?> PickFolderAsync();
 

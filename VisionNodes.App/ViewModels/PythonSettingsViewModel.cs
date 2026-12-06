@@ -260,6 +260,82 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
     public bool HasInstallOutput => InstallOutput.Length > 0;
 
     /// <summary>
+    /// Install with --upgrade: installed packages are replaced by their newest version too (the fix for a package that
+    /// does not fit the installed NumPy); without it pip keeps what is installed.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool UpgradePackages { get; set; }
+
+    /// <summary>The ready-made sets (Python nodes, model training, extras) with what is installed of each.</summary>
+    public IReadOnlyList<PackageSetViewModel> PackageSets { get; } =
+        PythonPackageSets.All.Select(set => new PackageSetViewModel(set)).ToList();
+
+    private System.Threading.CancellationTokenSource? _setsCheck;
+
+    /// <summary>Reads which packages of the sets the interpreter has (metadata only - no package's code runs).</summary>
+    private async Task RefreshPackageSetsAsync()
+    {
+        _setsCheck?.Cancel();
+        if (_runtime.Interpreter is not { } python)
+        {
+            foreach (PackageSetViewModel set in PackageSets)
+            {
+                set.Status = "";
+            }
+            return;
+        }
+        var check = _setsCheck = new System.Threading.CancellationTokenSource();
+        foreach (PackageSetViewModel set in PackageSets)
+        {
+            set.Status = "Checking...";
+        }
+        try
+        {
+            List<string> all = PackageSets.SelectMany(s => s.Set.Packages).Distinct().ToList();
+            IReadOnlyDictionary<string, string?> versions =
+                await Task.Run(() => PythonPackageSets.VersionsAsync(python, all, check.Token), check.Token);
+            foreach (PackageSetViewModel set in PackageSets)
+            {
+                set.Show(versions);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer check replaced this one.
+        }
+        catch (InvalidOperationException ex)
+        {
+            foreach (PackageSetViewModel set in PackageSets)
+            {
+                set.Status = ex.Message;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The ticked sets into the Install box, then Install - with the same confirmation of the exact pip command. A set
+    /// that is complete is installed again only with "Update" (otherwise pip has nothing to do for it).
+    /// </summary>
+    [RelayCommand]
+    private async Task InstallSetsAsync()
+    {
+        List<string> packages = PackageSets.Where(s => s.IsSelected && (UpgradePackages || !s.IsComplete))
+            .SelectMany(s => s.Set.Packages).Distinct().ToList();
+        if (packages.Count == 0)
+        {
+            Message = PackageSets.Any(s => s.IsSelected)
+                ? "The ticked sets are installed already. Tick Update to get their newest versions."
+                : "Tick the sets to install first.";
+            return;
+        }
+        PackagesToInstall = string.Join(" ", packages);
+        if (InstallCommand.CanExecute(null))
+        {
+            await InstallCommand.ExecuteAsync(null);
+        }
+    }
+
+    /// <summary>
     /// pip may install here: an interpreter is chosen and the system does not manage it (PEP 668 - then pip refuses,
     /// and the section shows the venv command instead).
     /// </summary>
@@ -293,9 +369,11 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
         // the user's folder - e.g. pandas' python-dateutil, which pip would otherwise call "already satisfied".)
         bool ignoreInstalled = packages.Any(p => python.OnlyForTheUser.Contains(p, StringComparer.OrdinalIgnoreCase)
                                                  || python.IsOnlyForTheUser(module: null, p));
-        string command = python.PipCommand($"{(ignoreInstalled ? "--ignore-installed " : "")}{string.Join(" ", packages)}");
-        bool agreed = await _confirm("Install Python packages",
+        bool upgrade = UpgradePackages;
+        string command = PythonPackages.Command(python, packages, ignoreInstalled, upgrade);
+        bool agreed = await _confirm(upgrade ? "Install or update Python packages" : "Install Python packages",
             $"pip will download {string.Join(", ", packages)} from the internet (PyPI) and install {(packages.Count == 1 ? "it" : "them")} " +
+            (upgrade ? "(an installed package is replaced by its newest version) " : "") +
             $"into this interpreter:{Environment.NewLine}{python.Path}{Environment.NewLine}{Environment.NewLine}" +
             "It runs OUTSIDE the sandbox of Python nodes - exactly as if you typed this command in a terminal - and installing " +
             "a package may run that package's own code. Install only packages you know." +
@@ -317,7 +395,7 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
         var output = new Progress<string>(AddInstallLine);
         try
         {
-            int exit = await PythonPackages.InstallAsync(python, packages, ignoreInstalled, output, _installCancel.Token);
+            int exit = await PythonPackages.InstallAsync(python, packages, ignoreInstalled, output, _installCancel.Token, upgrade);
             Message = exit == 0
                 ? "Installed. The interpreter is examined again; the next computation of a Python node uses a fresh Python."
                 : $"pip did not install it (exit code {exit}) - its output is below.";
@@ -509,6 +587,7 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
     {
         _sandbox = _runtime.Sandbox;
         SuggestPackages();
+        _ = RefreshPackageSetsAsync();
         OnPropertyChanged(string.Empty);
         InstallCommand.NotifyCanExecuteChanged(); // depends on the interpreter and IsBusy, not only on its own properties
     }
@@ -537,5 +616,9 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public void Dispose() => _runtime.Changed -= OnRuntimeChanged;
+    public void Dispose()
+    {
+        _runtime.Changed -= OnRuntimeChanged;
+        _setsCheck?.Cancel();
+    }
 }
