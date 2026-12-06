@@ -2,8 +2,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="VisionNodes.App.App"
              xmlns:local="using:VisionNodes.App"
+             xmlns:services="using:VisionNodes.App.Services"
              RequestedThemeVariant="Default">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+             <!--
+               "Default" follows the system's light / dark. View > Theme changes it at run time (ThemeService), also to
+               the custom High contrast variant defined below.
+             -->
 
     <Application.DataTemplates>
         <local:ViewLocator />
@@ -15,6 +19,75 @@
       and the palette (dots) share ONE definition of the port colours.
     -->
     <Application.Resources>
+      <ResourceDictionary>
+        <!--
+          High contrast (View > Theme): a custom variant that INHERITS Dark (ThemeService.HighContrast). Only what this
+          dictionary names changes; every other resource - the rest of the Fluent theme, Nodify's editor colours - is
+          looked up in Dark. Application resources are searched before the theme's, so these win. The scheme is that of
+          the system high-contrast themes: black background, white text and borders, yellow for the accent and the
+          keyboard focus, black text on yellow.
+        -->
+        <ResourceDictionary.ThemeDictionaries>
+          <ResourceDictionary x:Key="{x:Static services:ThemeService.HighContrast}">
+            <!-- Backgrounds: windows, panels, cards, menus and flyouts all black. -->
+            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#000000" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="#000000" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorBaseAltBrush" Color="#000000" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorSecondaryBrush" Color="#000000" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorTertiaryBrush" Color="#000000" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorQuarternaryBrush" Color="#000000" />
+            <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#000000" />
+            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#000000" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#000000" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#000000" />
+            <SolidColorBrush x:Key="AcrylicBackgroundFillColorDefaultBrush" Color="#000000" />
+            <SolidColorBrush x:Key="AcrylicInAppFillColorDefaultBrush" Color="#000000" />
+
+            <!-- Text: white; disabled stays readable but clearly dimmer. -->
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#E6E6E6" />
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#A0A0A0" />
+
+            <!-- Controls: black, a grey that is still dark under white text when hovered / pressed. -->
+            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#000000" />
+            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#2E2E2E" />
+            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#474747" />
+            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#000000" />
+            <SolidColorBrush x:Key="ControlFillColorInputActiveBrush" Color="#000000" />
+            <SolidColorBrush x:Key="ControlSolidFillColorDefaultBrush" Color="#000000" />
+            <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#2E2E2E" />
+            <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="#474747" />
+
+            <!-- Borders and separators: white (Fluent draws most of them nearly transparent). -->
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ControlStrongStrokeColorDisabledBrush" Color="#A0A0A0" />
+            <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="CircleElevationBorderBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="SurfaceStrokeColorDefaultBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="SurfaceStrokeColorFlyoutBrush" Color="#FFFFFF" />
+
+            <!-- Accent (default buttons, progress, selection marks, links) and keyboard focus: yellow; text on it black. -->
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FFD800" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FFE34D" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#E6C200" />
+            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#A0A0A0" />
+            <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#FFD800" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#FFE34D" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#FFE34D" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#000000" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#000000" />
+            <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="#FFD800" />
+            <SolidColorBrush x:Key="FocusStrokeColorInnerBrush" Color="#000000" />
+          </ResourceDictionary>
+        </ResourceDictionary.ThemeDictionaries>
+
         <SolidColorBrush x:Key="PortImageBrush" Color="#4FA3E0" />
         <SolidColorBrush x:Key="PortGrayBrush" Color="#B4B4B4" />
         <SolidColorBrush x:Key="PortMaskBrush" Color="#F0C04A" />
@@ -50,6 +123,7 @@
                 </GeometryDrawing>
             </DrawingGroup>
         </DrawingImage>
+      </ResourceDictionary>
     </Application.Resources>
 
     <Application.Styles>

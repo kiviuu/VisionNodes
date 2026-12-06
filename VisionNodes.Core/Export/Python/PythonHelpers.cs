@@ -1020,14 +1020,16 @@ internal static class PythonHelpers
             """", imports: ["from pathlib import Path"]);
 
         Add("_dataset_objects", """"
-            def _dataset_objects(labels_per_class, polygons):
+            def _dataset_objects(labels_per_class, polygons, classes=None):
                 """The annotated objects of every class, as the app finds them: (class, (x, y, w, h), area, outlines).
-                Per class sorted by label; outlines (only with polygons) are the outer contours simplified to 1 px,
-                largest first - a line or a single pixel gets its box as four corners."""
+                Map by map, sorted by label; `classes` names the class of every map (default: map i = class i - with
+                corrections, extra layers follow the class maps). Outlines (only with polygons) are the outer contours
+                simplified to 1 px, largest first - a line or a single pixel gets its box as four corners."""
                 objects = []
-                for class_index, labels in enumerate(labels_per_class):
+                for map_index, labels in enumerate(labels_per_class):
                     if labels is None:
                         continue
+                    class_index = map_index if classes is None else classes[map_index]
                     for label in np.unique(labels[labels > 0]):
                         ys, xs = np.nonzero(labels == label)
                         x, y = int(xs.min()), int(ys.min())
@@ -1043,6 +1045,72 @@ internal static class PythonHelpers
                         objects.append((class_index, (x, y, w, h), len(xs), outlines))
                 return objects
             """");
+
+        Add("_apply_corrections", """"
+            def _apply_corrections(labels_per_class, correction, size):
+                """The label maps with the review window's corrections of one image, as layers (maps, classes): the
+                class maps, then extra maps for the objects that were moved, re-classed or added - the app's
+                AnnotationCorrections.Apply step by step. Why layers: one label map cannot hold two OVERLAPPING objects
+                (a pixel has one label), so a new object goes into the first extra layer of its class where it is free.
+                An edited object is found again by its class and box: the best overlap of at least 0.5."""
+                classes = list(range(len(labels_per_class)))
+                if correction is None or not (correction["edits"] or correction["added"]):
+                    return list(labels_per_class), classes
+                maps = [None if labels is None else labels.copy() for labels in labels_per_class]  # never the pipeline's
+                height, width = size
+                extra = []  # (map, class) of the extra layers, in the order they are made
+
+                def box_mask(box):
+                    x, y, w, h = box
+                    mask = np.zeros((height, width), bool)
+                    x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, width), min(y + h, height)
+                    if x1 > x0 and y1 > y0:
+                        mask[y0:y1, x0:x1] = True
+                    return mask
+
+                def overlap(a, b):
+                    iw = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+                    ih = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+                    common = float(iw * ih) if iw >= 0 and ih >= 0 else 0.0
+                    union = float(a[2] * a[3]) + float(b[2] * b[3]) - common
+                    return 0.0 if union <= 0 else common / union
+
+                def add_object(class_index, mask):
+                    if not mask.any():
+                        return  # a box completely outside the picture
+                    for layer, layer_class in extra:
+                        if layer_class == class_index and not (layer[mask] != 0).any():
+                            layer[mask] = int(layer.max()) + 1
+                            return
+                    layer = np.zeros((height, width), np.int32)
+                    layer[mask] = 1
+                    extra.append((layer, class_index))
+
+                found = {}  # per class: the objects before its first edit - two edits must not claim one object
+                for class_index, box, removed, new_class, new_box in correction["edits"]:
+                    if not 0 <= class_index < len(maps) or maps[class_index] is None:
+                        continue
+                    labels = maps[class_index]
+                    if class_index not in found:
+                        found[class_index] = [(label, (x, y, w, h)) for label, _, x, y, w, h in _label_regions(labels)]
+                    best, best_overlap = None, 0.5
+                    for region in found[class_index]:  # by label; a later one wins a tie, like the app
+                        value = overlap(region[1], box)
+                        if value >= best_overlap:
+                            best, best_overlap = region, value
+                    if best is None:
+                        continue  # the pipeline no longer finds this object: nothing to correct
+                    found[class_index].remove(best)
+                    mask = labels == best[0]
+                    target = class_index if new_class is None else new_class
+                    if not removed and 0 <= target < len(maps):
+                        add_object(target, box_mask(new_box) if new_box is not None else mask)
+                    labels[mask] = 0  # gone from where it was found
+                for class_index, box in correction["added"]:
+                    if 0 <= class_index < len(maps):
+                        add_object(class_index, box_mask(box))
+                return maps + [layer for layer, _ in extra], classes + [c for _, c in extra]
+            """", ["_label_regions"]);
 
         Add("_dataset_preview", """"
             _CLASS_COLOURS = [(0, 165, 255), (255, 128, 0), (0, 200, 0), (200, 0, 200),
@@ -1299,16 +1367,18 @@ internal static class PythonHelpers
         Add("_DatasetWriter", """"
             class _DatasetWriter:
                 """Writes a training data set like the app's batch run: images/train|val, YOLO .txt files and data.yaml or
-                COCO annotations/instances_*.json, augmented copies of training images, merged with earlier runs."""
+                COCO annotations/instances_*.json, augmented copies of training images, merged with earlier runs - with
+                the review window's corrections (by file name, see _apply_corrections) and without left-out images."""
 
                 SPLITS = ("train", "val")
                 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp")
 
                 def __init__(self, folder, coco, polygons, classes, extension, copies, augment, seed, classification=False,
-                             background=None):
+                             background=None, corrections=None):
                     self.folder, self.coco, self.polygons, self.classes = Path(folder), coco, polygons, classes
                     self.extension, self.copies, self.augment, self.seed = extension, copies, augment, seed
                     self.classification, self.background = classification, background
+                    self.corrections = {k.lower(): v for k, v in (corrections or {}).items()}  # file names: case ignored
                     self.entries = []
                     self.existing = {}
                     if classification:
@@ -1329,21 +1399,29 @@ internal static class PythonHelpers
                     return self.folder / "annotations" / f"instances_{split}.json"
 
                 def write(self, index, stem, image, labels_per_class, split):
-                    """One item: its image and annotations, and for a training item its augmented copies."""
+                    """One item: its image and annotations, and for a training item its augmented copies. The corrections
+                    change the label maps first, so the copies and both formats see the corrected objects."""
+                    correction = self.corrections.get(stem.lower())
+                    excluded = correction is not None and correction["excluded"]
                     if self.classification:
-                        self._write_classified(index, stem, image, labels_per_class, split)
+                        self._write_classified(index, stem, image, labels_per_class, split, correction, excluded)
                         return
-                    self._remove_earlier(stem, self.folder / "images" / split / (stem + self.extension))
-                    self._write_image(index, 0, split, stem, image, labels_per_class)
+                    # Left out: also what an earlier run wrote of it goes (no image path to keep).
+                    self._remove_earlier(stem, None if excluded else self.folder / "images" / split / (stem + self.extension))
+                    if excluded:
+                        return
+                    maps, classes = _apply_corrections(labels_per_class, correction, image.shape[:2])
+                    self._write_image(index, 0, split, stem, image, maps, classes)
                     if split == "train" and self.augment is not None:
                         for copy in range(1, self.copies + 1):
-                            copy_image, copy_labels = _augment(image, labels_per_class, self.augment,
-                                                               _copy_seed(self.seed, index, copy))
-                            self._write_image(index, copy, split, f"{stem}_aug{copy}", copy_image, copy_labels)
+                            copy_image, copy_labels = _augment(image, maps, self.augment, _copy_seed(self.seed, index, copy))
+                            self._write_image(index, copy, split, f"{stem}_aug{copy}", copy_image, copy_labels, classes)
 
-                def _write_classified(self, index, stem, image, labels_per_class, split):
+                def _write_classified(self, index, stem, image, labels_per_class, split, correction, excluded):
                     """Classification: the image and its copies into the folder of its class (the copies keep it)."""
-                    image_class = _image_class(_dataset_objects(labels_per_class, False), self.classes, self.background)
+                    maps, classes = _apply_corrections(labels_per_class, correction, image.shape[:2])
+                    image_class = None if excluded else _image_class(_dataset_objects(maps, False, classes), self.classes,
+                                                                     self.background)
                     path = None if image_class is None else self.folder / split / image_class / (stem + self.extension)
                     copy_name = re.compile(re.escape(stem) + r"_aug\d+$", re.IGNORECASE)
                     for old_split in self.SPLITS:
@@ -1363,11 +1441,11 @@ internal static class PythonHelpers
                     _write_image(path, image)
                     if split == "train" and self.augment is not None:
                         for copy in range(1, self.copies + 1):
-                            copy_image, _ = _augment(image, labels_per_class, self.augment, _copy_seed(self.seed, index, copy))
+                            copy_image, _ = _augment(image, maps, self.augment, _copy_seed(self.seed, index, copy))
                             _write_image(path.parent / f"{stem}_aug{copy}{self.extension}", copy_image)
 
-                def _write_image(self, index, copy, split, stem, image, labels_per_class):
-                    objects = _dataset_objects(labels_per_class, self.polygons)
+                def _write_image(self, index, copy, split, stem, image, labels_per_class, classes):
+                    objects = _dataset_objects(labels_per_class, self.polygons, classes)
                     path = self.folder / "images" / split / (stem + self.extension)
                     _write_image(path, image)
                     height, width = image.shape[:2]
@@ -1450,7 +1528,8 @@ internal static class PythonHelpers
                             next_annotation += 1
                     return {"info": {"description": "Created by VisionNodes"}, "images": images, "annotations": annotations,
                             "categories": [{"id": i + 1, "name": n, "supercategory": "none"} for i, n in enumerate(self.classes)]}
-            """", ["_dataset_objects", "_dataset_preview", "_augment", "_copy_seed", "_yolo_number", "_write_image"],
+            """", ["_dataset_objects", "_dataset_preview", "_augment", "_copy_seed", "_yolo_number", "_write_image",
+                "_apply_corrections"],
             ["import json", "import re", "from pathlib import Path"]);
 
         // ---- files (the command line part) ----

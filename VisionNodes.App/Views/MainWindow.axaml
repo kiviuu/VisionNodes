@@ -111,6 +111,16 @@
                 <!-- ToggleType="CheckBox": a menu item with a check mark, two-way bound to the setting. -->
                 <MenuItem Header="_Minimap" ToggleType="CheckBox" IsChecked="{Binding Editor.ShowMinimap, Mode=TwoWay}"
                           ToolTip.Tip="The map of the canvas in its bottom-right corner" />
+                <Separator />
+                <!-- ToggleType="Radio" + GroupName: one of the four is checked; the choice is remembered (settings.json). -->
+                <MenuItem Header="_Theme">
+                    <MenuItem Header="_System" ToggleType="Radio" GroupName="Theme" IsChecked="{Binding Theme.IsSystem, Mode=TwoWay}"
+                              ToolTip.Tip="Light or dark, as the operating system is set" />
+                    <MenuItem Header="_Light" ToggleType="Radio" GroupName="Theme" IsChecked="{Binding Theme.IsLight, Mode=TwoWay}" />
+                    <MenuItem Header="_Dark" ToggleType="Radio" GroupName="Theme" IsChecked="{Binding Theme.IsDark, Mode=TwoWay}" />
+                    <MenuItem Header="_High contrast" ToggleType="Radio" GroupName="Theme" IsChecked="{Binding Theme.IsHighContrast, Mode=TwoWay}"
+                              ToolTip.Tip="Black background, white text, strong borders and focus marks" />
+                </MenuItem>
             </MenuItem>
             <MenuItem Header="_Templates">
                 <!--

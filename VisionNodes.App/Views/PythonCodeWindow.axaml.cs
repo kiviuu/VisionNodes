@@ -2,7 +2,7 @@ using System;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Styling;
+using VisionNodes.App.Services;
 using AvaloniaEdit.Document;
 using VisionNodes.App.Controls;
 using VisionNodes.App.ViewModels;
@@ -124,7 +124,7 @@ public partial class PythonCodeWindow : Window
 
     private void ApplyTheme()
     {
-        _colorizer.Dark = ActualThemeVariant == ThemeVariant.Dark;
+        _colorizer.Dark = ThemeService.IsDark(ActualThemeVariant); // High contrast is dark too (it inherits Dark)
         Editor.TextArea.TextView.Redraw();
     }
 

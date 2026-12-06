@@ -72,6 +72,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Groups (sub-graphs): collapse nodes into one, open and edit inside, own ports, parameters shown on the group, nesting, ungroup
 * [x] Reroute points on wires
 * [x] Minimap
+* [x] Themes: System (follows the operating system), Light, Dark and High contrast - View > Theme, switched at once and remembered
 * [x] Automatic layout of the selection or the whole graph (Ctrl+L)
 * [x] Pick on the image: parameters with a position (crop, perspective corners, region growing seeds, GrabCut box) set by clicking the preview
 * [x] Drop images, videos and folders from the file manager onto the canvas
@@ -161,7 +162,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] The selection or the whole graph as a standalone Python script (numpy + opencv-contrib-python)
 * [x] Groups exported as functions, an optional command line that processes a file, a folder or a video like the batch run (a video result included)
 * [x] Golden tests: every node type and option is run in Python and compared with the app pixel by pixel
-* [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files or class folders
+* [x] The command line also writes the training data set like the batch run: the same split and the same YOLO / COCO files or class folders, with the corrections of the review window
 * [x] Steps whose results may differ slightly are marked in the window and commented in the script
 
 <p align="center">
@@ -348,14 +349,12 @@ VisionNodes/
 
 ## Roadmap
 
-* [ ] Manual corrections in the exported Python script (today only the app's batch run applies them)
 * [ ] Code review and extensive manual testing before the first release
 * [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 
 ### Under consideration
 
 * Command-line runner for saved projects (batch runs without the UI)
-* Colour themes for the user interface (e.g. light / dark, higher contrast)
 
 ## Third-party software
 

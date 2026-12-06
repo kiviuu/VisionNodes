@@ -37,11 +37,14 @@ public partial class App : Application
             // An exception in UI code (an event handler, a binding, a dispatcher job) that nothing caught. It is only
             // logged: whether the app survives it stays Avalonia's decision, as before (Handled is not set).
             Dispatcher.UIThread.UnhandledException += (_, e) => AppLog.Error("Unhandled exception on the UI thread", e.Exception);
+            // The stored theme first: every window, the splash included, opens in it.
+            var themes = new ThemeService(SettingsFolder);
+            themes.ApplyStored();
             var splash = new SplashWindow();
             splash.Show();
             // Not awaited: this method must return for Avalonia to start its message loop - which is what draws
             // the splash at all. The rest continues on the UI thread, step by step (see ShowMainWindowAsync).
-            _ = ShowMainWindowAsync(desktop, splash);
+            _ = ShowMainWindowAsync(desktop, splash, themes);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -56,14 +59,15 @@ public partial class App : Application
     /// thread, which also draws the splash. So first the dispatcher is given a turn at Background priority - lower
     /// than layout and rendering, so by then the splash has been drawn - and only then the work starts.
     /// </remarks>
-    private static async Task ShowMainWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, SplashWindow splash)
+    private static async Task ShowMainWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, SplashWindow splash,
+        ThemeService themes)
     {
         try
         {
             Task minimum = Task.Delay(SplashMinimum);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             PythonRuntime python = StartPythonRuntime(desktop);
-            MainWindow window = CreateMainWindow(python);
+            MainWindow window = CreateMainWindow(python, themes);
             var main = (MainViewModel)window.DataContext!;
             AutosaveService? autosave = StartAutosave(desktop, main);
             AppLog.Info($"OpenCV {OpenCvSharp.Cv2.GetVersionString()} loaded");
@@ -141,7 +145,10 @@ public partial class App : Application
         }
     }
 
-    private static MainWindow CreateMainWindow(PythonRuntime python)
+    /// <summary>The per-user settings folder: Windows %APPDATA%\VisionNodes, Linux ~/.config/VisionNodes, macOS ~/Library/Application Support/VisionNodes.</summary>
+    private static string SettingsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes");
+
+    private static MainWindow CreateMainWindow(PythonRuntime python, ThemeService themes)
     {
         // Composition root: the one place where concrete classes are created and wired.
         // The window comes first because the dialog service needs it (dialogs need an owner).
@@ -162,7 +169,7 @@ public partial class App : Application
             // The user's saved Python nodes: their own folder next to the templates, for the same reason.
             new SavedPythonNodesViewModel(new PythonNodeLibrary(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "PythonNodes")), registry),
-            new SweepWindowService(window), new TrainingWindowService(window));
+            new SweepWindowService(window), new TrainingWindowService(window), themes);
         return window;
     }
 }

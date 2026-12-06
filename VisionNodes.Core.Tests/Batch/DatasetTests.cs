@@ -164,15 +164,81 @@ public sealed class DatasetTests : IDisposable
     }
 
     [Fact]
-    public void PythonExport_SaysPlainly_ThatTheCorrectionsAreNotInTheScript()
+    public void PythonExport_CarriesTheCorrections_AsData()
     {
-        string corrections = AnnotationCorrections.None.With(new ItemCorrection("img01", [], [], Excluded: true)).ToJson();
-        Graph graph = Pipeline(d => d.Corrections = corrections);
+        string corrections = AnnotationCorrections.None
+            .With(new ItemCorrection("img00", [new ObjectEdit(0, new AnnotationBox(2, 4, 10, 8), Removed: true)], [new AddedObject(1, new AnnotationBox(-3, 0, 5, 5))]))
+            .With(new ItemCorrection("img01", [], [], Excluded: true))
+            .With(new ItemCorrection("img02", [], [], Reviewed: true)) // only the window's bookkeeping: not in the script
+            .ToJson();
+        Graph graph = TwoClasses(d => d.Corrections = corrections);
 
         PythonExportResult result = PythonExporter.Export(graph, graph, [], NodeRegistry.CreateDefault());
 
-        Assert.Contains("manual corrections of the annotations (the app's review window) are NOT applied", result.Code);
-        Assert.Contains(result.Notes, n => n.Kind == PythonNoteKind.Warning && n.Message.Contains("1 images left out"));
+        Assert.Contains("\"img00\": {\"excluded\": False, \"edits\": [(0, (2, 4, 10, 8), True, None, None)], \"added\": [(1, (-3, 0, 5, 5))]},", result.Code);
+        Assert.Contains("\"img01\": {\"excluded\": True, \"edits\": [], \"added\": []},", result.Code);
+        Assert.DoesNotContain("\"img02\"", result.Code);
+        Assert.Contains("corrections=corrections)", result.Code);
+        Assert.DoesNotContain(result.Notes, n => n.Message.Contains("corrections", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Every kind of correction at once - what the review window can do - on two classes (the same squares in both).
+    /// Image i has square A at (2 + i, 4) 10 x 8 and square B at (30 + i, 20) 6 x 12.
+    /// </summary>
+    private static string EveryKindOfCorrection() => AnnotationCorrections.None
+        .With(new ItemCorrection("img00",
+            [
+                new ObjectEdit(0, new AnnotationBox(2, 4, 10, 8), Removed: true),                   // A of class 0 removed
+                new ObjectEdit(1, new AnnotationBox(30, 20, 6, 12), NewClass: 0),                   // B of class 1 -> class 0, same pixels
+                new ObjectEdit(0, new AnnotationBox(30, 20, 6, 12), NewBox: new AnnotationBox(28, 18, 10, 16)), // B of class 0 resized
+                new ObjectEdit(0, new AnnotationBox(50, 30, 5, 5), Removed: true)                   // matches nothing
+            ],
+            [
+                new AddedObject(1, new AnnotationBox(0, 0, 20, 20)), // over A of class 1: an extra layer
+                new AddedObject(1, new AnnotationBox(5, 5, 4, 4))    // over that one too: a second extra layer
+            ]))
+        .With(new ItemCorrection("img01", [], [], Excluded: true))
+        // A box a little off (IoU 0.65 with A at (5, 4)) still finds the object.
+        .With(new ItemCorrection("IMG03", [new ObjectEdit(0, new AnnotationBox(6, 5, 10, 8), NewClass: 1)], []))
+        .ToJson();
+
+    [PythonFact]
+    public async Task ExportedScript_AppliesTheCorrections_LikeTheApp_Yolo_Polygons_WithCopies()
+    {
+        string pythonSet = await RunAppAndScript(TwoClasses(d =>
+        {
+            d.Shapes = AnnotationShape.Polygons;
+            d.ImageFormat = OutputFormat.Png;
+            d.AugmentCopies = 1;
+            d.ValidationPercent = 30;
+            d.Seed = 2;
+            d.Corrections = EveryKindOfCorrection();
+        }));
+
+        AssertSameDataSet(pythonSet);
+        // The corrections really changed something: img01 is gone, img00 has 5 objects (class 1's A, B as class 0, the
+        // resized B, the two drawn boxes) instead of 4.
+        Assert.DoesNotContain(Directory.GetFiles(DatasetFolder, "img01*", SearchOption.AllDirectories), _ => true);
+        string split = File.Exists(Path.Combine(DatasetFolder, "labels", "train", "img00.txt")) ? "train" : "val";
+        Assert.Equal(5, File.ReadAllLines(Path.Combine(DatasetFolder, "labels", split, "img00.txt")).Length);
+    }
+
+    [PythonFact]
+    public async Task ExportedScript_AppliesTheCorrections_LikeTheApp_Classification()
+    {
+        AddEmptyImages(2);
+        string pythonSet = await RunAppAndScript(TwoClasses(d =>
+        {
+            d.Format = DatasetFormat.Classification;
+            d.ImageFormat = OutputFormat.Png;
+            d.ValidationPercent = 30;
+            d.Seed = 4;
+            d.Corrections = EveryKindOfCorrection();
+        }));
+
+        AssertSameDataSet(pythonSet);
+        Assert.DoesNotContain(Directory.GetFiles(DatasetFolder, "img01*", SearchOption.AllDirectories), _ => true);
     }
 
     [Theory]
