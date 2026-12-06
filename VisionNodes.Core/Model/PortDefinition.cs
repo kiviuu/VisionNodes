@@ -47,9 +47,11 @@ public sealed record PortDefinition(string Id, string DisplayName, PortType Type
     public bool FollowsInputs => TypeSources.Count > 0;
 
     /// <summary>
-    /// Inputs only. An optional input may stay unconnected: the node still runs and gets no value there
+    /// Inputs: an optional input may stay unconnected: the node still runs and gets no value there
     /// (<see cref="Evaluation.NodeInputs.TryGetImage"/>). A CONNECTED optional input whose upstream node did not
     /// succeed still skips the node - "no data" and "broken data" are not the same.
+    /// Outputs: an optional output may be left without a value - the node produces it only with some settings
+    /// (Video's Moving objects needs Background on). A node connected there is skipped, with a message saying so.
     /// </summary>
     public bool Optional { get; init; }
 }

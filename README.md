@@ -110,6 +110,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 * [x] 75 nodes in 17 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
+* [x] Background subtraction (MOG2 / KNN) on the Video and Camera nodes: moving objects as a mask and the learned background - the model sees every frame in order (warm-up in the editor, the batch reader, the camera's thread) while the batch still processes the frames in parallel; the same in the exported script
 * [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Frequency domain: FFT spectrum (magnitude and phase), low-, high-, band-pass and band-stop filters (ideal, Gaussian, Butterworth) with their transfer function shown, and a notch filter against periodic noise - its peaks clicked right on the spectrum
@@ -354,7 +355,7 @@ VisionNodes/
 Planned, in this order:
 
 * [x] Frequency domain: FFT spectrum, frequency filters, notch filter
-* [ ] Background subtraction (MOG2 / KNN) for videos and the camera - moving objects as a mask
+* [x] Background subtraction (MOG2 / KNN) for videos and the camera - moving objects as a mask
 * [ ] Inpainting: fill scratches, text or removed objects from their surroundings
 * [ ] Python node packs: export chosen "My Python nodes" into one file and import them on another computer (the code is reviewed and approved on import, as everywhere)
 * [ ] Code review and extensive manual testing before the first release

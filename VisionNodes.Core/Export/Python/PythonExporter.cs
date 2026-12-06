@@ -98,6 +98,21 @@ public static class PythonExporter
 
             /// <summary>Set when the parameter is a Ground truth node's objects: the command line reads them per image.</summary>
             public GroundTruthNode? GroundTruth { get; init; }
+
+            /// <summary>
+            /// A Video / Camera node's Moving objects or Background: computed by the command line from the frames
+            /// (background subtraction), not read from a file of its own.
+            /// </summary>
+            public bool IsBackgroundOutput => (Video is not null || Camera is not null) &&
+                                              Source.PortId is VideoNode.MovingPort or VideoNode.BackgroundPort;
+        }
+
+        /// <summary>The background model's constructor call for the script.</summary>
+        private string BackgroundModel(BackgroundSettings settings)
+        {
+            _parts.UseHelper("_background_model");
+            return $"_background_model({String(settings.Method.ToString())}, {Int(settings.History)}, {Float(settings.Threshold)}, " +
+                   $"{Bool(settings.Shadows == ShadowHandling.Ignored)})";
         }
 
         /// <summary>", \"full\"" for _read_image's 16-bit argument; nothing for the default (the script stays short).</summary>
@@ -133,11 +148,22 @@ public static class PythonExporter
                 {
                     return existing;
                 }
+                // Moving objects / Background come from the frames: the frame itself is the pipeline's first parameter
+                // (the command line reads it), even when only the mask is used.
+                if (sourceNode is VideoNode or CameraNode && source.PortId is VideoNode.MovingPort or VideoNode.BackgroundPort)
+                {
+                    ParameterFor(new OutputRef(sourceNode.Id, VideoNode.OutputPort), sourceNode);
+                }
                 string wanted = sourceNode switch
                 {
-                    LoadImageNode or ImageFolderNode or CameraNode => "image",
+                    LoadImageNode or ImageFolderNode => "image",
+                    CameraNode => source.PortId switch { CameraNode.MovingPort => "moving", CameraNode.BackgroundPort => "background", _ => "image" },
                     GroundTruthNode => "truth",
-                    VideoNode => source.PortId switch { VideoNode.FramePort => "frame", VideoNode.TimePort => "time", _ => "image" },
+                    VideoNode => source.PortId switch
+                    {
+                        VideoNode.FramePort => "frame", VideoNode.TimePort => "time", VideoNode.MovingPort => "moving",
+                        VideoNode.BackgroundPort => "background", _ => "image"
+                    },
                     GroupInputNode => sourceNode.FindOutput(source.PortId)!.DisplayName,
                     _ => OutputName(sourceNode, source.PortId)
                 };
@@ -325,6 +351,12 @@ public static class PythonExporter
                     values[new OutputRef(node.Id, port.Id)] = expression is null ? null : outputs[port.Id];
                 }
             }
+            // Video / Camera with Background None: their Moving objects / Background have no value.
+            void NoBackgroundOutputs()
+            {
+                values[new OutputRef(node.Id, VideoNode.MovingPort)] = null;
+                values[new OutputRef(node.Id, VideoNode.BackgroundPort)] = null;
+            }
 
             switch (node)
             {
@@ -353,18 +385,43 @@ public static class PythonExporter
 
                 case VideoNode video:
                     code.Line($"# {CommentText(title)} (inside a group: the frame the app previews)");
-                    _parts.UseHelper("_read_video_frame");
-                    code.Line($"{outputs[VideoNode.OutputPort]}, {outputs[VideoNode.TimePort]} = " +
-                              $"_read_video_frame({String(video.FilePath)}, {Int(video.PreviewFrame)})");
+                    if (video.BackgroundSettings.IsOn)
+                    {
+                        _parts.UseHelper("_read_video_frame_background");
+                        code.Line($"{outputs[VideoNode.OutputPort]}, {outputs[VideoNode.TimePort]}, {outputs[VideoNode.MovingPort]}, " +
+                                  $"{outputs[VideoNode.BackgroundPort]} = _read_video_frame_background({String(video.FilePath)}, " +
+                                  $"{Int(video.PreviewFrame)}, {BackgroundModel(video.BackgroundSettings)}, {Int(video.WarmUp)})");
+                    }
+                    else
+                    {
+                        _parts.UseHelper("_read_video_frame");
+                        code.Line($"{outputs[VideoNode.OutputPort]}, {outputs[VideoNode.TimePort]} = " +
+                                  $"_read_video_frame({String(video.FilePath)}, {Int(video.PreviewFrame)})");
+                    }
                     code.Line($"{outputs[VideoNode.FramePort]} = {Float(video.PreviewFrame)}");
                     SetAll("read");
+                    if (!video.BackgroundSettings.IsOn)
+                    {
+                        NoBackgroundOutputs(); // as in the app: nothing there
+                    }
                     return;
 
                 case CameraNode camera:
                     code.Line($"# {CommentText(title)} (inside a group: one frame of the camera)");
                     _parts.UseHelper("_read_camera_frame");
                     code.Line($"{outputs[CameraNode.OutputPort]} = _read_camera_frame({Int(camera.Device)}, {Int(camera.Width)}, {Int(camera.Height)})");
+                    if (camera.BackgroundSettings.IsOn)
+                    {
+                        // One frame has no history: the model sees only it (the app's model has watched the camera).
+                        _parts.UseHelper("_background_apply");
+                        code.Line($"{outputs[CameraNode.MovingPort]}, {outputs[CameraNode.BackgroundPort]} = " +
+                                  $"_background_apply({BackgroundModel(camera.BackgroundSettings)}, {outputs[CameraNode.OutputPort]})");
+                    }
                     SetAll("read");
+                    if (!camera.BackgroundSettings.IsOn)
+                    {
+                        NoBackgroundOutputs();
+                    }
                     return;
 
                 case ImageFolderNode folder:
@@ -551,7 +608,10 @@ public static class PythonExporter
             var code = new CodeWriter();
             code.Line("def main():");
             code.Indent = 1;
-            List<Parameter> images = pipeline.Parameters.Where(p => p.Type.IsImageChain()).ToList();
+            // The images the command line READS (a file, a folder, a video, a camera); a video's or camera's Moving
+            // objects / Background are computed from those frames, not read.
+            List<Parameter> images = pipeline.Parameters.Where(p => p.Type.IsImageChain() && !p.IsBackgroundOutput).ToList();
+            List<Parameter> computed = pipeline.Parameters.Where(p => p.IsBackgroundOutput).ToList();
             // Ground truth: read by the command line for every image (named after it), like the images themselves.
             List<Parameter> truths = pipeline.Parameters.Where(p => p.GroundTruth is not null).ToList();
             List<Parameter> numbers = pipeline.Parameters.Where(p => !p.Type.IsImageChain() && p.GroundTruth is null).ToList();
@@ -562,6 +622,13 @@ public static class PythonExporter
                 code.Line($"raise SystemExit({String(
                     $"pipeline() also needs {string.Join(", ", unknown.Select(p => $"'{p.Name}' ({TypeText(p.Type)})"))}, " +
                     "which cannot be read from an image file - call pipeline() from your own code.")})");
+                return code;
+            }
+            // Moving objects / Background wired, but the source's Background is None: the app says "no value" there.
+            if (computed.FirstOrDefault(p => !(p.Video?.BackgroundSettings ?? p.Camera!.BackgroundSettings).IsOn) is { } off)
+            {
+                code.Line($"raise SystemExit({String($"pipeline() needs '{off.Name}', but the source's Background is None - " +
+                                                    "choose MOG2 or KNN in the app and export again.")})");
                 return code;
             }
             _parts.Import("import argparse");
@@ -635,17 +702,29 @@ public static class PythonExporter
                 code.Line($"    parser.error(\"give the ground truth folder (--{truth.Name})\")");
             }
 
-            // The items to process: (name stem, extension, label for messages, image, frame number, time) each.
+            // The items to process: (name stem, extension, label for messages, image, frame number, time, moving
+            // objects, background) each - the last two only from a video with background subtraction.
             if (video is not null)
             {
                 _parts.UseHelper("_video_plan");
-                _parts.UseHelper("_video_frames");
                 code.Line($"video = Path(args.{batch!.Name})");
                 code.Line("frames, fps = _video_plan(video, args.first, args.last, args.step)");
                 code.Line("frame_digits = len(str(frames[-1]))");
                 code.Line("count = len(frames)");
                 code.Line("items = ((f\"{video.stem}_{str(f).zfill(frame_digits)}\", video.suffix.lstrip(\".\"), f\"{video.name} #{f}\",");
-                code.Line("          image, f, f / fps if fps > 0 else 0.0) for f, image in _video_frames(video, frames))");
+                if (video.BackgroundSettings.IsOn)
+                {
+                    // The model learns from every frame in order, from Warm-up frames before the first - as the app's reader.
+                    _parts.UseHelper("_video_frames_background");
+                    code.Line("          image, f, f / fps if fps > 0 else 0.0, moving, background)");
+                    code.Line($"         for f, image, moving, background in _video_frames_background(video, frames, " +
+                              $"{BackgroundModel(video.BackgroundSettings)}, {Int(video.WarmUp)}))");
+                }
+                else
+                {
+                    _parts.UseHelper("_video_frames");
+                    code.Line("          image, f, f / fps if fps > 0 else 0.0, None, None) for f, image in _video_frames(video, frames))");
+                }
             }
             else if (batch is not null)
             {
@@ -656,12 +735,12 @@ public static class PythonExporter
                 code.Line("    parser.error(\"no images found\")");
                 code.Line("count = len(files)");
                 code.Line("items = ((path.stem, path.suffix.lstrip(\".\"), path.name, " +
-                          $"_read_image(path{DeepArgument(batch.DeepImages)}), None, None) for path in files)");
+                          $"_read_image(path{DeepArgument(batch.DeepImages)}), None, None, None, None) for path in files)");
             }
             else
             {
                 code.Line("count = 1  # nothing to read: the pipeline runs once");
-                code.Line("items = [(\"result\", \"\", \"result\", None, None, None)]");
+                code.Line("items = [(\"result\", \"\", \"result\", None, None, None, None, None)]");
             }
             foreach (Parameter extra in images.Skip(1))
             {
@@ -687,7 +766,7 @@ public static class PythonExporter
             {
                 WriteVideoResultSetup(code, outputNode!, videoFormat, batch, video);
             }
-            code.Line("for index, (stem, ext, label, image, frame, time) in enumerate(items, start=1):");
+            code.Line("for index, (stem, ext, label, image, frame, time, moving, background) in enumerate(items, start=1):");
             code.Indent = 2;
             string Argument(Parameter p, int i)
             {
@@ -701,7 +780,11 @@ public static class PythonExporter
                            $"{Bool(truth.Objects == GroundTruthObjects.Regions)})";
                 }
                 return p.Video is not null
-                    ? p.Source.PortId switch { VideoNode.FramePort => "float(frame)", VideoNode.TimePort => "time", _ => "image" }
+                    ? p.Source.PortId switch
+                    {
+                        VideoNode.FramePort => "float(frame)", VideoNode.TimePort => "time", VideoNode.MovingPort => "moving",
+                        VideoNode.BackgroundPort => "background", _ => "image"
+                    }
                     : i == 0 ? "image" : p.Name;
             }
             code.Line($"results = pipeline({string.Join(", ", pipeline.Parameters.Select((p, i) => Argument(p, images.IndexOf(p))))})");
@@ -915,13 +998,27 @@ public static class PythonExporter
             _parts.UseHelper("_open_camera");
             _parts.Import("import time");
             code.Line("capture = _open_camera(args.camera, args.width, args.height)");
+            bool background = camera.BackgroundSettings.IsOn;
+            if (background)
+            {
+                // The model learns from EVERY frame - also those dropped between two pipeline runs (as the app's camera thread).
+                _parts.UseHelper("_background_apply");
+                code.Line($"model = {BackgroundModel(camera.BackgroundSettings)}");
+            }
             code.Line("next_frame = time.monotonic()");
             code.Line("try:");
             code.Line("    while True:");
             code.Line("        ok, image = capture.read()");
             code.Line("        if not ok or image is None:");
             code.Line("            raise SystemExit(\"The camera stopped delivering pictures.\")");
-            code.Line($"        results = pipeline({string.Join(", ", pipeline.Parameters.Select(p => p == live ? "image" : p.Name))})");
+            if (background)
+            {
+                code.Line("        moving, background = _background_apply(model, image)");
+            }
+            string Argument(Parameter p) => p == live ? "image"
+                : p.IsBackgroundOutput ? (p.Source.PortId == CameraNode.MovingPort ? "moving" : "background")
+                : p.Name;
+            code.Line($"        results = pipeline({string.Join(", ", pipeline.Parameters.Select(Argument))})");
             // What to show: the Output node's image, else the first image result (a label map is not displayable).
             code.Line("        shown = results.get(\"output\")");
             code.Line("        if shown is None:");
@@ -936,7 +1033,16 @@ public static class PythonExporter
             code.Line("        next_frame = max(next_frame + 1.0 / args.fps, time.monotonic())");
             code.Line("        key = cv2.waitKey(1) & 0xFF");
             code.Line("        while key not in (27, ord(\"q\")) and time.monotonic() < next_frame:");
-            code.Line("            capture.grab()");
+            if (background)
+            {
+                code.Line("            ok, skipped = capture.read()");
+                code.Line("            if ok and skipped is not None:");
+                code.Line("                model.apply(skipped)");
+            }
+            else
+            {
+                code.Line("            capture.grab()");
+            }
             code.Line("            key = cv2.waitKey(1) & 0xFF");
             code.Line("        if key in (27, ord(\"q\")):");
             code.Line("            break");

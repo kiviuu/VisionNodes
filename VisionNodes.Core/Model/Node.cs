@@ -244,8 +244,9 @@ public abstract class Node
     /// <c>typeFrom: [InputPort]</c>; <paramref name="type"/> is then the most specific type the output can
     /// have. See <see cref="PortDefinition.TypeSources"/>.
     /// </param>
+    /// <param name="optional">The node may leave it without a value (see <see cref="PortDefinition.Optional"/>).</param>
     protected PortDefinition AddOutput(string id, string displayName, PortType type,
-        IReadOnlyList<string>? typeFrom = null)
+        IReadOnlyList<string>? typeFrom = null, bool optional = false)
     {
         foreach (string inputId in typeFrom ?? [])
         {
@@ -266,7 +267,14 @@ public abstract class Node
                     $"Node '{GetType().Name}': output '{id}' ({type}) cannot be more general than input '{inputId}' ({input.Type}).");
             }
         }
-        return Add(ref _outputs, id, displayName, type, "output", typeFrom ?? []);
+        PortDefinition port = Add(ref _outputs, id, displayName, type, "output", typeFrom ?? []);
+        if (!optional)
+        {
+            return port;
+        }
+        PortDefinition marked = port with { Optional = true };
+        _outputs = [.. _outputs.Take(_outputs.Count - 1), marked]; // replace the one just added (a new list, as always)
+        return marked;
     }
 
     /// <summary>

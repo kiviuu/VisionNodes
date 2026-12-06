@@ -1100,6 +1100,73 @@ internal static class PythonHelpers
                     capture.release()
             """");
 
+        // ---- background subtraction (Algorithms/BackgroundSubtraction.cs: BackgroundModel) ----
+
+        Add("_background_model", """"
+            def _background_model(method, history, threshold, shadows):
+                """MOG2 or KNN like the app's: threshold 0 = the method's default; shadows: detected (and left out of the objects)."""
+                if method == "Knn":
+                    return cv2.createBackgroundSubtractorKNN(history, threshold if threshold > 0 else 400.0, shadows)
+                return cv2.createBackgroundSubtractorMOG2(history, threshold if threshold > 0 else 16.0, shadows)
+            """");
+
+        Add("_background_apply", """"
+            def _background_apply(model, image):
+                """Learns from the frame: its moving objects (0 / 255, shadows left out) and the background so far."""
+                raw = model.apply(image)
+                return cv2.threshold(raw, 127, 255, cv2.THRESH_BINARY)[1], model.getBackgroundImage()
+            """");
+
+        Add("_video_frames_background", """"
+            def _video_frames_background(path, frames, model, warmup):
+                """
+                Like _video_frames, with background subtraction: the model starts warmup frames before the first wanted
+                frame and learns from EVERY frame in order (also the skipped ones). Yields (frame number, image, moving
+                objects, background).
+                """
+                capture = cv2.VideoCapture(str(path))
+                try:
+                    position = max(0, frames[0] - warmup) if frames else 0
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, position)
+                    for wanted in frames:
+                        while position < wanted:
+                            ok, skipped = capture.read()
+                            if not ok or skipped is None:
+                                return
+                            model.apply(skipped)
+                            position += 1
+                        ok, image = capture.read()
+                        position += 1
+                        if not ok or image is None:
+                            return  # the container's frame count was an estimate
+                        moving, background = _background_apply(model, image)
+                        yield wanted, image, moving, background
+                finally:
+                    capture.release()
+            """", ["_background_apply"]);
+
+        Add("_read_video_frame_background", """"
+            def _read_video_frame_background(path, frame, model, warmup):
+                """One frame after the model learned from the warmup frames before it: image, time, moving objects, background."""
+                capture = cv2.VideoCapture(str(path))
+                try:
+                    if not capture.isOpened():
+                        raise ValueError(f"'{Path(path).name}' cannot be opened as a video.")
+                    fps = capture.get(cv2.CAP_PROP_FPS)
+                    start = max(0, frame - warmup)
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, start)
+                    for position in range(start, frame + 1):
+                        ok, image = capture.read()
+                        if not ok or image is None:
+                            raise ValueError(f"The video has no frame {position}.")
+                        if position < frame:
+                            model.apply(image)
+                    moving, background = _background_apply(model, image)
+                    return image, frame / fps if fps > 0 else 0.0, moving, background
+                finally:
+                    capture.release()
+            """", ["_background_apply"], ["from pathlib import Path"]);
+
         Add("_read_video_frame", """"
             def _read_video_frame(path, frame):
                 """One frame of a video (seeking to it) and its time in seconds."""

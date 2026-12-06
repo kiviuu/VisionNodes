@@ -1,4 +1,5 @@
 using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
@@ -23,14 +24,26 @@ namespace VisionNodes.Core.Nodes.IO;
 /// EXPERIMENTAL: with a heavy graph the live preview is not fluent. <see cref="FrameRate"/> lets the user ask for
 /// fewer frames, so the editor stays responsive (every frame recomputes the graph).
 /// </para>
+/// <para>
+/// Background subtraction runs on the camera's own reader thread (CameraFeed), which sees every frame in order -
+/// the graph, at its own speed, would miss frames and teach the model a jerky scene.
+/// </para>
 /// </remarks>
 [Node("io.camera", "Camera", Category = "Input/Output", Experimental = true,
     Description = "A live camera picture: the editor recomputes the pipeline for every new frame.")]
 public sealed class CameraNode : Node
 {
     public const string OutputPort = "out";
+    public const string MovingPort = "moving";
+    public const string BackgroundPort = "background";
 
-    public CameraNode() => AddOutput(OutputPort, "Image", PortType.Image);
+    public CameraNode()
+    {
+        AddOutput(OutputPort, "Image", PortType.Image);
+        // Only with Background on (MOG2 / KNN): optional outputs, empty otherwise.
+        AddOutput(MovingPort, "Moving objects", PortType.BinaryMask, optional: true);
+        AddOutput(BackgroundPort, "Background", PortType.Image, optional: true);
+    }
 
     [Param("Camera", Min = 0, Max = 9, Description = "Which camera: 0 = the first (usually the built-in one), 1 = the second...")]
     public int Device
@@ -80,6 +93,25 @@ public sealed class CameraNode : Node
     }
     private int _frameRate = 20;
 
+    [Param("Background", Description = "Background subtraction: the Moving objects output (a mask) and the Background the model has learned. It learns from every frame of the camera, from the moment it is switched on. None = off.")]
+    public BackgroundMethod Background { get => _background; set => SetParameter(ref _background, value); }
+    private BackgroundMethod _background;
+
+    [Param("History", Min = 1, Max = 5000, Description = "How many frames the background model remembers: more = a steadier background, slower to take in a change.")]
+    public int History { get => _history; set => SetParameter(ref _history, value); }
+    private int _history = 500;
+
+    [Param("Threshold", Min = 0, Max = 2000, Description = "How different a pixel must be to count as moving: higher = less noise, smaller objects lost. 0 = the method's default (MOG2 16, KNN 400 - different scales).")]
+    public double Threshold { get => _threshold; set => SetParameter(ref _threshold, value); }
+    private double _threshold;
+
+    [Param("Shadows")]
+    public ShadowHandling Shadows { get => _shadows; set => SetParameter(ref _shadows, value); }
+    private ShadowHandling _shadows;
+
+    /// <summary>The background model's settings from the parameters.</summary>
+    public BackgroundSettings BackgroundSettings => new(Background, History, Threshold, Shadows);
+
     /// <summary>
     /// The next evaluation takes a new frame: <see cref="Node.Invalidate"/> gives the node a new Version, so the cache
     /// recomputes it and everything downstream.
@@ -88,9 +120,26 @@ public sealed class CameraNode : Node
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
+        BackgroundSettings background = BackgroundSettings;
+        if (background.IsOn)
+        {
+            background.Validate();
+        }
         try
         {
-            outputs.SetImage(OutputPort, CameraFeeds.GetFrame(Device, new Size(Width, Height), cancellationToken));
+            CameraPicture picture = CameraFeeds.GetPicture(Device, new Size(Width, Height), background, cancellationToken);
+            // Ownership of each Mat moves to the outputs (the evaluator disposes them).
+            outputs.SetImage(OutputPort, picture.Image);
+            if (picture.Moving is not null && picture.Background is not null)
+            {
+                outputs.SetImage(MovingPort, picture.Moving);
+                outputs.SetImage(BackgroundPort, picture.Background);
+            }
+            else
+            {
+                picture.Moving?.Dispose();
+                picture.Background?.Dispose();
+            }
         }
         catch (InvalidOperationException ex)
         {
