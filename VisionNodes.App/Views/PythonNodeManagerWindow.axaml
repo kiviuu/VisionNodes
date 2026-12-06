@@ -19,7 +19,7 @@
         </DockPanel>
 
         <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Opacity="0.7" FontSize="12"
-                   Text="Your saved Python nodes - also in the palette under Scripting > My Python nodes. To change the code of one: insert it, edit its code, then Update from selected node." />
+                   Text="Your saved Python nodes - also in the palette under Scripting > My Python nodes. To change the code of one: insert it, edit its code, then Update from selected node. Export / Import move them to another computer as one .vnnodes file." />
 
         <StackPanel DockPanel.Dock="Right" Spacing="8" Margin="12,0,0,0" MinWidth="180">
             <Button Content="Insert into project" HorizontalAlignment="Stretch" Command="{Binding InsertCommand}" />
@@ -29,10 +29,18 @@
                     Command="{Binding UpdateFromSelectedCommand}" ToolTip.Tip="{Binding UpdateHint}" />
             <Separator />
             <Button Content="Delete" HorizontalAlignment="Stretch" Command="{Binding DeleteCommand}" />
+            <Separator />
+            <!-- Packs (*.vnnodes): to move the nodes to another computer or share them. -->
+            <Button Content="Export selected..." HorizontalAlignment="Stretch" Click="OnExport"
+                    ToolTip.Tip="Saves the selected nodes into one .vnnodes file (Ctrl+click or Shift+click selects several)" />
+            <Button Content="Import..." HorizontalAlignment="Stretch" Command="{Binding ImportCommand}"
+                    ToolTip.Tip="Adds the nodes of a .vnnodes file - you see their code first; importing approves nothing" />
         </StackPanel>
 
         <Grid>
-            <ListBox ItemsSource="{Binding Nodes}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+            <!-- Multiple: Ctrl / Shift + click select several, for Export; the other buttons use the last clicked one. -->
+            <ListBox x:Name="NodeList" ItemsSource="{Binding Nodes}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                     SelectionMode="Multiple"
                      IsVisible="{Binding !IsEmpty}" DoubleTapped="OnNodeDoubleTapped">
                 <ListBox.ItemTemplate>
                     <!-- A Core record shown directly: name, the ports (signature) and the description. -->

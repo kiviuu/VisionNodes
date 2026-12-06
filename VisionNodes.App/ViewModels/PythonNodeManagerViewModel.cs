@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -125,6 +126,97 @@ public sealed partial class PythonNodeManagerViewModel : ViewModelBase
             _saved.Library.Delete(node.Name);
             return $"Deleted '{node.Name}'.";
         }, selectName: null);
+    }
+
+    // ---- packs (*.vnnodes) ----
+
+    /// <summary>File dialogs over this window - set by the window when it opens (it owns them).</summary>
+    public IFileDialogService? Files { get; set; }
+
+    /// <summary>Shows the import window over this window; true = import. Set by the window when it opens.</summary>
+    public Func<PythonNodeImportViewModel, Task<bool>>? ShowImport { get; set; }
+
+    /// <summary>Saves the given saved nodes (the list's selection) into one pack file.</summary>
+    public async Task ExportAsync(IReadOnlyList<SavedPythonNode> nodes)
+    {
+        if (nodes.Count == 0 || Files is null)
+        {
+            Message = "Select the nodes to export first (Ctrl+click or Shift+click selects several).";
+            return;
+        }
+        string suggested = nodes.Count == 1 ? SafeFileName(nodes[0].Name) : "python-nodes";
+        if (await Files.SavePythonNodePackAsync(suggested + PythonNodePack.Extension) is not { } path)
+        {
+            return;
+        }
+        try
+        {
+            PythonNodePack.Write(path, nodes);
+            Message = $"Exported {Count(nodes.Count)} to {Path.GetFileName(path)}.";
+            AppLog.Info($"Python nodes exported: {nodes.Count} to {path}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Message = $"Export failed: {ex.Message}";
+            AppLog.Warning("Python node export failed", ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads a pack, shows what it holds (code, approval, name conflicts) and saves the nodes the user keeps.
+    /// Approves nothing: see <see cref="PythonNodeImportViewModel"/>.
+    /// </summary>
+    [RelayCommand]
+    private async Task ImportAsync()
+    {
+        if (Files is null || ShowImport is null || await Files.OpenPythonNodePackAsync() is not { } path)
+        {
+            return;
+        }
+        PythonNodePackContent content;
+        try
+        {
+            content = PythonNodePack.Read(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Message = $"Cannot import {Path.GetFileName(path)}: {ex.Message}";
+            return;
+        }
+
+        var import = new PythonNodeImportViewModel(Path.GetFileName(path), content, _saved.Library.LoadAll(),
+            code => PythonNode.IsApproved(code, PythonNode.Runtime));
+        if (!await ShowImport(import))
+        {
+            return;
+        }
+        IReadOnlyList<(SavedPythonNode Node, ImportChoice Choice)> chosen = import.Selection;
+        string? last = null;
+        Run(() =>
+        {
+            int imported = 0;
+            foreach ((SavedPythonNode node, ImportChoice choice) in chosen)
+            {
+                if (_saved.Library.Import(node, choice) is { } name)
+                {
+                    imported++;
+                    last = name;
+                }
+            }
+            AppLog.Info($"Python nodes imported: {imported} from {path}");
+            return $"Imported {Count(imported)}. Code that is not approved here runs after you review it in the node.";
+        }, selectName: null);
+        Selected = Nodes.FirstOrDefault(n => string.Equals(n.Name, last, StringComparison.OrdinalIgnoreCase)) ?? Selected;
+    }
+
+    private static string Count(int nodes) => nodes == 1 ? "1 Python node" : $"{nodes} Python nodes";
+
+    /// <summary>A node's name as a file name (characters not allowed in file names replaced).</summary>
+    private static string SafeFileName(string name)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        string safe = new string(name.Select(c => invalid.Contains(c) || c is '/' or '\\' or ':' ? '_' : c).ToArray()).Trim();
+        return safe.Length == 0 ? "python-nodes" : safe;
     }
 
     /// <summary>Runs one change, reports the result (or the error) and reloads the list and the palette.</summary>

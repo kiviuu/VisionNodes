@@ -44,4 +44,10 @@ public interface IFileDialogService
 
     /// <summary>Where to save an exported Python script (*.py); null = cancelled.</summary>
     Task<string?> SavePythonAsync(string suggestedFileName);
+
+    /// <summary>Where to save a pack of Python nodes (*.vnnodes); null = cancelled.</summary>
+    Task<string?> SavePythonNodePackAsync(string suggestedFileName);
+
+    /// <summary>A pack of Python nodes (*.vnnodes) to import; null = cancelled.</summary>
+    Task<string?> OpenPythonNodePackAsync();
 }

@@ -178,6 +178,37 @@ public sealed class FileDialogService(TopLevel topLevel) : IFileDialogService
         return file?.TryGetLocalPath();
     }
 
+    private static readonly FilePickerFileType PythonNodePacks = new("Python nodes")
+    {
+        Patterns = ["*" + VisionNodes.Core.Nodes.Scripting.PythonNodePack.Extension],
+        MimeTypes = ["application/json"],
+        AppleUniformTypeIdentifiers = ["public.json"]
+    };
+
+    public async Task<string?> SavePythonNodePackAsync(string suggestedFileName)
+    {
+        IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Python nodes",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = VisionNodes.Core.Nodes.Scripting.PythonNodePack.Extension.TrimStart('.'),
+            ShowOverwritePrompt = true,
+            FileTypeChoices = [PythonNodePacks]
+        });
+        return file?.TryGetLocalPath();
+    }
+
+    public async Task<string?> OpenPythonNodePackAsync()
+    {
+        IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import Python nodes",
+            AllowMultiple = false,
+            FileTypeFilter = [PythonNodePacks]
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
     public async Task<string?> SaveProjectAsync(string suggestedFileName)
     {
         IStorageFile? file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

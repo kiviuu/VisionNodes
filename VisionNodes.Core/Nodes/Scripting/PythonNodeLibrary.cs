@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VisionNodes.Core.Scripting;
 using VisionNodes.Core.Serialization;
 
 namespace VisionNodes.Core.Nodes.Scripting;
@@ -35,8 +36,6 @@ public sealed class PythonNodeLibrary(string folder)
 
     public const int MaxNameLength = 80;
 
-    private const int FormatVersion = 1;
-
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
 
     /// <summary>Where the files are (created on the first save).</summary>
@@ -70,6 +69,50 @@ public sealed class PythonNodeLibrary(string folder)
     {
         string name = CleanName(node.Name);
         Write(Find(name)?.Path ?? NewFilePath(name), node with { Name = name });
+    }
+
+    /// <summary>
+    /// Adds a node from a pack (<see cref="PythonNodePack"/>) under <paramref name="choice"/> when its name is taken.
+    /// The code is NOT approved by this: it runs only after the user reviews it in the node, like code from a project.
+    /// </summary>
+    /// <returns>The name it was saved under; null when skipped.</returns>
+    /// <exception cref="IOException">The folder or file cannot be written.</exception>
+    public string? Import(SavedPythonNode node, ImportChoice choice)
+    {
+        string name = CleanName(node.Name);
+        if (Exists(name))
+        {
+            switch (choice)
+            {
+                case ImportChoice.Skip:
+                    return null;
+                case ImportChoice.KeepBoth:
+                    name = UniqueName(name);
+                    break;
+            }
+        }
+        Save(node with { Name = name }); // Replace (or a free name): the same as saving over it
+        return name;
+    }
+
+    /// <summary>"Name", or the first free of "Name (2)", "Name (3)"... - shortened so it stays a valid name.</summary>
+    public string UniqueName(string name)
+    {
+        string clean = CleanName(name);
+        if (!Exists(clean))
+        {
+            return clean;
+        }
+        HashSet<string> taken = Scan(warnings: null).Select(e => e.Node.Name).ToHashSet(Names);
+        for (int counter = 2; ; counter++)
+        {
+            string suffix = $" ({counter})";
+            string candidate = clean[..Math.Min(clean.Length, MaxNameLength - suffix.Length)].TrimEnd() + suffix;
+            if (!taken.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
     }
 
     /// <summary>Deletes the saved node; false if there is none of that name.</summary>
@@ -115,13 +158,9 @@ public sealed class PythonNodeLibrary(string folder)
             SavedPythonNode? node = null;
             try
             {
-                Document? document = JsonSerializer.Deserialize<Document>(File.ReadAllText(path), GraphJsonOptions.Instance);
-                if (document is { Name.Length: > 0, Signature: not null, Code: not null } && document.FormatVersion <= FormatVersion)
-                {
-                    node = new SavedPythonNode(document.Name, document.Description ?? "", document.Signature, document.Code,
-                        document.Variables ?? "", document.Colors, Math.Clamp(document.TimeLimit, 1, 600));
-                }
-                else
+                SavedPythonNodeDocument? document = JsonSerializer.Deserialize<SavedPythonNodeDocument>(File.ReadAllText(path), GraphJsonOptions.Instance);
+                node = document?.ToNode(out _);
+                if (node is null)
                 {
                     warnings?.Add($"{Path.GetFileName(path)}: not a Python node this version can read.");
                 }
@@ -159,16 +198,61 @@ public sealed class PythonNodeLibrary(string folder)
     private void Write(string path, SavedPythonNode node)
     {
         Directory.CreateDirectory(Folder);
-        var document = new Document(FormatVersion, node.Name, node.Description, node.Signature, node.Code, node.VariableValues,
-            node.Colors, node.TimeLimit);
         string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(document, GraphJsonOptions.Instance));
+        File.WriteAllText(temporary, JsonSerializer.Serialize(SavedPythonNodeDocument.From(node), GraphJsonOptions.Instance));
         File.Move(temporary, path, overwrite: true);
     }
 
-    /// <summary>The file's content. The code is plain text in it: readable, and a change is visible in a diff.</summary>
-    private sealed record Document(int FormatVersion, string Name, string? Description, string? Signature, string? Code,
-        string? Variables, ColorOrder Colors, int TimeLimit);
-
     private sealed record Entry(string Path, SavedPythonNode Node);
+}
+
+/// <summary>What to do with an imported node whose name is already taken.</summary>
+public enum ImportChoice
+{
+    /// <summary>Under a free name: "Name (2)".</summary>
+    KeepBoth,
+
+    /// <summary>Over the saved node of that name.</summary>
+    Replace,
+
+    /// <summary>Not imported.</summary>
+    Skip
+}
+
+/// <summary>
+/// One saved Python node as JSON - a *.vnpython file, and each entry of a *.vnnodes pack. The code is plain text in
+/// it: readable, and a change is visible in a diff.
+/// </summary>
+internal sealed record SavedPythonNodeDocument(int FormatVersion, string? Name, string? Description, string? Signature,
+    string? Code, string? Variables, ColorOrder Colors, int TimeLimit)
+{
+    public const int CurrentVersion = 1;
+
+    public static SavedPythonNodeDocument From(SavedPythonNode node) =>
+        new(CurrentVersion, node.Name, node.Description, node.Signature, node.Code, node.VariableValues, node.Colors, node.TimeLimit);
+
+    /// <summary>The node, or null with the reason - a file from somebody else may hold anything.</summary>
+    public SavedPythonNode? ToNode(out string? problem)
+    {
+        problem = FormatVersion > CurrentVersion ? "made by a newer version of VisionNodes"
+            : string.IsNullOrWhiteSpace(Name) ? "no name"
+            : Name.Trim().Length > PythonNodeLibrary.MaxNameLength ? "the name is too long"
+            : Signature is null || Code is null ? "no ports or no code"
+            : !Enum.IsDefined(Colors) ? "an unknown colour order"
+            : null;
+        if (problem is null)
+        {
+            try
+            {
+                PythonSignature.Parse(Signature); // the ports must make sense, or the node could not even be inserted
+            }
+            catch (FormatException ex)
+            {
+                problem = ex.Message;
+            }
+        }
+        return problem is null
+            ? new SavedPythonNode(Name!.Trim(), Description ?? "", Signature!, Code!, Variables ?? "", Colors, Math.Clamp(TimeLimit, 1, 600))
+            : null;
+    }
 }
