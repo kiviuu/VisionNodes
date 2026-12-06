@@ -3,6 +3,12 @@
 Train your own YOLO models on real pictures of fire and smoke - a detector (boxes), a classifier (fire / smoke /
 none per picture) - and score them, all inside VisionNodes.
 
+<p align="center">
+  <img src="fire-docs-images/single-output.png" alt="A night-time surveillance picture with a small fire in a box labelled fire 84%" />
+  <br />
+  <em>A detector trained in the app (YOLO11s, 3416 pictures, 100 epochs) on a picture it has never seen.</em>
+</p>
+
 The data: 1200 + 200 pictures from **D-Fire** (public domain, CC0) - surveillance cameras, drones and photos from the
 web, with hand-made boxes for fire and smoke. **The pictures are not in the repository** (about 200 MB): a script
 takes them from the D-Fire download. Source, license and what the script changes: [DATA-LICENSE.md](DATA-LICENSE.md).
@@ -31,7 +37,9 @@ data/test/...                        200 more pictures the model never sees, for
 data/selection.csv                   which D-Fire file each picture is
 ```
 
-`--train 2400` takes more pictures (better models, longer training); `--seed 2` another choice.
+More pictures make better models (and longer trainings): `--train 3416 --test 756` is the most a balanced choice
+allows - D-Fire's train split has only 854 pictures with fire alone (delete `data/` and `dataset/` before: neither
+the script nor the batch run removes old files). `--seed 2` takes another choice.
 
 ## Open it
 
@@ -50,15 +58,36 @@ them.
 
 ## 1. Train a detector
 
-1. **Batch > Run on image folder...** (Ctrl+B): writes `dataset/` - 960 training and 240 validation pictures.
-2. Right-click the **Dataset** node > **Train model...**. Good first settings:
-   * **Model size n**, **Image size 640**, **Epochs 30** (Patience stops earlier when it no longer improves).
-   * On the processor this takes long (roughly 1 - 3 minutes per epoch with 960 pictures); a graphics card (CUDA)
-     makes it 10 - 50 times faster.
-3. Watch **mAP50** grow epoch by epoch. For D-Fire, about 0.5 - 0.7 is a good result for a small model; fire is
-   easier than smoke (smoke has no sharp edges).
+1. **Batch > Run on image folder...** (Ctrl+B): writes `dataset/` - 960 training and 240 validation pictures (with
+   `--train 3416`: 2733 and 683).
+2. Right-click the **Dataset** node > **Train model...**. Good settings:
+
+   | | On the processor | With a graphics card (CUDA) |
+   | --- | --- | --- |
+   | Model | **n** | **s** |
+   | Epochs / Patience | **30** / 20 | **100** / **30** |
+   | Image size | 640 | 640 |
+   | Batch | 16 | **-1** (as many as the card's memory allows) |
+   | Time | roughly 1 - 3 minutes per epoch with 960 pictures | 10 - 50 times faster |
+
+   The window says under Python whether PyTorch uses the graphics card. With an NVIDIA card and a PyTorch for the
+   processor only, **Install PyTorch for NVIDIA** there fixes it.
+3. Watch **mAP50** grow epoch by epoch; the hints under the progress say when the model stops improving or starts
+   learning the training pictures by heart. After the last epoch Ultralytics checks the best weights once more: the
+   top row of the table (**best**) - the model you get.
+
+   <p align="center">
+     <img src="fire-docs-images/training-window.png" width="70%" alt="The training window: data set, PyTorch on an RTX 2080, settings, the table of epochs and the log" />
+     <br />
+     <em>YOLO11s on 3416 pictures, 100 epochs on an RTX 2080: mAP50 0.705, mAP50-95 0.381 (fire 0.687, smoke 0.722).</em>
+   </p>
+
+   For D-Fire, mAP50 of about 0.5 - 0.7 is a good result for a small model; the D-Fire authors reached about 0.7
+   with far more pictures. Small, distant fires and thin smoke are the hard part.
 4. **Use in graph**: the model goes into the YOLO detector of frame 3 - its Overlay shows the boxes, Evaluate
    segmentation the precision, recall and F1 on the picture.
+
+   ![The detector's boxes on a picture in the editor, the Evaluate segmentation node with F1 1 and IoU 0.82](fire-docs-images/detector-and-evaluation.png)
 
 ## 2. Score it on pictures it has never seen
 
@@ -94,5 +123,6 @@ to `{name}_fire.png`.
   **Aug: hue** at 0 - fire turned blue is no fire any more.
 * **Review annotations...** on the Dataset node: look through D-Fire's boxes and correct what you disagree with
   before training.
-* **More data**: `python prepare_data.py D-Fire.zip --train 4000` (delete `data/` first) - usually the surest way to a
-  better model.
+* **More data**: `python prepare_data.py D-Fire.zip --train 3416 --test 756` (delete `data/` and `dataset/` first) -
+  usually the surest way to a better model.
+* **A larger model** (m) once s stops improving - on a graphics card; check the hints after training.
