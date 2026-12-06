@@ -5,7 +5,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
-using Avalonia.Styling;
+using VisionNodes.App.Services;
 using VisionNodes.App.Controls;
 using VisionNodes.App.ViewModels;
 
@@ -56,7 +56,7 @@ public partial class PythonExportWindow : Window
         {
             return;
         }
-        IReadOnlyDictionary<PythonToken, IBrush> colours = PythonHighlighter.Colours(ActualThemeVariant == ThemeVariant.Dark);
+        IReadOnlyDictionary<PythonToken, IBrush> colours = PythonHighlighter.Colours(ThemeService.IsDark(ActualThemeVariant)); // High contrast too
         IBrush mayDiffer = new SolidColorBrush(Color.FromArgb(0x50, 0xF0, 0x88, 0x3E));
         var highlighted = new HashSet<int>(_export.MayDifferLines.SelectMany(r => Enumerable.Range(r.First, r.Last - r.First + 1)));
 

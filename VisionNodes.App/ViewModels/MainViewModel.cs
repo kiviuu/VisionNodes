@@ -40,8 +40,9 @@ public partial class MainViewModel : ViewModelBase
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
         IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings, IPythonCodeWindowService pythonCode,
         IDatasetReviewWindowService datasetReview, SavedPythonNodesViewModel savedPythonNodes, ISweepWindowService sweepWindow,
-        ITrainingWindowService training)
+        ITrainingWindowService training, ThemeService themes)
     {
+        Theme = new ThemeMenuViewModel(themes);
         _sweepWindow = sweepWindow;
         _registry = registry;
         _pythonSettings = pythonSettings;
@@ -62,6 +63,9 @@ public partial class MainViewModel : ViewModelBase
     }
 
     public EditorViewModel Editor { get; }
+
+    /// <summary>View > Theme.</summary>
+    public ThemeMenuViewModel Theme { get; }
 
     /// <summary>
     /// Top level of the palette tree: the sources (Load image, Image folder, Video) on their own, then one
