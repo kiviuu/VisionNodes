@@ -149,6 +149,12 @@ public sealed record TrainingBatch(int Epoch, int Epochs, int Batch, int Batches
 /// <summary>An epoch is done, with its validation numbers ("metrics/mAP50(B)", "val/box_loss", ...).</summary>
 public sealed record TrainingEpoch(int Epoch, int Epochs, IReadOnlyDictionary<string, double> Metrics) : TrainingEvent;
 
+/// <summary>
+/// After the last epoch Ultralytics validates the best weights (best.pt) once more: their numbers - the model one
+/// gets. Not an epoch: nothing was trained before it.
+/// </summary>
+public sealed record TrainingFinal(IReadOnlyDictionary<string, double> Metrics) : TrainingEvent;
+
 /// <summary>The model is saved as ONNX.</summary>
 public sealed record TrainingExported(string OnnxPath, string Weights) : TrainingEvent;
 
@@ -572,18 +578,9 @@ public static class YoloTraining
             case "batch":
                 return new TrainingBatch(Int("epoch"), Int("epochs"), Int("batch"), Int("batches"));
             case "epoch":
-                var metrics = new Dictionary<string, double>(StringComparer.Ordinal);
-                if (data["metrics"] is JsonObject values)
-                {
-                    foreach ((string key, JsonNode? value) in values)
-                    {
-                        if (value is JsonValue number && number.TryGetValue(out double d))
-                        {
-                            metrics[key] = d;
-                        }
-                    }
-                }
-                return new TrainingEpoch(Int("epoch"), Int("epochs"), metrics);
+                return new TrainingEpoch(Int("epoch"), Int("epochs"), Metrics());
+            case "final":
+                return new TrainingFinal(Metrics());
             case "exported":
                 return new TrainingExported(Text("onnx"), Text("best"));
             case "error":
@@ -591,6 +588,22 @@ public static class YoloTraining
                 return new TrainingLog("Error: " + error);
             default:
                 return null;
+        }
+
+        Dictionary<string, double> Metrics()
+        {
+            var metrics = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (data["metrics"] is JsonObject values)
+            {
+                foreach ((string key, JsonNode? value) in values)
+                {
+                    if (value is JsonValue number && number.TryGetValue(out double d))
+                    {
+                        metrics[key] = d;
+                    }
+                }
+            }
+            return metrics;
         }
     }
 
@@ -730,7 +743,7 @@ public static class YoloTraining
         def train(config):
             from ultralytics import YOLO
             model = YOLO(config["model"])
-            state = {"batch": 0, "last": 0.0}
+            state = {"batch": 0, "last": 0.0, "trained": False}
 
             def on_pretrain_routine_end(trainer):
                 emit("started", save_dir=str(trainer.save_dir), epochs=int(trainer.epochs), device=str(trainer.device))
@@ -746,8 +759,16 @@ public static class YoloTraining
                     emit("batch", epoch=int(trainer.epoch) + 1, epochs=int(trainer.epochs), batch=state["batch"],
                          batches=len(trainer.train_loader))
 
+            def on_train_epoch_end(trainer):
+                state["trained"] = True
+
             def on_fit_epoch_end(trainer):
                 metrics = numbers(trainer.metrics)
+                if not state["trained"]:
+                    # Ultralytics' final validation of best.pt calls this callback too - with no training before it.
+                    emit("final", metrics=metrics)
+                    return
+                state["trained"] = False
                 try:
                     metrics.update(numbers(trainer.label_loss_items(trainer.tloss, prefix="train")))
                 except Exception:
@@ -757,6 +778,7 @@ public static class YoloTraining
             model.add_callback("on_pretrain_routine_end", on_pretrain_routine_end)
             model.add_callback("on_train_epoch_start", on_train_epoch_start)
             model.add_callback("on_train_batch_end", on_train_batch_end)
+            model.add_callback("on_train_epoch_end", on_train_epoch_end)
             model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
 
             arguments = dict(data=config["data"], epochs=config["epochs"], imgsz=config["imgsz"], batch=config["batch"],

@@ -30,8 +30,9 @@ public sealed record TrainingChoice(string Label, Enum Value)
 }
 
 /// <summary>One finished epoch in the table: the validation numbers that say how good the model is now.</summary>
+/// <param name="Epoch">The epoch's number, or "best": the final validation of the best weights.</param>
 /// <param name="Values">One per <see cref="TrainingViewModel.Columns"/> entry; "-" when the epoch did not report it.</param>
-public sealed record TrainingEpochRow(int Epoch, IReadOnlyList<string> Values);
+public sealed record TrainingEpochRow(string Epoch, IReadOnlyList<string> Values);
 
 /// <summary>A column of the epoch table: its header, what it means and the Ultralytics metric it shows.</summary>
 public sealed record TrainingColumn(string Header, string Tip, string Metric);
@@ -436,6 +437,9 @@ public sealed partial class TrainingViewModel : ViewModelBase
     /// <summary>The finished epochs of this run, for the hints.</summary>
     private readonly List<TrainingEpoch> _epochs = new();
 
+    /// <summary>"mAP50 0.705, mAP50-95 0.381" of the final validation of the best weights; null before it.</summary>
+    private string? _finalScores;
+
     /// <summary>Under- / overfitting and the like, from the epochs so far (TrainingDiagnosis); "" when nothing to say.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasHints))]
@@ -495,6 +499,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
         };
         EpochRows.Clear();
         _epochs.Clear();
+        _finalScores = null;
         ShowHints([]);
         OnnxPath = null;
         LeftWeights = null;
@@ -584,11 +589,17 @@ public sealed partial class TrainingViewModel : ViewModelBase
                 break;
             case TrainingEpoch epoch:
                 EpochProgress = epoch.Epoch;
-                EpochRows.Insert(0, Row(epoch, Columns)); // the newest on top
+                EpochRows.Insert(0, Row(epoch.Epoch.ToString(CultureInfo.InvariantCulture), epoch.Metrics, Columns)); // the newest on top
                 ProgressText = $"Epoch {epoch.Epoch} / {epoch.Epochs} done";
                 _epochs.Add(epoch);
                 // While it runs: only what is worth a Stop (overfitting, not learning); the rest at the end.
                 ShowHints(TrainingDiagnosis.Diagnose(_epochs, _task, finished: false));
+                break;
+            case TrainingFinal final:
+                // The model one gets: the best weights validated once more after the last epoch.
+                TrainingEpochRow best = Row("best", final.Metrics, Columns);
+                EpochRows.Insert(0, best);
+                _finalScores = string.Join(", ", Columns.Take(2).Select((c, i) => $"{c.Header} {best.Values[i]}"));
                 break;
             case TrainingExported exported:
                 AddLog($"Exported: {exported.OnnxPath}");
@@ -618,7 +629,8 @@ public sealed partial class TrainingViewModel : ViewModelBase
                 OnnxPath = result.OnnxPath;
                 LeftWeights = null;
                 ProgressText = "Done.";
-                ResultText = $"The model is ready: {result.OnnxPath}. Use in graph puts it into the graph.";
+                ResultText = $"The model is ready{(_finalScores is { } scores ? $" ({scores})" : "")}: {result.OnnxPath}. " +
+                             "Use in graph puts it into the graph.";
                 break;
             case TrainingOutcome.Cancelled:
                 LeftWeights = result.Weights;
@@ -644,8 +656,8 @@ public sealed partial class TrainingViewModel : ViewModelBase
         StartCommand.NotifyCanExecuteChanged();
     }
 
-    private static TrainingEpochRow Row(TrainingEpoch epoch, IReadOnlyList<TrainingColumn> columns) =>
-        new(epoch.Epoch, columns.Select(c => epoch.Metrics.TryGetValue(c.Metric, out double v)
+    private static TrainingEpochRow Row(string label, IReadOnlyDictionary<string, double> metrics, IReadOnlyList<TrainingColumn> columns) =>
+        new(label, columns.Select(c => metrics.TryGetValue(c.Metric, out double v)
             ? v.ToString("0.000", CultureInfo.InvariantCulture)
             : "-").ToList());
 

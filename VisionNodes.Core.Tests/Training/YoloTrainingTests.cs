@@ -184,6 +184,7 @@ public sealed class YoloTrainingTests : IDisposable
                             sys.stdout.write(f"\r\x1b[K  {epoch + 1}/{self.trainer.epochs}  0G  1.8  640: 50% \u2501\u2501\u2501 {batch}/3 4.0s/it")
                             sys.stdout.flush()
                             self._fire("on_train_batch_end")
+                        self._fire("on_train_epoch_end")
                         self.trainer.metrics = {"metrics/mAP50(B)": 0.2 * (epoch + 1), "metrics/mAP50-95(B)": 0.1 * (epoch + 1)}
                         self.trainer.best.parent.mkdir(parents=True, exist_ok=True)
                         self.trainer.best.write_text(f"epoch {epoch}")
@@ -192,6 +193,10 @@ public sealed class YoloTrainingTests : IDisposable
                             raise RuntimeError("CUDA out of memory (stand-in)")
                         if MODE == "slow":
                             time.sleep(60)
+                    # Like Ultralytics' final_eval: best.pt validated once more, through the same callback.
+                    self.trainer.epoch = self.trainer.epochs
+                    self.trainer.metrics = {"metrics/mAP50(B)": 0.65, "metrics/mAP50-95(B)": 0.3}
+                    self._fire("on_fit_epoch_end")
 
                 def export(self, **arguments):
                     target = pathlib.Path(self.model).with_suffix(".onnx")
@@ -246,7 +251,8 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Equal("0.0-test", Assert.Single(events.All.OfType<TrainingVersion>()).Version);
         Assert.Equal(3, Assert.Single(events.All.OfType<TrainingStarted>()).Epochs);
         List<TrainingEpoch> epochs = events.All.OfType<TrainingEpoch>().ToList();
-        Assert.Equal([1, 2, 3], epochs.Select(e => e.Epoch));
+        Assert.Equal([1, 2, 3], epochs.Select(e => e.Epoch)); // the final validation is no fourth epoch
+        Assert.Equal(0.65, Assert.Single(events.All.OfType<TrainingFinal>()).Metrics["metrics/mAP50(B)"], 6);
         Assert.Equal(0.6, epochs[^1].Metrics["metrics/mAP50(B)"], 6);
         Assert.Equal(0.5, epochs[^1].Metrics["train/box_loss"], 6);
         Assert.NotEmpty(events.All.OfType<TrainingBatch>());
