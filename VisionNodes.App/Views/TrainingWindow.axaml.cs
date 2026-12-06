@@ -31,12 +31,14 @@ public partial class TrainingWindow : Window
         };
     }
 
-    // The newest log line stays in view (like a terminal) - after the text box has taken the new text.
+    // The newest log line stays in view (like a terminal) - after the text box has taken the new text. The caret
+    // goes to the START of the last line, not the end of the text: the box scrolls to the caret in both directions,
+    // and the end of a long last line (a path) would scroll every line to its right half.
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TrainingViewModel.LogText))
         {
-            Dispatcher.UIThread.Post(() => Log.CaretIndex = Log.Text?.Length ?? 0, DispatcherPriority.Background);
+            Dispatcher.UIThread.Post(() => Log.CaretIndex = (Log.Text?.LastIndexOf('\n') ?? -1) + 1, DispatcherPriority.Background);
         }
     }
 

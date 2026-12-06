@@ -254,10 +254,16 @@ public sealed partial class PythonSettingsViewModel : ViewModelBase, IDisposable
 
     /// <summary>What pip printed (its last lines).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasInstallOutput))]
+    [NotifyPropertyChangedFor(nameof(HasInstallOutput), nameof(InstallOutputLastLine))]
     public partial string InstallOutput { get; set; } = "";
 
     public bool HasInstallOutput => InstallOutput.Length > 0;
+
+    /// <summary>
+    /// Where the last line starts: the box's caret goes there, so the newest line is in sight - from its beginning.
+    /// (The END of the text would scroll a long last line - a path - to its right end.)
+    /// </summary>
+    public int InstallOutputLastLine => InstallOutput.LastIndexOf('\n') + 1;
 
     /// <summary>
     /// Install with --upgrade: installed packages are replaced by their newest version too (the fix for a package that
