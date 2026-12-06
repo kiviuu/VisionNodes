@@ -552,6 +552,23 @@ internal static class PythonEmitters
                                                     $"{Float(n.Strength)}, {Float(n.ColourStrength)}, " +
                                                     $"{Int(2 * n.PatchRadius + 1)}, {Int(2 * n.SearchRadius + 1)})");
         });
+
+        Register<InpaintNode>((e, n) =>
+        {
+            string image = e.In(InpaintNode.ImagePort), mask = e.In(InpaintNode.MaskPort);
+            if (n.Method is InpaintAlgorithm.Telea or InpaintAlgorithm.NavierStokes)
+            {
+                e.Use("_inpaint");
+                Assign(e, InpaintNode.OutputPort,
+                    $"_inpaint({image}, {mask}, telea={Bool(n.Method == InpaintAlgorithm.Telea)}, radius={Float(n.Radius)})");
+            }
+            else
+            {
+                // A separate helper: only this one needs opencv-contrib (xphoto) - and gets the note about it.
+                e.Use("_inpaint_fsr");
+                Assign(e, InpaintNode.OutputPort, $"_inpaint_fsr({image}, {mask}, best={Bool(n.Method == InpaintAlgorithm.FsrBest)})");
+            }
+        });
     }
 
     // ---- segmentation ----

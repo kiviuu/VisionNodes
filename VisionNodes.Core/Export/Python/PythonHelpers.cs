@@ -317,6 +317,29 @@ internal static class PythonHelpers
                                                        patch_size, search_size)
             """", ["_with_channels"]);
 
+        Add("_inpaint", """"
+            def _inpaint(image, mask, telea, radius):
+                """Fills the mask's white pixels from their surroundings (Telea or Navier-Stokes); no other pixel changes."""
+                _require_same_size(image, "Image", mask, "Mask")
+                source = image if _channels(image) == 1 else _with_channels(image, 3)
+                return cv2.inpaint(source, mask, radius, cv2.INPAINT_TELEA if telea else cv2.INPAINT_NS)
+            """", ["_require_same_size", "_channels", "_with_channels"]);
+
+        Add("_inpaint_fsr", """"
+            def _inpaint_fsr(image, mask, best):
+                """Frequency selective reconstruction (xphoto) of the mask's white pixels; no other pixel changes."""
+                _require_same_size(image, "Image", mask, "Mask")
+                source = image if _channels(image) == 1 else _with_channels(image, 3)
+                # xphoto: white = KNOWN pixels, the result array is filled in place, and the known pixels come
+                # back changed by +-1 (floating point) - only the masked ones are taken from it.
+                rebuilt = np.zeros_like(source)
+                cv2.xphoto.inpaint(source, cv2.bitwise_not(mask), rebuilt,
+                                   cv2.xphoto.INPAINT_FSR_BEST if best else cv2.xphoto.INPAINT_FSR_FAST)
+                result = source.copy()
+                result[mask != 0] = rebuilt[mask != 0]
+                return result
+            """", ["_require_same_size", "_channels", "_with_channels"]);
+
         Add("_add_noise", """"
             def _add_noise(image, kind, sigma, seed):
                 """Gaussian, uniform or speckle noise from OpenCV's random generator, seeded as in the app."""

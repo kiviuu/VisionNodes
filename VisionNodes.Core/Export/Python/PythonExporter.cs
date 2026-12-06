@@ -1146,7 +1146,8 @@ public static class PythonExporter
             };
             notes.AddRange(_notes.Select(n => new PythonExportNote(n.Kind, n.Message,
                 offsets.TryGetValue(n.Code, out int offset) ? [(n.First + offset, n.Last + offset)] : [])));
-            if (_parts.Helpers.Any(h => h.Code.Contains("cv2.ximgproc") || h.Code.Contains("cv2.saliency") || h.Code.Contains("cv2.quality"))
+            if (_parts.Helpers.Any(h => h.Code.Contains("cv2.ximgproc") || h.Code.Contains("cv2.saliency") || h.Code.Contains("cv2.quality")
+                                             || h.Code.Contains("cv2.xphoto"))
                 || pipeline.Code.Lines.Concat(_functions.SelectMany(f => f.Code.Lines)).Any(l => l.Contains("cv2.ximgproc")))
             {
                 notes.Add(new PythonExportNote(PythonNoteKind.Info,
