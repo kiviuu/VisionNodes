@@ -325,6 +325,18 @@ internal static class PythonHelpers
                 return cv2.inpaint(source, mask, radius, cv2.INPAINT_TELEA if telea else cv2.INPAINT_NS)
             """", ["_require_same_size", "_channels", "_with_channels"]);
 
+        Add("_draw_mask", """"
+            def _draw_mask(image, strokes, invert):
+                """A hand-painted 0 / 255 mask of the image's size: per stroke, thick lines through its points, then a circle at each."""
+                mask = np.zeros(image.shape[:2], np.uint8)
+                for value, radius, points in strokes:
+                    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+                        cv2.line(mask, (x0, y0), (x1, y1), value, 2 * radius + 1)
+                    for x, y in points:
+                        cv2.circle(mask, (x, y), radius, value, -1)
+                return cv2.bitwise_not(mask) if invert else mask
+            """");
+
         Add("_inpaint_fsr", """"
             def _inpaint_fsr(image, mask, best):
                 """Frequency selective reconstruction (xphoto) of the mask's white pixels; no other pixel changes."""

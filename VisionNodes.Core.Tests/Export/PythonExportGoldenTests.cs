@@ -188,6 +188,10 @@ internal static class GoldenCases
         cases.Add(Special<FrequencyFilterNode>("high-pass-clip", n => { n.Pass = FrequencyPass.HighPass; n.Cutoff = 4; n.Scaling = ResultScaling.Clip; }));
         cases.Add(Special<FrequencyFilterNode>("low-pass-butterworth", n => { n.Shape = FilterShape.Butterworth; n.Cutoff = 5; n.Order = 1; }));
         cases.Add(Special<FrequencyFilterNode>("mask-in", n => n.Cutoff = 6, mask: true));
+        // Draw mask: paint, erase over it, a one-point dab; strokes over the image's edge; inverted.
+        cases.Add(Special<DrawMaskNode>("strokes", n => n.Strokes = "+3: 5,5 30,20 40,40; -2: 20,10 25,30 35,32; +1: 60,45"));
+        cases.Add(Special<DrawMaskNode>("over-the-edge-inverted", n => { n.Strokes = "+6: -5,10 70,10; -4: 32,-3 32,60"; n.Invert = true; }));
+        cases.Add(Special<DrawMaskNode>("mask-in", n => n.Strokes = "+8: 10,10 50,40", mask: true));
         cases.Add(Special<NotchFilterNode>("points", n => { n.Points = "40,20; 32,30"; n.Radius = 3; }));
         cases.Add(Special<NotchFilterNode>("points-gaussian", n => { n.Points = "10,5"; n.Shape = FilterShape.Gaussian; n.Radius = 2.5; }));
         cases.Add(Special<NotchFilterNode>("points-ideal", n => { n.Points = "0,0; 63,47"; n.Shape = FilterShape.Ideal; n.Radius = 4; }));

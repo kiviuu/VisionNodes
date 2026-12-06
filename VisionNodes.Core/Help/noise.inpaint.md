@@ -18,7 +18,7 @@ Load image ---------------------------------------------------------------> Inpa
 
 ## Tips
 - **Grow the mask a little** (Morphology, Dilate by 1-2 pixels): a thresholded mask usually misses the soft edge of a scratch or a letter, and that left-over halo is copied into the hole.
-- Where the mask comes from: **Threshold** for bright or dark damage, **Color threshold** for a coloured stamp, **Background subtraction** (Video / Camera: Moving objects) to remove passers-by, or a mask painted in another program and loaded with **Load image**.
+- Where the mask comes from: **Threshold** for bright or dark damage, **Color threshold** for a coloured stamp, **Background subtraction** (Video / Camera: Moving objects) to remove passers-by, **Draw mask** to paint it by hand right on the image.
 - While adjusting the graph keep FSR on Fast (or use Telea), switch to Best for the final batch run.
 - A colour image is filled in colour; transparency (BGRA) is dropped. A mask as the Image gives a gray result.
 - The exported Python script needs opencv-contrib-python for FSR (the xphoto module); Telea and Navier-Stokes work with plain opencv-python.

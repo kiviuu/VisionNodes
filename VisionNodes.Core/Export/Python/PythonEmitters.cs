@@ -577,6 +577,30 @@ internal static class PythonEmitters
     {
         static string Neighbours(Connectivity c) => c == Connectivity.Four ? "4" : "8";
 
+        Register<DrawMaskNode>((e, n) =>
+        {
+            IReadOnlyList<MaskStroke> strokes;
+            try
+            {
+                strokes = MaskStrokes.Parse(n.Strokes);
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            e.Use("_draw_mask");
+            // The strokes as data, one line each: (value, radius, points) - 255 paints, 0 erases.
+            string list = e.Temp($"{e.Out(DrawMaskNode.OutputPort)}_strokes");
+            e.Line($"{list} = [  # (255 = paint / 0 = erase, radius, points)");
+            foreach (MaskStroke stroke in strokes)
+            {
+                e.Line($"    ({(stroke.Erase ? 0 : 255)}, {Int(stroke.Radius)}, [{string.Join(", ", stroke.Points.Select(p => $"({Int(p.X)}, {Int(p.Y)})"))}]),");
+            }
+            e.Line("]");
+            Assign(e, DrawMaskNode.OutputPort, $"_draw_mask({e.In(DrawMaskNode.InputPort)}, {list}, invert={Bool(n.Invert)})");
+        });
+
         Register<KMeansNode>((e, n) =>
         {
             e.Use("_kmeans");

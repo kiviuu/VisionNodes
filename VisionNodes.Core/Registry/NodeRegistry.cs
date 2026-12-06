@@ -172,8 +172,13 @@ public sealed class NodeRegistry
                 parameters.FirstOrDefault(p => p.Name == pick.Points && p.ValueType == typeof(string))
                 ?? throw new InvalidOperationException($"{where}: '{pick.Points}' must be a string [Param] of the node.")),
             PickShape.Point => PickDescriptor.ForPoint(input, Coordinate(pick.X), Coordinate(pick.Y)),
-            _ => PickDescriptor.ForRectangle(input, Coordinate(pick.X), Coordinate(pick.Y),
-                Coordinate(pick.Width), Coordinate(pick.Height))
+            PickShape.Strokes => PickDescriptor.ForStrokes(input,
+                parameters.FirstOrDefault(p => p.Name == pick.Strokes && p.ValueType == typeof(string))
+                ?? throw new InvalidOperationException($"{where}: '{pick.Strokes}' must be a string [Param] of the node."),
+                Coordinate(pick.Brush)),
+            PickShape.Rectangle => PickDescriptor.ForRectangle(input, Coordinate(pick.X), Coordinate(pick.Y),
+                Coordinate(pick.Width), Coordinate(pick.Height)),
+            _ => throw new InvalidOperationException($"{where}: unknown shape {pick.Shape}.")
         };
         return descriptor.WithPorts(pick.Output, pick.Overlay);
     }

@@ -108,13 +108,14 @@ The list below is what already works in the app. It is kept up to date with ever
 
 ### Image processing
 
-* [x] 76 nodes in 17 categories (see [Available nodes](#available-nodes))
+* [x] 77 nodes in 17 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
 * [x] Background subtraction (MOG2 / KNN) on the Video and Camera nodes: moving objects as a mask and the learned background - the model sees every frame in order (warm-up in the editor, the batch reader, the camera's thread) while the batch still processes the frames in parallel; the same in the exported script
 * [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Frequency domain: FFT spectrum (magnitude and phase), low-, high-, band-pass and band-stop filters (ideal, Gaussian, Butterworth) with their transfer function shown, and a notch filter against periodic noise - its peaks clicked right on the spectrum
 * [x] Inpainting: scratches, text, wires or whole objects filled in from their surroundings - Telea and Navier-Stokes for thin damage, frequency selective reconstruction (FSR) for larger holes in a texture
+* [x] Draw mask: a mask painted by hand right on the preview (drag paints, Ctrl+drag erases, every stroke one undo step) - stored as strokes, so the exported script draws the identical mask
 * [x] Skeleton analysis: line ends and forks (crossing number) as ready-made Hit-or-miss patterns - e.g. the minutiae of a fingerprint
 * [x] Masks stay masks: geometry and filters keep binary masks binary
 * [x] YOLO models (experimental; ONNX, Ultralytics YOLOv8 / YOLO11 / YOLO26) run with OpenCV's DNN module: detection (boxes, classes, confidence) and instance segmentation (a mask per object) as an overlay, labels, a count and a table; image classification (a class and a confidence per picture, top-5 table) - in parallel in batch runs (the batch window warns once about a YOLO node without its model), the same in the exported script
@@ -183,6 +184,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] A large code editor (Open editor..., double-click or right-click > Edit code...): line numbers, colours, Python indentation, brackets that close themselves, search, the node's result live, the line of an error marked in red, with a jump to it
 * [x] The Python logo on every Python node; a name of its own (F2 / Rename...) for its header
 * [x] My Python nodes: Save as Python node... keeps a node (ports, code, variables) for later - in the palette under Scripting > My Python nodes, managed in Tools > My Python nodes (rename, update, delete)
+* [x] Packs of Python nodes (.vnnodes): Export selected... / Import... in Tools > My Python nodes - the import window shows every node's code and whether it is approved here, asks about taken names (keep both / replace), and approves nothing: unreviewed code runs only after you approve it in the node
 * [x] Isolated execution: a separate worker process with time, memory and output limits, no network, a guard inside Python
 * [x] The operating system's sandbox: Windows Low Integrity / AppContainer, Linux bubblewrap, macOS sandbox-exec
 * [x] Every Python node shows its isolation: a shield in the colour of the sandbox's strength, with what it protects
@@ -222,7 +224,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Thresholding** | Threshold, Otsu threshold, Adaptive threshold |
 | **Morphology** | Morphology (erode, dilate, open, close, gradient, top-hat, black-hat), Fill holes, Skeleton (thinning), Hit-or-miss |
 | **Geometry** | Crop, Resize, Flip / rotate 90, Rotate, Pad, Perspective |
-| **Segmentation** | Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency, YOLO segmentation (ONNX, experimental) |
+| **Segmentation** | Draw mask (painted by hand), Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency, YOLO segmentation (ONNX, experimental) |
 | **Detection** | Hough lines, Hough circles, Corners, Template matching, YOLO detector (ONNX, experimental) |
 | **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare, Evaluate segmentation, YOLO classifier (ONNX, experimental) |
 | **Scripting** | Python (experimental; your own code, e.g. scikit-image); My Python nodes (the ones you saved) |
@@ -358,7 +360,8 @@ Planned, in this order:
 * [x] Frequency domain: FFT spectrum, frequency filters, notch filter
 * [x] Background subtraction (MOG2 / KNN) for videos and the camera - moving objects as a mask
 * [x] Inpainting: fill scratches, text or removed objects from their surroundings
-* [ ] Python node packs: export chosen "My Python nodes" into one file and import them on another computer (the code is reviewed and approved on import, as everywhere)
+* [x] Python node packs: export chosen "My Python nodes" into one file and import them on another computer (the code is reviewed and approved before it runs, as everywhere)
+* [x] Draw mask: paint a mask by hand on the image (for inpainting and everything no threshold finds)
 * [ ] Code review and extensive manual testing before the first release
 * [ ] Release 1.0 with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 * [ ] Release 1.1: a command-line runner for saved projects (batch runs without the UI)
