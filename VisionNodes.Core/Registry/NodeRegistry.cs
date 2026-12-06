@@ -157,7 +157,16 @@ public sealed class NodeRegistry
             throw new InvalidOperationException($"{where}: the node has no input '{input}'.");
         }
 
-        return pick.Shape switch
+        if (pick.Output is { } output && node.Outputs.All(port => port.Id != output))
+        {
+            throw new InvalidOperationException($"{where}: the node has no output '{output}'.");
+        }
+        if (pick.Overlay is { } overlay && node.Outputs.FirstOrDefault(port => port.Id == overlay)?.Type != PortType.BinaryMask)
+        {
+            throw new InvalidOperationException($"{where}: the overlay '{overlay}' must be a mask output of the node.");
+        }
+
+        PickDescriptor descriptor = pick.Shape switch
         {
             PickShape.Points => PickDescriptor.ForPoints(input,
                 parameters.FirstOrDefault(p => p.Name == pick.Points && p.ValueType == typeof(string))
@@ -166,6 +175,7 @@ public sealed class NodeRegistry
             _ => PickDescriptor.ForRectangle(input, Coordinate(pick.X), Coordinate(pick.Y),
                 Coordinate(pick.Width), Coordinate(pick.Height))
         };
+        return descriptor.WithPorts(pick.Output, pick.Overlay);
     }
 
     private static void Validate(Type nodeType, PropertyInfo property, ParamAttribute param)

@@ -48,6 +48,20 @@ public sealed class PickDescriptor
     /// <summary>The input whose image the coordinates refer to.</summary>
     public string InputPortId { get; }
 
+    /// <summary>The node's own output to pick on instead of the input (PickOnImageAttribute.Output); null = the input.</summary>
+    public string? OutputPortId { get; private set; }
+
+    /// <summary>The node's own mask output drawn over the picked-on image (PickOnImageAttribute.Overlay); null = default.</summary>
+    public string? OverlayPortId { get; private set; }
+
+    /// <summary>Sets the two optional ports; only while the registry builds the descriptor.</summary>
+    internal PickDescriptor WithPorts(string? output, string? overlay)
+    {
+        OutputPortId = output;
+        OverlayPortId = overlay;
+        return this;
+    }
+
     /// <summary>Any number of points can be picked (Shift + click adds, Ctrl + click removes).</summary>
     public bool IsPointList => Shape == PickShape.Points;
 

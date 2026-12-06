@@ -89,4 +89,17 @@ public sealed class PickOnImageAttribute : Attribute
     /// Null = the node's first input.
     /// </summary>
     public string? Input { get; set; }
+
+    /// <summary>
+    /// Id of the node's OWN output to pick on, instead of an input - for coordinates that only make sense on
+    /// something the node computes (the notch filter's points lie on the spectrum, not on the photo). It must have
+    /// the input's size. Null = pick on the input.
+    /// </summary>
+    public string? Output { get; set; }
+
+    /// <summary>
+    /// Id of the node's own mask output drawn in orange over the picked-on image (and hit by Ctrl + click when
+    /// removing a point). Null = the node's previewed output, if that is a mask (Region growing, GrabCut).
+    /// </summary>
+    public string? Overlay { get; set; }
 }

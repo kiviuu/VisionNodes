@@ -108,10 +108,11 @@ The list below is what already works in the app. It is kept up to date with ever
 
 ### Image processing
 
-* [x] 72 nodes in 16 categories (see [Available nodes](#available-nodes))
+* [x] 75 nodes in 17 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
 * [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
+* [x] Frequency domain: FFT spectrum (magnitude and phase), low-, high-, band-pass and band-stop filters (ideal, Gaussian, Butterworth) with their transfer function shown, and a notch filter against periodic noise - its peaks clicked right on the spectrum
 * [x] Skeleton analysis: line ends and forks (crossing number) as ready-made Hit-or-miss patterns - e.g. the minutiae of a fingerprint
 * [x] Masks stay masks: geometry and filters keep binary masks binary
 * [x] YOLO models (experimental; ONNX, Ultralytics YOLOv8 / YOLO11 / YOLO26) run with OpenCV's DNN module: detection (boxes, classes, confidence) and instance segmentation (a mask per object) as an overlay, labels, a count and a table; image classification (a class and a confidence per picture, top-5 table) - in parallel in batch runs (the batch window warns once about a YOLO node without its model), the same in the exported script
@@ -213,6 +214,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Color** | Color space, Split channels, Merge channels, Color threshold |
 | **Arithmetic & logic** | Arithmetic, Mask logic, Invert, Apply mask |
 | **Filters** | Gaussian blur, Median blur, Bilateral filter, Convolution (kernel), Sharpen (unsharp mask) |
+| **Frequency domain** | FFT spectrum, Frequency filter, Notch filter |
 | **Noise** | Add noise, Salt & pepper, Denoise (non-local means) |
 | **Edges** | Sobel, Laplacian, Canny |
 | **Thresholding** | Threshold, Otsu threshold, Adaptive threshold |
@@ -344,17 +346,24 @@ VisionNodes/
 ## Known limitations
 
 * No installer or packaged release yet - the app is built from source.
-* No command-line runner yet: batch runs start from the app (the exported Python script can run without it).
+* No command-line runner yet (planned for 1.1): batch runs start from the app (the exported Python script can run without it).
 * Experimental nodes (Python, Camera, the YOLO nodes) and model training work, but may cause problems - their help pages say which. With a heavy graph the camera's live preview stutters; a lower frame rate keeps the editor responsive.
 
 ## Roadmap
 
+Planned, in this order:
+
+* [x] Frequency domain: FFT spectrum, frequency filters, notch filter
+* [ ] Background subtraction (MOG2 / KNN) for videos and the camera - moving objects as a mask
+* [ ] Inpainting: fill scratches, text or removed objects from their surroundings
+* [ ] Python node packs: export chosen "My Python nodes" into one file and import them on another computer (the code is reviewed and approved on import, as everywhere)
 * [ ] Code review and extensive manual testing before the first release
-* [ ] Releases with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
+* [ ] Release 1.0 with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
+* [ ] Release 1.1: a command-line runner for saved projects (batch runs without the UI)
 
 ### Under consideration
 
-* Command-line runner for saved projects (batch runs without the UI)
+* Plugins: node libraries in .NET (after 1.0, once the node API is stable)
 
 ## Third-party software
 

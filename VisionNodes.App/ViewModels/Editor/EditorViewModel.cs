@@ -1231,11 +1231,22 @@ public partial class EditorViewModel : ViewModelBase
         {
             return (PreviewSourceOf(node), null);
         }
-        Connection? feeding = _graph.GetInputConnection(node.Node.Id, pick.InputPortId);
-        OutputRef? image = feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
-        OutputRef? overlay = node.PreviewOutput is { } own && ActualType(own) == PortType.BinaryMask
-            ? own
-            : null;
+        // Picking on the node's OWN output (Notch filter: the spectrum) instead of its input, when it says so.
+        OutputRef? image;
+        if (pick.OutputPortId is { } ownImage)
+        {
+            image = new OutputRef(node.Node.Id, ownImage);
+        }
+        else
+        {
+            Connection? feeding = _graph.GetInputConnection(node.Node.Id, pick.InputPortId);
+            image = feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
+        }
+        OutputRef? overlay = pick.OverlayPortId is { } ownOverlay
+            ? new OutputRef(node.Node.Id, ownOverlay)
+            : node.PreviewOutput is { } own && ActualType(own) == PortType.BinaryMask
+                ? own
+                : null;
         return (image, overlay);
     }
 
@@ -1318,7 +1329,9 @@ public partial class EditorViewModel : ViewModelBase
             // Read BEFORE the await: by the time the report arrives, the selection may have changed.
             string previewName = ActivePick is null
                 ? SelectedNode?.Title ?? "Output"
-                : $"input of {SelectedNode?.Title}";
+                : ActivePick.OutputPortId is { } ownOutput
+                    ? $"{SelectedNode?.Node.Outputs.FirstOrDefault(p => p.Id == ownOutput)?.DisplayName.ToLowerInvariant()} of {SelectedNode?.Title}"
+                    : $"input of {SelectedNode?.Title}";
 
             // Always the MAIN graph, also while a group is open: the group's content gets its data from outside.
             using EvaluationReport? report = await _session.EvaluateAsync(_rootGraph, fullResolution);
