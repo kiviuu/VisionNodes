@@ -1,6 +1,19 @@
 using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
 
 namespace VisionNodes.Core.IO;
+
+/// <summary>A camera picture: the frame and - with background subtraction on - its moving objects and the background.</summary>
+/// <remarks>The caller owns all three Mats.</remarks>
+public sealed record CameraPicture(Mat Image, Mat? Moving, Mat? Background) : IDisposable
+{
+    public void Dispose()
+    {
+        Image.Dispose();
+        Moving?.Dispose();
+        Background?.Dispose();
+    }
+}
 
 /// <summary>
 /// Keeps a video source (a camera) open and always holds its NEWEST frame, read on its own thread.
@@ -20,6 +33,12 @@ namespace VisionNodes.Core.IO;
 /// The feed stops by itself when nobody asked for a frame for <see cref="IdleTimeout"/>: the camera's light goes
 /// off when the editor no longer shows it live, without the UI having to remember to close anything.
 /// </para>
+/// <para>
+/// Background subtraction (Camera node's Background) also runs on this thread: its model learns from every frame in
+/// order, and this thread is the one that sees them all - at the camera's rate, whatever the graph's speed. The
+/// settings come with the request; when they change, the model starts over. One model per camera: two Camera nodes
+/// of the same camera with different settings would keep restarting it (the last request wins).
+/// </para>
 /// </remarks>
 public sealed class CameraFeed : IDisposable
 {
@@ -32,6 +51,9 @@ public sealed class CameraFeed : IDisposable
 
     // Guarded by _gate.
     private Mat? _latest;
+    private Mat? _latestMoving, _latestBackground;
+    private BackgroundSettings? _latestSettings; // the model that computed _latestMoving (null: none)
+    private BackgroundSettings? _wantedSettings; // what the last request asked for
     private long _frameNumber;
     private string? _error;
     private bool _stopped;
@@ -78,11 +100,25 @@ public sealed class CameraFeed : IDisposable
     /// <exception cref="InvalidOperationException">No frame: the source cannot be opened or read, or the wait timed out.</exception>
     public Mat GetFrame(TimeSpan timeout, CancellationToken cancellationToken)
     {
+        // Without a model there is only the image: handed over as it is (the picture's own copy).
+        return GetPicture(timeout, null, cancellationToken).Image;
+    }
+
+    /// <summary>
+    /// Like <see cref="GetFrame"/>, with the moving objects and the background of <paramref name="background"/>'s
+    /// model (null or off: none). A new setting (re)starts the model and waits for its first frame.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No frame: the source cannot be opened or read, or the wait timed out.</exception>
+    public CameraPicture GetPicture(TimeSpan timeout, BackgroundSettings? background, CancellationToken cancellationToken)
+    {
         Interlocked.Exchange(ref _lastUsed, Environment.TickCount64);
         long deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+        BackgroundSettings? wanted = background is { IsOn: true } ? background : null;
         lock (_gate)
         {
-            while (_latest is null)
+            _wantedSettings = wanted;
+            // With a model: wait for a frame that model has seen. A source that ended gives its last frame as it is.
+            while (_latest is null || (wanted is not null && _latestSettings != wanted && !_stopped))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_stopped)
@@ -98,7 +134,9 @@ public sealed class CameraFeed : IDisposable
                 // cancellation is noticed quickly too.
                 Monitor.Wait(_gate, (int)Math.Min(left, 100));
             }
-            return _latest.Clone();
+            bool withModel = wanted is not null && _latestSettings == wanted;
+            return new CameraPicture(_latest.Clone(),
+                withModel ? _latestMoving?.Clone() : null, withModel ? _latestBackground?.Clone() : null);
         }
     }
 
@@ -181,6 +219,7 @@ public sealed class CameraFeed : IDisposable
     {
         VideoCapture? capture = null;
         Mat buffer = new();
+        BackgroundModel? model = null;
         string? recordingEnd = null;
         try
         {
@@ -213,14 +252,37 @@ public sealed class CameraFeed : IDisposable
                 }
                 failed = 0;
                 Record(buffer);
+                // The background model, outside the lock (it takes a few milliseconds): restarted when the wanted
+                // settings changed, dropped when nobody wants it any more.
+                BackgroundSettings? wanted;
+                lock (_gate)
+                {
+                    wanted = _wantedSettings;
+                }
+                if (model is not null && model.Settings != wanted)
+                {
+                    model.Dispose();
+                    model = null;
+                }
+                if (model is null && wanted is not null)
+                {
+                    model = new BackgroundModel(wanted);
+                }
+                Mat? moving = model?.Apply(buffer);
+                Mat? background = model?.Background();
                 lock (_gate)
                 {
                     if (_stopRequested)
                     {
+                        moving?.Dispose();
+                        background?.Dispose();
                         break; // Dispose already freed the latest frame: do not put a new one there
                     }
                     // Swap instead of copy: the new frame becomes the latest, the old one the next read buffer.
                     (_latest, buffer) = (buffer, _latest ?? new Mat());
+                    _latestMoving?.Dispose();
+                    _latestBackground?.Dispose();
+                    (_latestMoving, _latestBackground, _latestSettings) = (moving, background, model?.Settings);
                     _frameNumber++;
                     Monitor.PulseAll(_gate);
                 }
@@ -237,6 +299,7 @@ public sealed class CameraFeed : IDisposable
             StopRecording(recordingEnd); // the file is finished whatever ended the feed
             capture?.Dispose(); // releases the device (the camera's light goes off)
             buffer.Dispose();
+            model?.Dispose();
         }
     }
 
@@ -262,6 +325,9 @@ public sealed class CameraFeed : IDisposable
         {
             _latest?.Dispose();
             _latest = null;
+            _latestMoving?.Dispose();
+            _latestBackground?.Dispose();
+            (_latestMoving, _latestBackground, _latestSettings) = (null, null, null);
             _stopped = true;
         }
     }
@@ -286,10 +352,18 @@ public static class CameraFeeds
     /// <exception cref="InvalidOperationException">The camera cannot be opened or delivers nothing.</exception>
     public static Mat GetFrame(int device, Size requested, CancellationToken cancellationToken)
     {
+        return GetPicture(device, requested, null, cancellationToken).Image; // no model: the image is all there is
+    }
+
+    /// <summary>The newest picture of the camera, with the moving objects of <paramref name="background"/>'s model.</summary>
+    /// <exception cref="InvalidOperationException">The camera cannot be opened or delivers nothing.</exception>
+    public static CameraPicture GetPicture(int device, Size requested, BackgroundSettings? background,
+        CancellationToken cancellationToken)
+    {
         CameraFeed feed = Feed(device, requested);
         try
         {
-            return feed.GetFrame(OpenTimeout, cancellationToken);
+            return feed.GetPicture(OpenTimeout, background, cancellationToken);
         }
         catch (InvalidOperationException ex)
         {

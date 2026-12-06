@@ -33,15 +33,18 @@
                       default anyway; writing it out makes the intent obvious.)
                       IsSnapToTickEnabled + TickFrequency: whole numbers for int parameters, or the
                       parameter's own Step (0, 5, 10...).
+                      Value LAST: the bindings are applied in this order. A snapping slider that got its
+                      value while it still had the default range 0..100 snapped 150 to 100 - and wrote
+                      that back to the parameter (selecting a node changed it).
                     -->
-                    <Slider Value="{Binding SliderValue, Mode=TwoWay}"
-                            Minimum="{Binding SliderMinimum}" Maximum="{Binding SliderMaximum}"
-                            IsVisible="{Binding HasRange}"
+                    <Slider Minimum="{Binding SliderMinimum}" Maximum="{Binding SliderMaximum}"
                             IsSnapToTickEnabled="{Binding SnapToTicks}" TickFrequency="{Binding TickFrequency}"
+                            Value="{Binding SliderValue, Mode=TwoWay}"
+                            IsVisible="{Binding HasRange}"
                             Margin="0,0,8,0" />
                     <NumericUpDown Grid.Column="1" MinWidth="120"
-                                   Value="{Binding UpDownValue, Mode=TwoWay}"
                                    Minimum="{Binding UpDownMinimum}" Maximum="{Binding UpDownMaximum}"
+                                   Value="{Binding UpDownValue, Mode=TwoWay}"
                                    Increment="{Binding Increment}" FormatString="{Binding FormatString}" />
                 </Grid>
             </StackPanel>
@@ -130,9 +133,11 @@
                                     <TextBlock Text="{Binding Name}" FontSize="12" IsVisible="{Binding !IsBool}"
                                                FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
                                     <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsNumber}">
-                                        <Slider Value="{Binding Number, Mode=TwoWay}" Minimum="{Binding Minimum}"
-                                                Maximum="{Binding Maximum}" IsVisible="{Binding HasRange}"
-                                                IsSnapToTickEnabled="{Binding IsInteger}" TickFrequency="1" Margin="0,0,8,0" />
+                                        <!-- Range and snapping before Value: see the number parameter's slider above. -->
+                                        <Slider Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
+                                                IsSnapToTickEnabled="{Binding IsInteger}" TickFrequency="1"
+                                                Value="{Binding SliderNumber, Mode=TwoWay}" IsVisible="{Binding HasRange}"
+                                                Margin="0,0,8,0" />
                                         <NumericUpDown Grid.Column="1" MinWidth="110" Value="{Binding NumberBox, Mode=TwoWay}"
                                                        Increment="{Binding Increment}" FormatString="{Binding FormatString}" />
                                     </Grid>

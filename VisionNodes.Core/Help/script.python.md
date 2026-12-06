@@ -24,10 +24,16 @@ Python code can do anything your user account can. It runs isolated and only aft
 - Right-click a Python node > **Save as Python node...**: a name and a description, and the node - its ports, code, the values of its variables, colour order and time limit - is kept for good, in your own folder (like your own templates). The node on the canvas takes that name.
 - The palette lists the saved nodes under **Scripting > My Python nodes**: click to select, double-click or drag onto the canvas to insert - like any other node. The description is the tooltip.
 - Quick add (Space / Tab on the canvas, or a wire dropped on empty canvas) finds them too: by their name, their description, or "my python" for all of them. From a wire, only the saved nodes whose ports fit it are offered, and the new node gets connected.
-- **Tools > My Python nodes...** manages them: insert, **Edit name...** (name and description), **Update from selected node**, **Delete**, **Open folder** (to back them up or copy them to another computer - one `.vnpython` file per node).
+- **Tools > My Python nodes...** manages them: insert, **Edit name...** (name and description), **Update from selected node**, **Delete**, **Open folder** (one `.vnpython` file per node, to back them up), **Export selected...** / **Import...** (see below).
 - To change the code of a saved node: insert it, edit its code (and try it on your images), then Tools > My Python nodes > **Update from selected node** - or Save as Python node again under the same name, which replaces it.
 - An inserted node is a copy: changing the saved node later does not change nodes already in projects.
 - Approval stays: code you approved is approved in every copy (the approval belongs to the code's SHA-256). A `.vnpython` file someone else gave you is just code you have not approved yet - it is reviewed before it runs, as always.
+
+## Sharing them: packs (.vnnodes)
+- In **Tools > My Python nodes...** select the nodes (Ctrl+click or Shift+click for several) and click **Export selected...**: they are saved into one `.vnnodes` file - to move them to another computer, or give them to a colleague.
+- **Import...** reads such a file and shows every node in it before anything is saved: its ports, description, **its code** (unfold Code to read it) and whether exactly that code is already approved on this computer. Uncheck what you do not want.
+- A name you already have: **Keep both** imports it as "Name (2)", **Replace mine** overwrites yours. A node identical to one of yours starts unchecked.
+- **Importing approves nothing.** A node whose code was not approved here imports fine, but its code runs only after you insert it, read the code and click Approve in the node - like code in a project somebody sent you. Broken entries of a pack (no ports, a damaged file) are left out with a note; the rest still comes in.
 
 ## The code editor
 - **Open editor...** under the code (or a double-click on the node) opens a large editor: line numbers, colours, Python's indentation (Tab = 4 spaces, Shift+Tab back, a new block after a line ending with `:`), search with Ctrl+F.

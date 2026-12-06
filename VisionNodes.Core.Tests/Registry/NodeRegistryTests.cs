@@ -1,5 +1,6 @@
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Filters;
+using VisionNodes.Core.Nodes.Frequency;
 using VisionNodes.Core.Nodes.Segmentation;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Tests.Model;
@@ -146,6 +147,17 @@ internal sealed class PickWrongInputNode : PickTestNode;
 [PickOnImage(nameof(X))] // a point list must be a string parameter
 internal sealed class PickPointsNotTextNode : PickTestNode;
 
+[Node("test.pick-wrong-output", "Pick: wrong output")]
+[PickOnImage(nameof(X), nameof(X), Output = "spectrum")] // the node has no such output
+internal sealed class PickWrongOutputNode : PickTestNode;
+
+[Node("test.pick-overlay-not-mask", "Pick: overlay not a mask")]
+[PickOnImage(nameof(X), nameof(X), Overlay = "out")] // an overlay is drawn as a mask: an image output cannot be one
+internal sealed class PickOverlayNotMaskNode : PickTestNode
+{
+    public PickOverlayNotMaskNode() => AddOutput("out", "Out", PortType.Image);
+}
+
 public class NodeRegistryTests
 {
     [Fact]
@@ -158,6 +170,14 @@ public class NodeRegistryTests
         Assert.True(seeds.IsPointList);
         Assert.Equal([nameof(RegionGrowingNode.Seeds)], seeds.Parameters.Select(p => p.Name));
         Assert.Equal(RegionGrowingNode.InputPort, seeds.InputPortId); // default: the first input
+        Assert.Null(seeds.OutputPortId); // picked on the input image...
+        Assert.Null(seeds.OverlayPortId); // ...with the node's previewed mask over it
+
+        // The notch filter's points lie on its OWN spectrum, the removed spots drawn over it.
+        PickDescriptor notches = registry.GetDescriptorOf<NotchFilterNode>().Pick!;
+        Assert.True(notches.IsPointList);
+        Assert.Equal(NotchFilterNode.SpectrumPort, notches.OutputPortId);
+        Assert.Equal(NotchFilterNode.NotchesPort, notches.OverlayPortId);
 
         PickDescriptor box = registry.GetDescriptorOf<GrabCutNode>().Pick!;
         Assert.Equal(PickShape.Rectangle, box.Shape);
@@ -279,6 +299,8 @@ public class NodeRegistryTests
     [InlineData(typeof(PickWithoutInputNode))]
     [InlineData(typeof(PickWrongInputNode))]
     [InlineData(typeof(PickPointsNotTextNode))]
+    [InlineData(typeof(PickWrongOutputNode))]
+    [InlineData(typeof(PickOverlayNotMaskNode))]
     public void InvalidNodeClasses_AreRejectedAtRegistration(Type nodeType)
     {
         Assert.Throws<InvalidOperationException>(() => NodeRegistry.FromTypes([nodeType]));

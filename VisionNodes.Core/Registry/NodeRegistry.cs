@@ -157,15 +157,30 @@ public sealed class NodeRegistry
             throw new InvalidOperationException($"{where}: the node has no input '{input}'.");
         }
 
-        return pick.Shape switch
+        if (pick.Output is { } output && node.Outputs.All(port => port.Id != output))
+        {
+            throw new InvalidOperationException($"{where}: the node has no output '{output}'.");
+        }
+        if (pick.Overlay is { } overlay && node.Outputs.FirstOrDefault(port => port.Id == overlay)?.Type != PortType.BinaryMask)
+        {
+            throw new InvalidOperationException($"{where}: the overlay '{overlay}' must be a mask output of the node.");
+        }
+
+        PickDescriptor descriptor = pick.Shape switch
         {
             PickShape.Points => PickDescriptor.ForPoints(input,
                 parameters.FirstOrDefault(p => p.Name == pick.Points && p.ValueType == typeof(string))
                 ?? throw new InvalidOperationException($"{where}: '{pick.Points}' must be a string [Param] of the node.")),
             PickShape.Point => PickDescriptor.ForPoint(input, Coordinate(pick.X), Coordinate(pick.Y)),
-            _ => PickDescriptor.ForRectangle(input, Coordinate(pick.X), Coordinate(pick.Y),
-                Coordinate(pick.Width), Coordinate(pick.Height))
+            PickShape.Strokes => PickDescriptor.ForStrokes(input,
+                parameters.FirstOrDefault(p => p.Name == pick.Strokes && p.ValueType == typeof(string))
+                ?? throw new InvalidOperationException($"{where}: '{pick.Strokes}' must be a string [Param] of the node."),
+                Coordinate(pick.Brush)),
+            PickShape.Rectangle => PickDescriptor.ForRectangle(input, Coordinate(pick.X), Coordinate(pick.Y),
+                Coordinate(pick.Width), Coordinate(pick.Height)),
+            _ => throw new InvalidOperationException($"{where}: unknown shape {pick.Shape}.")
         };
+        return descriptor.WithPorts(pick.Output, pick.Overlay);
     }
 
     private static void Validate(Type nodeType, PropertyInfo property, ParamAttribute param)

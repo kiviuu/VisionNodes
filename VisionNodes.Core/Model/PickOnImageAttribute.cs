@@ -13,7 +13,13 @@ public enum PickShape
     Points,
 
     /// <summary>A box, in four int parameters: a drag from one corner to the other.</summary>
-    Rectangle
+    Rectangle,
+
+    /// <summary>
+    /// Brush strokes, painted by dragging (Ctrl + drag erases), in one string parameter (see MaskStrokes), with the
+    /// brush radius for new strokes in an int parameter. Draw mask.
+    /// </summary>
+    Strokes
 }
 
 /// <summary>
@@ -67,7 +73,26 @@ public sealed class PickOnImageAttribute : Attribute
         Height = height;
     }
 
+    /// <summary>
+    /// Brush strokes (<paramref name="shape"/> must be <see cref="PickShape.Strokes"/>): painted into the string
+    /// parameter <paramref name="strokes"/>, with the radius of the next stroke in the int parameter
+    /// <paramref name="brush"/>. A shape argument of its own, as two strings would be the point constructor.
+    /// </summary>
+    public PickOnImageAttribute(PickShape shape, string strokes, string brush)
+    {
+        Shape = shape;
+        Strokes = strokes;
+        Brush = brush;
+    }
+
     public PickShape Shape { get; }
+
+    /// <summary>Strokes only: name of the string parameter holding them (see MaskStrokes).</summary>
+    public string? Strokes { get; }
+
+    /// <summary>Strokes only: name of the int parameter with the brush radius for new strokes.</summary>
+    public string? Brush { get; }
+
 
     /// <summary>Points only: name of the string parameter holding them (see PointListText).</summary>
     public string? Points { get; }
@@ -89,4 +114,17 @@ public sealed class PickOnImageAttribute : Attribute
     /// Null = the node's first input.
     /// </summary>
     public string? Input { get; set; }
+
+    /// <summary>
+    /// Id of the node's OWN output to pick on, instead of an input - for coordinates that only make sense on
+    /// something the node computes (the notch filter's points lie on the spectrum, not on the photo). It must have
+    /// the input's size. Null = pick on the input.
+    /// </summary>
+    public string? Output { get; set; }
+
+    /// <summary>
+    /// Id of the node's own mask output drawn in orange over the picked-on image (and hit by Ctrl + click when
+    /// removing a point). Null = the node's previewed output, if that is a mask (Region growing, GrabCut).
+    /// </summary>
+    public string? Overlay { get; set; }
 }

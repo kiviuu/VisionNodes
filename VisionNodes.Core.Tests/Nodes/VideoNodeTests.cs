@@ -1,4 +1,5 @@
 using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Batch;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.Export.Python;
@@ -280,5 +281,104 @@ public sealed class VideoNodeTests : IDisposable
             Assert.Equal(0, Cv2.Norm(app[i], python[i], NormTypes.INF));
         }
         app.Concat(python).ToList().ForEach(f => f.Dispose());
+    }
+    // ---- background subtraction (MOG2 / KNN) ----
+
+    private static EvaluationCache EvaluateGraph(Graph graph) => GraphEvaluator.Evaluate(graph);
+
+    [Theory]
+    [InlineData(BackgroundMethod.Mog2)]
+    [InlineData(BackgroundMethod.Knn)]
+    public void Preview_WithBackground_FindsTheMovingSquare(BackgroundMethod method)
+    {
+        // Frame 20 after a warm-up of 20 frames: the square (x 20..39) has just moved there; its front edge was never
+        // seen there before, the far right never had the square at all.
+        var graph = new Graph();
+        VideoNode video = graph.AddNode(new VideoNode { FilePath = _video, PreviewFrame = 20, Background = method, WarmUp = 20 });
+        using EvaluationCache cache = EvaluateGraph(graph);
+        Assert.True(cache.GetOutcome(video.Id)!.Status == NodeStatus.Succeeded, cache.GetOutcome(video.Id)!.Message);
+
+        Mat moving = cache.GetImage(video.Id, VideoNode.MovingPort)!;
+        Assert.Equal(MatType.CV_8UC1, moving.Type());
+        Assert.Equal(255, moving.At<byte>(24, 38)); // the front edge of the square
+        Assert.Equal(0, moving.At<byte>(24, 55)); // never anything there
+        int count = Cv2.CountNonZero(moving);
+        Assert.InRange(count, 20, 64 * 48 / 2); // something moves, not everything
+        using var values = new Mat();
+        Cv2.InRange(moving, Scalar.All(1), Scalar.All(254), values);
+        Assert.Equal(0, Cv2.CountNonZero(values)); // a clean mask: 0 or 255, no shadow gray
+
+        Mat background = cache.GetImage(video.Id, VideoNode.BackgroundPort)!;
+        Assert.Equal(new Size(64, 48), background.Size());
+        Assert.True(background.At<Vec3b>(24, 55).Item0 < 100); // the dark background, where the square never was
+    }
+
+    [Fact]
+    public void Background_None_GivesNothingThere_AndTheNextNodeSaysWhy()
+    {
+        var graph = new Graph();
+        VideoNode video = graph.AddNode(new VideoNode { FilePath = _video, PreviewFrame = 5 });
+        var invert = graph.AddNode(new VisionNodes.Core.Nodes.Arithmetic.InvertNode());
+        Assert.True(graph.Connect(video.Id, VideoNode.MovingPort, invert.Id, invert.Inputs[0].Id).IsSuccess);
+        using EvaluationCache cache = EvaluateGraph(graph);
+
+        Assert.Equal(NodeStatus.Succeeded, cache.GetOutcome(video.Id)!.Status);
+        Assert.Null(cache.GetImage(video.Id, VideoNode.MovingPort));
+        Assert.Contains("Background: None", cache.GetOutcome(invert.Id)!.Message);
+    }
+
+    private Graph MovingPipeline(BackgroundMethod method, out VideoNode video, out OutputNode output)
+    {
+        var graph = new Graph();
+        video = graph.AddNode(new VideoNode { FilePath = _video, Step = 3, First = 12, Background = method, WarmUp = 10, History = 50 });
+        output = graph.AddNode(new OutputNode { Folder = Path.Combine(_folder, "out-" + method), FileName = "{name}" });
+        Assert.True(graph.Connect(video.Id, VideoNode.MovingPort, output.Id, OutputNode.InputPort).IsSuccess);
+        return graph;
+    }
+
+    [Fact]
+    public async Task Batch_WithBackground_LearnsFromEveryFrame_AndItsFirstFrameIsThePreviews()
+    {
+        Graph graph = MovingPipeline(BackgroundMethod.Mog2, out VideoNode video, out OutputNode output);
+        BatchPlan plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error)!;
+        Assert.Null(error);
+
+        BatchSummary summary = await BatchRunner.RunAsync(plan, new BatchOptions { MaxParallelism = 3 });
+        Assert.Equal(plan.Items.Count, summary.Succeeded);
+
+        // The first wanted frame has the same history in both: the Warm-up frames before it.
+        video.PreviewFrame = 12;
+        using EvaluationCache cache = EvaluateGraph(graph);
+        using Mat saved = Cv2.ImRead(Path.Combine(output.Folder!, "clip_12.png"), ImreadModes.Grayscale);
+        Assert.Equal(0, Cv2.Norm(cache.GetImage(video.Id, VideoNode.MovingPort)!, saved, NormTypes.L1));
+        // Later frames: the square is found at its new place (the model has learned the frames Step skipped).
+        using Mat later = Cv2.ImRead(Path.Combine(output.Folder!, "clip_27.png"), ImreadModes.Grayscale);
+        Assert.Equal(255, later.At<byte>(24, 45)); // frame 27: the square's front edge at x 46
+    }
+
+    [PythonTheory]
+    [InlineData(BackgroundMethod.Mog2)]
+    [InlineData(BackgroundMethod.Knn)]
+    public async Task ExportedScript_SubtractsTheBackground_LikeTheAppsBatch(BackgroundMethod method)
+    {
+        Graph graph = MovingPipeline(method, out _, out _);
+        BatchPlan plan = BatchPlan.TryCreate(graph.CreateSnapshot(), out _)!;
+        await BatchRunner.RunAsync(plan);
+
+        string script = Path.Combine(_folder, $"pipeline-{method}.py");
+        File.WriteAllText(script, PythonExporter.Export(graph, graph, [], NodeRegistry.CreateDefault()).Code);
+        string results = Path.Combine(_folder, "python-" + method);
+        (int exit, string printed) = PythonEnvironment.Run(PythonEnvironment.Executable!, [script, _video, "-o", results],
+            TimeSpan.FromMinutes(2));
+
+        Assert.True(exit == 0, printed);
+        foreach (BatchItem item in plan.Items)
+        {
+            string name = Path.GetFileName(item.OutputPath);
+            using Mat app = Cv2.ImRead(item.OutputPath, ImreadModes.Unchanged);
+            using Mat python = Cv2.ImRead(Path.Combine(results, name), ImreadModes.Unchanged);
+            Assert.False(python.Empty(), $"The script did not write {name}.\n{printed}");
+            Assert.Equal(0, Cv2.Norm(app, python, NormTypes.L1));
+        }
     }
 }

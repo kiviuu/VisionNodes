@@ -371,6 +371,7 @@
                                                   PickMode="{Binding Editor.PreviewPickMode}"
                                                   Markers="{Binding Editor.PickMarkers}"
                                                   PickCommand="{Binding Editor.PickOnPreviewCommand}"
+                                                  BrushRadius="{Binding Editor.PickBrushRadius}"
                                                   ToolTip.Tip="{Binding Editor.PreviewHint}"
                                                   IsVisible="{Binding !Editor.IsTableShown}" />
                             <!--

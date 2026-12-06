@@ -20,7 +20,10 @@ public enum ImagePickMode
     Point,
 
     /// <summary>A drag picks a rectangle.</summary>
-    Rectangle
+    Rectangle,
+
+    /// <summary>A drag paints a brush stroke (Ctrl + drag: erases); <see cref="ImageViewer.BrushRadius"/> is its size.</summary>
+    Paint
 }
 
 /// <summary>What a pick does with what is already picked - chosen by the keys held at the click.</summary>
@@ -41,8 +44,9 @@ public enum PickAction
 
 /// <summary>What the user picked in an <see cref="ImageViewer"/>: the parameter of its PickCommand.</summary>
 /// <param name="Region">In image pixels; a point has size 0.</param>
-/// <param name="Action">Replace, add or remove (see <see cref="PickAction"/>).</param>
-public readonly record struct ImagePick(PixelRect Region, PickAction Action);
+/// <param name="Action">Replace, add or remove (see <see cref="PickAction"/>); painting: Add = paint, Remove = erase.</param>
+/// <param name="Path">Painting only: every image pixel the mouse went through, in order - also beyond the image's edge.</param>
+public readonly record struct ImagePick(PixelRect Region, PickAction Action, IReadOnlyList<PixelPoint>? Path = null);
 
 /// <summary>
 /// Shows a bitmap that can be zoomed (mouse wheel, around the cursor) and panned (drag with the left,
@@ -127,6 +131,14 @@ public sealed class ImageViewer : Control
     public static readonly StyledProperty<ICommand?> PickCommandProperty =
         AvaloniaProperty.Register<ImageViewer, ICommand?>(nameof(PickCommand));
 
+    /// <summary>Paint mode: the brush radius in IMAGE pixels (the circle under the mouse grows with the zoom).</summary>
+    public static readonly StyledProperty<int> BrushRadiusProperty =
+        AvaloniaProperty.Register<ImageViewer, int>(nameof(BrushRadius), 1);
+
+    // The stroke being painted: translucent, so the image stays visible under it; the eraser in dark grey.
+    private static readonly ImmutableSolidColorBrush PaintBrush = new(Color.FromArgb(150, 255, 150, 0));
+    private static readonly ImmutableSolidColorBrush EraseBrush = new(Color.FromArgb(150, 40, 40, 40));
+
     /// <summary>
     /// Image coordinates of the pixel under the mouse, null when the mouse is not over the image.
     /// </summary>
@@ -154,12 +166,13 @@ public sealed class ImageViewer : Control
     private PixelPoint? _pickStart;    // where the left button went down while picking; null = no pick in progress
     private PixelPoint _pickCurrent;   // where the mouse is during that pick (clamped to the image)
     private PickAction _pickAction;    // decided by the keys held when the pick started
+    private List<PixelPoint>? _strokePath; // Paint: the pixels of the stroke in progress; null = not painting
     private readonly TouchpadScrollDetector _touchpad = new(); // two fingers (pan) or a mouse wheel (zoom)?
 
     static ImageViewer()
     {
         AffectsRender<ImageViewer>(SourceProperty, OverlayProperty, BackgroundProperty, PickModeProperty, MarkersProperty,
-            WipeFractionProperty);
+            WipeFractionProperty, BrushRadiusProperty);
     }
 
     public ImageViewer()
@@ -218,6 +231,12 @@ public sealed class ImageViewer : Control
     {
         get => GetValue(PickCommandProperty);
         set => SetValue(PickCommandProperty, value);
+    }
+
+    public int BrushRadius
+    {
+        get => GetValue(BrushRadiusProperty);
+        set => SetValue(BrushRadiusProperty, value);
     }
 
     public PixelPoint? HoveredPixel
@@ -328,6 +347,11 @@ public sealed class ImageViewer : Control
         {
             return;
         }
+        if (PickMode == ImagePickMode.Paint)
+        {
+            DrawPaint(context, corner);
+            return;
+        }
         bool showExisting = _pickStart is null || _pickAction != PickAction.Replace;
         if (showExisting && Markers is { } markers)
         {
@@ -369,6 +393,55 @@ public sealed class ImageViewer : Control
         }
     }
 
+    /// <summary>
+    /// Paint mode: the stroke in progress (until the node has drawn it into its mask, after the release) and the brush
+    /// - a circle of the brush's size on the IMAGE around the mouse, so you see what a stroke will cover.
+    /// </summary>
+    private void DrawPaint(DrawingContext context, Point corner)
+    {
+        // The middle of an image pixel in control units: strokes go through pixel centres, like OpenCV's.
+        Point Centre(PixelPoint p) => new(corner.X + (p.X + 0.5) * _zoom, corner.Y + (p.Y + 0.5) * _zoom);
+        double width = (2 * Math.Max(1, BrushRadius) + 1) * _zoom;
+
+        if (_strokePath is { Count: > 0 } path)
+        {
+            IBrush brush = _pickAction == PickAction.Remove ? EraseBrush : PaintBrush;
+            if (path.Count == 1)
+            {
+                context.DrawEllipse(brush, null, Centre(path[0]), width / 2, width / 2);
+            }
+            else
+            {
+                // One geometry with round caps and joins: what a round brush leaves, without darker overlaps.
+                var geometry = new StreamGeometry();
+                using (StreamGeometryContext figure = geometry.Open())
+                {
+                    figure.BeginFigure(Centre(path[0]), isFilled: false);
+                    for (int i = 1; i < path.Count; i++)
+                    {
+                        figure.LineTo(Centre(path[i]));
+                    }
+                    figure.EndFigure(isClosed: false);
+                }
+                context.DrawGeometry(null, new Pen(brush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), geometry);
+            }
+        }
+
+        if (_lastPointer is { } mouse && Source is not null)
+        {
+            // The two-tone marker style: visible on dark and on bright images.
+            context.DrawEllipse(null, MarkerShadow, mouse, width / 2, width / 2);
+            context.DrawEllipse(null, MarkerLine, mouse, width / 2, width / 2);
+        }
+    }
+
+    /// <summary>The image pixel under a point of the control - also outside the image (painting over the edge).</summary>
+    private PixelPoint ImageCoordinateAt(Point position)
+    {
+        Point corner = SnappedCorner();
+        return new PixelPoint((int)Math.Floor((position.X - corner.X) / _zoom), (int)Math.Floor((position.Y - corner.Y) / _zoom));
+    }
+
     /// <summary>What a pick from <paramref name="start"/> to the current mouse position gives.</summary>
     private PixelRect DraggedRegion(PixelPoint start)
     {
@@ -394,6 +467,7 @@ public sealed class ImageViewer : Control
         if (change.Property == PickModeProperty)
         {
             _pickStart = null; // a pick in progress belonged to the old mode
+            _strokePath = null;
             UpdateCursor();
             return;
         }
@@ -479,9 +553,22 @@ public sealed class ImageViewer : Control
             return;
         }
 
-        if (e.ClickCount == 2 && buttons.IsLeftButtonPressed)
+        if (e.ClickCount == 2 && buttons.IsLeftButtonPressed && PickMode != ImagePickMode.Paint)
         {
-            ZoomToFit();
+            ZoomToFit(); // not while painting: two quick dabs are two dabs
+        }
+        else if (buttons.IsLeftButtonPressed && PickMode == ImagePickMode.Paint)
+        {
+            // A stroke may start a little beside the image (to paint up to its edge); only far away it is ignored.
+            PixelPoint pixel = ImageCoordinateAt(e.GetPosition(this));
+            int reach = Math.Max(1, BrushRadius);
+            if (pixel.X >= -reach && pixel.Y >= -reach && pixel.X < _imageSize.Width + reach && pixel.Y < _imageSize.Height + reach)
+            {
+                _strokePath = [pixel];
+                _pickAction = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 ? PickAction.Remove : PickAction.Add;
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+            }
         }
         else if (buttons.IsLeftButtonPressed && PickMode != ImagePickMode.None)
         {
@@ -518,12 +605,25 @@ public sealed class ImageViewer : Control
         Point position = e.GetPosition(this);
         _lastPointer = position;
 
-        if (_pickStart is not null)
+        if (_strokePath is { } stroke)
+        {
+            PixelPoint pixel = ImageCoordinateAt(position);
+            if (pixel != stroke[^1])
+            {
+                stroke.Add(pixel);
+            }
+            InvalidateVisual();
+        }
+        else if (_pickStart is not null)
         {
             // Beyond the image edge the pick sticks to the nearest edge pixel: dragging a box "to the end"
             // of the image does not need pixel-perfect aim.
             _pickCurrent = ImagePixelAt(position, clamp: true)!.Value;
             InvalidateVisual();
+        }
+        else if (PickMode == ImagePickMode.Paint && _dragStart is null)
+        {
+            InvalidateVisual(); // the brush circle follows the mouse
         }
         else if (_dragStart is { } start)
         {
@@ -539,7 +639,20 @@ public sealed class ImageViewer : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_pickStart is { } start && e.InitialPressMouseButton == MouseButton.Left)
+        if (_strokePath is { } stroke && e.InitialPressMouseButton == MouseButton.Left)
+        {
+            // Not kept on screen: the node's new mask follows within moments, and a stroke left drawn here would hide
+            // whether it was taken. Cleared BEFORE releasing the capture, which would otherwise cancel it.
+            _strokePath = null;
+            e.Pointer.Capture(null);
+            InvalidateVisual();
+            var pick = new ImagePick(default, _pickAction, stroke);
+            if (PickCommand is { } command && command.CanExecute(pick))
+            {
+                command.Execute(pick);
+            }
+        }
+        else if (_pickStart is { } start && e.InitialPressMouseButton == MouseButton.Left)
         {
             PixelRect region = DraggedRegion(start);
             // Cleared BEFORE releasing the capture: releasing raises OnPointerCaptureLost, which treats a
@@ -567,9 +680,10 @@ public sealed class ImageViewer : Control
     {
         base.OnPointerCaptureLost(e);
         _dragStart = null;
-        if (_pickStart is not null) // lost in the middle of a pick (e.g. another window took the mouse): cancel
+        if (_pickStart is not null || _strokePath is not null) // lost in the middle of a pick (another window took the mouse): cancel
         {
             _pickStart = null;
+            _strokePath = null;
             InvalidateVisual();
         }
         UpdateCursor();
@@ -578,10 +692,14 @@ public sealed class ImageViewer : Control
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        if (_dragStart is null && _pickStart is null) // during a drag the mouse may leave without "leaving"
+        if (_dragStart is null && _pickStart is null && _strokePath is null) // during a drag the mouse may leave without "leaving"
         {
             _lastPointer = null;
             HoveredPixel = null;
+            if (PickMode == ImagePickMode.Paint)
+            {
+                InvalidateVisual(); // no brush circle left behind at the edge
+            }
         }
     }
 

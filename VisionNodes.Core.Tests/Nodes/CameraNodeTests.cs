@@ -1,4 +1,5 @@
 using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Batch;
 using VisionNodes.Core.Export.Python;
 using VisionNodes.Core.IO;
@@ -58,6 +59,33 @@ public sealed class CameraNodeTests : IDisposable
         Assert.True(feed.FrameNumber >= 15); // read through the whole clip (MJPEG: every frame decodes)
         Assert.True(last.At<Vec3b>(0, 0).Item0 >= 150);
         Assert.NotSame(first, last);
+    }
+
+    [Fact]
+    public void Feed_WithBackground_GivesEachPictureItsMovingObjects()
+    {
+        // The source opens only after the request is in, so the model sees the clip from its first frame (a file is
+        // read in a blink; a real camera would not be that fast).
+        using var opened = new ManualResetEventSlim();
+        using var feed = new CameraFeed(() =>
+        {
+            opened.Wait(TimeSpan.FromSeconds(10));
+            return new VideoCapture(_video);
+        }, TimeSpan.FromSeconds(5));
+        var settings = new BackgroundSettings(BackgroundMethod.Mog2, 50, 0, ShadowHandling.Ignored);
+        Task<CameraPicture> request = Task.Run(() => feed.GetPicture(TimeSpan.FromSeconds(10), settings, CancellationToken.None));
+        Thread.Sleep(200); // the request has set what it wants before the first frame arrives
+        opened.Set();
+
+        using CameraPicture picture = request.Result;
+        Assert.NotNull(picture.Moving);
+        Assert.NotNull(picture.Background);
+        Assert.Equal(picture.Image.Size(), picture.Moving!.Size());
+        Assert.Equal(MatType.CV_8UC1, picture.Moving.Type());
+
+        // Without background subtraction there is no mask - and the feed drops its model.
+        using CameraPicture plain = feed.GetPicture(TimeSpan.FromSeconds(10), null, CancellationToken.None);
+        Assert.Null(plain.Moving);
     }
 
     [Fact]

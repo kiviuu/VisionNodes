@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
+using VisionNodes.Core.Nodes.Scripting;
 
 namespace VisionNodes.App.Views;
 
@@ -14,6 +18,30 @@ public partial class PythonNodeManagerWindow : Window
     public PythonNodeManagerWindow()
     {
         InitializeComponent();
+    }
+
+    /// <summary>
+    /// The pack dialogs belong to THIS window (it is modal over the main one): the ViewModel gets them now, through
+    /// its small interfaces, instead of knowing windows.
+    /// </summary>
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        if (DataContext is PythonNodeManagerViewModel manager)
+        {
+            manager.Files = new FileDialogService(this);
+            manager.ShowImport = import => new PythonNodeImportWindow { DataContext = import }.ShowDialog<bool>(this);
+        }
+    }
+
+    /// <summary>Exports the nodes selected in the list (the ListBox knows the multi-selection, the ViewModel one item).</summary>
+    private async void OnExport(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is PythonNodeManagerViewModel manager)
+        {
+            List<SavedPythonNode> nodes = NodeList.SelectedItems?.OfType<SavedPythonNode>().ToList() ?? [];
+            await manager.ExportAsync(nodes);
+        }
     }
 
     /// <summary>A double-click on a saved node inserts it, like the Insert button.</summary>

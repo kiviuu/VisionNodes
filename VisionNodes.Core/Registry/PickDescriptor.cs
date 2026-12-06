@@ -43,17 +43,51 @@ public sealed class PickDescriptor
         ParameterDescriptor width, ParameterDescriptor height) =>
         new(PickShape.Rectangle, input, null, x, y, width, height);
 
+    internal static PickDescriptor ForStrokes(string input, ParameterDescriptor strokes, ParameterDescriptor brush) =>
+        new(PickShape.Strokes, input, strokes, null, null, null, null) { _brush = brush };
+
+    private ParameterDescriptor? _brush;
+
+    /// <summary>Strokes: the radius the next stroke gets (the brush circle under the mouse); 0 for other shapes.</summary>
+    public int BrushRadius(Node node) => _brush is null ? 0 : (int)_brush.GetValue(node)!;
+
+    /// <summary>Strokes: adds one painted / erased stroke at the end of the node's strokes (through the setter).</summary>
+    /// <exception cref="InvalidOperationException">Not a strokes pick.</exception>
+    public void AddStroke(Node node, MaskStroke stroke)
+    {
+        if (Shape != PickShape.Strokes)
+        {
+            throw new InvalidOperationException($"A {Shape} pick holds no strokes.");
+        }
+        _points!.SetValue(node, MaskStrokes.Append((string?)_points.GetValue(node), stroke));
+    }
+
     public PickShape Shape { get; }
+
 
     /// <summary>The input whose image the coordinates refer to.</summary>
     public string InputPortId { get; }
+
+    /// <summary>The node's own output to pick on instead of the input (PickOnImageAttribute.Output); null = the input.</summary>
+    public string? OutputPortId { get; private set; }
+
+    /// <summary>The node's own mask output drawn over the picked-on image (PickOnImageAttribute.Overlay); null = default.</summary>
+    public string? OverlayPortId { get; private set; }
+
+    /// <summary>Sets the two optional ports; only while the registry builds the descriptor.</summary>
+    internal PickDescriptor WithPorts(string? output, string? overlay)
+    {
+        OutputPortId = output;
+        OverlayPortId = overlay;
+        return this;
+    }
 
     /// <summary>Any number of points can be picked (Shift + click adds, Ctrl + click removes).</summary>
     public bool IsPointList => Shape == PickShape.Points;
 
     /// <summary>The parameters that hold the pick, in order (e.g. for tests and tooltips).</summary>
     public IEnumerable<ParameterDescriptor> Parameters =>
-        new[] { _points, _x, _y, _width, _height }.OfType<ParameterDescriptor>();
+        new[] { _points, _brush, _x, _y, _width, _height }.OfType<ParameterDescriptor>();
 
     /// <summary>
     /// The node's current pick: one region for a point or a rectangle, 0..n points for a list. Points the user
@@ -61,6 +95,10 @@ public sealed class PickDescriptor
     /// </summary>
     public IReadOnlyList<PickRegion> Read(Node node)
     {
+        if (Shape == PickShape.Strokes)
+        {
+            return []; // nothing to mark: the painted mask itself is shown over the image
+        }
         if (_points is not null)
         {
             try
@@ -90,6 +128,10 @@ public sealed class PickDescriptor
     public void Write(Node node, IReadOnlyList<PickRegion> regions)
     {
         ArgumentNullException.ThrowIfNull(regions);
+        if (Shape == PickShape.Strokes)
+        {
+            throw new InvalidOperationException("Strokes are added one by one (AddStroke), not written as regions.");
+        }
         if (_points is not null)
         {
             _points.SetValue(node, PointListText.Format(regions.Select(r => (r.X, r.Y))));

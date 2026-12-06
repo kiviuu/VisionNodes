@@ -1,0 +1,71 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.PythonNodeImportWindow"
+        x:DataType="vm:PythonNodeImportViewModel"
+        Title="Import Python nodes"
+        Width="720" Height="620" MinWidth="520" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"
+                   Text="{Binding FileName, StringFormat='From {0}'}" />
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Opacity="0.75" FontSize="12" Margin="0,0,0,10"
+                   Text="A pack is code from somebody else. Importing it only saves the nodes in My Python nodes - it approves nothing: code that was not approved on this computer runs only after you read and approve it in the node." />
+
+        <!-- Buttons, the review note and the left-out nodes at the bottom. -->
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+            <TextBlock Text="{Binding Warnings}" IsVisible="{Binding HasWarnings}" TextWrapping="Wrap" FontSize="12"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" Click="OnCancel" Margin="8,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="{Binding ImportText}" IsDefault="True"
+                        IsEnabled="{Binding CanImport}" Click="OnImport" Classes="accent" />
+                <TextBlock Text="{Binding ReviewNote}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Opacity="0.8" />
+            </DockPanel>
+        </StackPanel>
+
+        <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PythonNodeImportItem">
+                        <Border BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="4" Padding="10" Margin="0,0,0,8">
+                            <StackPanel Spacing="4">
+                                <CheckBox IsChecked="{Binding Include, Mode=TwoWay}">
+                                    <TextBlock Text="{Binding Node.Name}" FontWeight="SemiBold" />
+                                </CheckBox>
+                                <TextBlock Text="{Binding Node.Signature}" FontSize="11" Opacity="0.65"
+                                           FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+                                <TextBlock Text="{Binding Node.Description}" TextWrapping="Wrap" FontSize="12" Opacity="0.8"
+                                           IsVisible="{Binding Node.Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <TextBlock Text="{Binding ApprovalText}" TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{DynamicResource SystemFillColorSuccessBrush}" IsVisible="{Binding IsApproved}" />
+                                <TextBlock Text="{Binding ApprovalText}" TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{DynamicResource SystemFillColorCautionBrush}" IsVisible="{Binding !IsApproved}" />
+
+                                <!-- A taken name: keep both or replace; an identical node starts unchecked. -->
+                                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasConflict}">
+                                    <TextBlock Text="{Binding ConflictText}" VerticalAlignment="Center" FontSize="12" />
+                                    <ComboBox SelectedIndex="{Binding ConflictIndex, Mode=TwoWay}"
+                                              IsEnabled="{Binding Include}">
+                                        <ComboBoxItem Content="Keep both (import as a copy)" />
+                                        <ComboBoxItem Content="Replace mine" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- The code to read before deciding; read-only, as it is in the file. -->
+                                <Expander Header="{Binding CodeHeader}" HorizontalAlignment="Stretch">
+                                    <TextBox Text="{Binding Node.Code, Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap"
+                                             AcceptsReturn="True" MaxHeight="320" FontSize="12"
+                                             FontFamily="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

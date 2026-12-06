@@ -67,7 +67,17 @@ public sealed class NumberParameterViewModel : ParameterViewModel
     public double SliderValue
     {
         get => IsLogarithmic ? Math.Log(Value) : Value;
-        set => Value = IsLogarithmic ? Math.Exp(value) : value;
+        set
+        {
+            // Without a range the slider is hidden, but it still exists, bound two-way, with the stand-in
+            // limits 0 / 1: Avalonia clamps the value it is given (Crop X = 50 -> 1) and writes the clamped
+            // value back - merely selecting the node changed its parameters. Such a slider writes nothing.
+            if (!HasRange)
+            {
+                return;
+            }
+            Value = IsLogarithmic ? Math.Exp(value) : value;
+        }
     }
 
     public decimal UpDownMinimum { get; }

@@ -9,6 +9,7 @@ using VisionNodes.Core.Nodes.Conversion;
 using VisionNodes.Core.Nodes.Detection;
 using VisionNodes.Core.Nodes.Edges;
 using VisionNodes.Core.Nodes.Filters;
+using VisionNodes.Core.Nodes.Frequency;
 using VisionNodes.Core.Nodes.Geometry;
 using VisionNodes.Core.Nodes.Histogram;
 using VisionNodes.Core.Nodes.IO;
@@ -65,6 +66,7 @@ internal static class PythonEmitters
         RegisterSegmentation();
         RegisterAnalysisAndDetection();
         RegisterGeometry();
+        RegisterFrequency();
         RegisterDataset();
         RegisterScripting();
     }
@@ -550,6 +552,23 @@ internal static class PythonEmitters
                                                     $"{Float(n.Strength)}, {Float(n.ColourStrength)}, " +
                                                     $"{Int(2 * n.PatchRadius + 1)}, {Int(2 * n.SearchRadius + 1)})");
         });
+
+        Register<InpaintNode>((e, n) =>
+        {
+            string image = e.In(InpaintNode.ImagePort), mask = e.In(InpaintNode.MaskPort);
+            if (n.Method is InpaintAlgorithm.Telea or InpaintAlgorithm.NavierStokes)
+            {
+                e.Use("_inpaint");
+                Assign(e, InpaintNode.OutputPort,
+                    $"_inpaint({image}, {mask}, telea={Bool(n.Method == InpaintAlgorithm.Telea)}, radius={Float(n.Radius)})");
+            }
+            else
+            {
+                // A separate helper: only this one needs opencv-contrib (xphoto) - and gets the note about it.
+                e.Use("_inpaint_fsr");
+                Assign(e, InpaintNode.OutputPort, $"_inpaint_fsr({image}, {mask}, best={Bool(n.Method == InpaintAlgorithm.FsrBest)})");
+            }
+        });
     }
 
     // ---- segmentation ----
@@ -557,6 +576,30 @@ internal static class PythonEmitters
     private static void RegisterSegmentation()
     {
         static string Neighbours(Connectivity c) => c == Connectivity.Four ? "4" : "8";
+
+        Register<DrawMaskNode>((e, n) =>
+        {
+            IReadOnlyList<MaskStroke> strokes;
+            try
+            {
+                strokes = MaskStrokes.Parse(n.Strokes);
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            e.Use("_draw_mask");
+            // The strokes as data, one line each: (value, radius, points) - 255 paints, 0 erases.
+            string list = e.Temp($"{e.Out(DrawMaskNode.OutputPort)}_strokes");
+            e.Line($"{list} = [  # (255 = paint / 0 = erase, radius, points)");
+            foreach (MaskStroke stroke in strokes)
+            {
+                e.Line($"    ({(stroke.Erase ? 0 : 255)}, {Int(stroke.Radius)}, [{string.Join(", ", stroke.Points.Select(p => $"({Int(p.X)}, {Int(p.Y)})"))}]),");
+            }
+            e.Line("]");
+            Assign(e, DrawMaskNode.OutputPort, $"_draw_mask({e.In(DrawMaskNode.InputPort)}, {list}, invert={Bool(n.Invert)})");
+        });
 
         Register<KMeansNode>((e, n) =>
         {
@@ -851,6 +894,68 @@ internal static class PythonEmitters
     }
 
     // ---- geometry ----
+
+    // ---- frequency domain ----
+
+    private static void RegisterFrequency()
+    {
+        Register<SpectrumNode>((e, n) =>
+        {
+            e.Use("_frequency_spectrum");
+            e.Line($"{e.Out(SpectrumNode.MagnitudePort)}, {e.Out(SpectrumNode.PhasePort)} = " +
+                   $"_frequency_spectrum({e.In(SpectrumNode.InputPort)}, {Bool(n.Logarithmic)})");
+        });
+
+        Register<FrequencyFilterNode>((e, n) =>
+        {
+            if (!(n.Cutoff > 0) || !(n.Bandwidth > 0) || n.Order < 1)
+            {
+                e.Fail("Cutoff and Bandwidth must be greater than 0, Order at least 1.");
+                return;
+            }
+            e.Use("_frequency_transfer");
+            e.Use("_frequency_apply");
+            e.Use("_convert_scale");
+            string input = e.In(FrequencyFilterNode.InputPort);
+            string transfer = e.Out(FrequencyFilterNode.TransferPort);
+            // H first (float), the node's Filter output is its 8-bit picture.
+            e.Line($"{transfer} = _frequency_transfer({input}.shape[0], {input}.shape[1], {String(n.Pass.ToString())}, " +
+                   $"{String(n.Shape.ToString())}, {Float(n.Cutoff)}, {Float(n.Bandwidth)}, {Int(n.Order)})");
+            e.Line($"{e.Out(FrequencyFilterNode.OutputPort)}, {e.Out(FrequencyFilterNode.SpectrumPort)} = " +
+                   $"_frequency_apply({input}, {transfer}, {Bool(n.EffectiveScaling == ResultScaling.Stretch)})");
+            e.Line($"{transfer} = _convert_scale({transfer}, 255)");
+        });
+
+        Register<NotchFilterNode>((e, n) =>
+        {
+            List<(int X, int Y)> points;
+            try
+            {
+                points = PointListText.Parse(n.Points, "Points");
+            }
+            catch (FormatException ex)
+            {
+                e.Fail(ex.Message);
+                return;
+            }
+            if (!(n.Radius > 0) || n.Order < 1)
+            {
+                e.Fail("Radius must be greater than 0, Order at least 1.");
+                return;
+            }
+            e.Use("_frequency_notch");
+            e.Use("_frequency_apply");
+            string input = e.In(NotchFilterNode.InputPort);
+            string notches = e.Out(NotchFilterNode.NotchesPort);
+            e.Line($"{notches} = _frequency_notch({input}.shape[0], {input}.shape[1], " +
+                   $"[{string.Join(", ", points.Select(p => $"({p.X}, {p.Y})"))}], {String(n.Shape.ToString())}, " +
+                   $"{Float(n.Radius)}, {Int(n.Order)})");
+            e.Line($"{e.Out(NotchFilterNode.OutputPort)}, {e.Out(NotchFilterNode.SpectrumPort)} = " +
+                   $"_frequency_apply({input}, {notches}, False)");
+            // The removed spots (less than half let through) as a mask.
+            e.Line($"{notches} = cv2.threshold({notches}, 0.5, 255, cv2.THRESH_BINARY_INV)[1].astype(np.uint8)");
+        });
+    }
 
     private static void RegisterGeometry()
     {

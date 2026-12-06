@@ -214,8 +214,14 @@ public partial class EditorViewModel : ViewModelBase
     {
         PickShape.Point or PickShape.Points => ImagePickMode.Point,
         PickShape.Rectangle => ImagePickMode.Rectangle,
+        PickShape.Strokes => ImagePickMode.Paint,
         _ => ImagePickMode.None
     };
+
+    /// <summary>Painting (Draw mask): the brush radius of the next stroke, from the node's parameter; 1 otherwise.</summary>
+    public int PickBrushRadius => ActivePick is { Shape: PickShape.Strokes } pick && SelectedNode is { } node
+        ? Math.Max(1, pick.BrushRadius(node.Node))
+        : 1;
 
     /// <summary>
     /// The selected node's current points / box, drawn on the preview while picking; null = nothing to draw.
@@ -244,6 +250,7 @@ public partial class EditorViewModel : ViewModelBase
             "Click: select only here · Shift+click: add a region · Ctrl+click on a region: remove it · Middle or right drag: pan",
         ImagePickMode.Point => "Click: set the point · Middle or right drag: pan · Wheel: zoom",
         ImagePickMode.Rectangle => "Drag: draw the box · Middle or right drag: pan · Wheel: zoom",
+        ImagePickMode.Paint => "Drag: paint · Ctrl+drag: erase · Ctrl+Z: undo a stroke · Middle or right drag: pan · Wheel: zoom (the brush keeps its size on the image)",
         _ => "Wheel or pinch: zoom · Drag or two fingers: pan · Double-click: fit"
     };
 
@@ -417,6 +424,7 @@ public partial class EditorViewModel : ViewModelBase
         RequestRefresh();
         _history.CommitLater("Change parameter"); // merged with the rest of the slider drag
         OnPropertyChanged(nameof(PickMarkers));    // typing a seed in the panel moves the cross in the preview
+        OnPropertyChanged(nameof(PickBrushRadius)); // the brush circle follows the Brush radius slider
     }
 
     // ---- picking on the preview ----
@@ -435,6 +443,11 @@ public partial class EditorViewModel : ViewModelBase
     {
         if (ActivePick is not { } pick || SelectedNode is not { } node)
         {
+            return;
+        }
+        if (pick.Shape == PickShape.Strokes)
+        {
+            PaintStroke(pick, node, picked);
             return;
         }
         var region = new PickRegion(picked.Region.X, picked.Region.Y, picked.Region.Width, picked.Region.Height);
@@ -482,6 +495,27 @@ public partial class EditorViewModel : ViewModelBase
         WritePick("Remove region", pick, node, current.Where((_, index) => !hits.Contains(index)).ToList());
     }
 
+    /// <summary>
+    /// Draw mask: one drag = one stroke = one undo step, with the brush radius it was painted with. The path is thinned
+    /// first (a slow drag reports every pixel; the thick line between fewer points covers the same area).
+    /// </summary>
+    private void PaintStroke(PickDescriptor pick, NodeViewModel node, ImagePick picked)
+    {
+        if (picked.Path is not { Count: > 0 } path)
+        {
+            return;
+        }
+        int radius = Math.Max(1, pick.BrushRadius(node.Node));
+        bool erase = picked.Action == PickAction.Remove;
+        IReadOnlyList<(int X, int Y)> points = MaskStrokes.Thin(path.Select(p => (p.X, p.Y)).ToList(), radius);
+        Edit(erase ? "Erase mask" : "Paint mask", () =>
+        {
+            pick.AddStroke(node.Node, new MaskStroke(erase, radius, points));
+            node.ReloadParameters();
+            RequestRefresh();
+        });
+    }
+
     /// <summary>Writes a new pick as ONE undo step and lets the panel, the markers and the preview follow.</summary>
     private void WritePick(string description, PickDescriptor pick, NodeViewModel node, IReadOnlyList<PickRegion> regions) =>
         Edit(description, () =>
@@ -511,6 +545,7 @@ public partial class EditorViewModel : ViewModelBase
         OnPropertyChanged(nameof(PreviewPickMode));
         OnPropertyChanged(nameof(PickMarkers));
         OnPropertyChanged(nameof(PreviewHint));
+        OnPropertyChanged(nameof(PickBrushRadius));
     }
 
     /// <summary>Snapshot for the history: the document with ABSOLUTE paths, as a JSON string.</summary>
@@ -1231,11 +1266,22 @@ public partial class EditorViewModel : ViewModelBase
         {
             return (PreviewSourceOf(node), null);
         }
-        Connection? feeding = _graph.GetInputConnection(node.Node.Id, pick.InputPortId);
-        OutputRef? image = feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
-        OutputRef? overlay = node.PreviewOutput is { } own && ActualType(own) == PortType.BinaryMask
-            ? own
-            : null;
+        // Picking on the node's OWN output (Notch filter: the spectrum) instead of its input, when it says so.
+        OutputRef? image;
+        if (pick.OutputPortId is { } ownImage)
+        {
+            image = new OutputRef(node.Node.Id, ownImage);
+        }
+        else
+        {
+            Connection? feeding = _graph.GetInputConnection(node.Node.Id, pick.InputPortId);
+            image = feeding is null ? null : new OutputRef(feeding.SourceNodeId, feeding.SourcePortId);
+        }
+        OutputRef? overlay = pick.OverlayPortId is { } ownOverlay
+            ? new OutputRef(node.Node.Id, ownOverlay)
+            : node.PreviewOutput is { } own && ActualType(own) == PortType.BinaryMask
+                ? own
+                : null;
         return (image, overlay);
     }
 
@@ -1318,7 +1364,9 @@ public partial class EditorViewModel : ViewModelBase
             // Read BEFORE the await: by the time the report arrives, the selection may have changed.
             string previewName = ActivePick is null
                 ? SelectedNode?.Title ?? "Output"
-                : $"input of {SelectedNode?.Title}";
+                : ActivePick.OutputPortId is { } ownOutput
+                    ? $"{SelectedNode?.Node.Outputs.FirstOrDefault(p => p.Id == ownOutput)?.DisplayName.ToLowerInvariant()} of {SelectedNode?.Title}"
+                    : $"input of {SelectedNode?.Title}";
 
             // Always the MAIN graph, also while a group is open: the group's content gets its data from outside.
             using EvaluationReport? report = await _session.EvaluateAsync(_rootGraph, fullResolution);

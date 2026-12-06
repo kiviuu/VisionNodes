@@ -126,6 +126,104 @@ internal static class PythonHelpers
                 return np.clip(np.rint(scaled), 0, 255).astype(np.uint8)
             """");
 
+        // ---- frequency domain (Algorithms/FrequencyDomain.cs) ----
+
+        Add("_frequency_magnitude", """"
+            def _frequency_magnitude(spectrum, logarithmic=True):
+                """The spectrum as a picture: centred, log(1 + |F|) stretched to 0..255."""
+                real, imaginary = cv2.split(spectrum)
+                magnitude = cv2.magnitude(real, imaginary)
+                if logarithmic:
+                    magnitude = cv2.log(magnitude + np.float32(1))
+                else:
+                    # Scaled to the strongest frequency besides the mean (index 0, 0), which is clipped to white.
+                    others = magnitude.copy()
+                    others[0, 0] = 0
+                    magnitude = np.minimum(magnitude, others.max())
+                return cv2.normalize(np.fft.fftshift(magnitude), None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)
+            """");
+
+        Add("_frequency_spectrum", """"
+            def _frequency_spectrum(image, logarithmic):
+                """FFT spectrum node: (magnitude, phase) of the gray image, centred."""
+                spectrum = cv2.dft(_to_gray(image).astype(np.float32), flags=cv2.DFT_COMPLEX_OUTPUT)
+                real, imaginary = cv2.split(spectrum)
+                phase = np.fft.fftshift(cv2.phase(real, imaginary))
+                return _frequency_magnitude(spectrum, logarithmic), _convert_scale(phase, 255 / (2 * math.pi))
+            """", ["_to_gray", "_frequency_magnitude", "_convert_scale"], ["import math"]);
+
+        Add("_frequency_distance", """"
+            def _frequency_distance(rows, cols, x0, y0):
+                """Distance of every pixel from (x0, y0), in float64."""
+                y, x = np.indices((rows, cols), dtype=np.float64)
+                return np.sqrt((x - x0) * (x - x0) + (y - y0) * (y - y0))
+            """");
+
+        Add("_frequency_low_pass", """"
+            def _frequency_low_pass(d, shape, cutoff, order):
+                if shape == "Ideal":
+                    return np.where(d <= cutoff, 1.0, 0.0)
+                if shape == "Gaussian":
+                    return np.exp(-(d * d) / (2 * cutoff * cutoff))
+                return 1 / (1 + np.power(d / cutoff, 2 * order))
+            """");
+
+        Add("_frequency_transfer", """"
+            def _frequency_transfer(rows, cols, kind, shape, cutoff, bandwidth, order):
+                """Low / high / band transfer function H, centred, float32 (Gonzalez & Woods)."""
+                d = _frequency_distance(rows, cols, cols // 2, rows // 2)
+                if kind in ("BandPass", "BandStop"):
+                    if shape == "Ideal":
+                        h = np.where((d >= cutoff - bandwidth / 2) & (d <= cutoff + bandwidth / 2), 0.0, 1.0)
+                    else:
+                        # At the centre / on the ring a fraction is infinite: the limits (1 / 0) come out as in the app.
+                        with np.errstate(divide="ignore", over="ignore"):
+                            if shape == "Gaussian":
+                                q = (d * d - cutoff * cutoff) / (d * bandwidth)
+                                h = 1 - np.exp(-(q * q))
+                            else:
+                                q = d * bandwidth / (d * d - cutoff * cutoff)
+                                h = 1 / (1 + np.power(q, 2 * order))
+                else:
+                    h = _frequency_low_pass(d, shape, cutoff, order)
+                if kind in ("HighPass", "BandPass"):
+                    h = 1 - h
+                return h.astype(np.float32)
+            """", ["_frequency_distance", "_frequency_low_pass"]);
+
+        Add("_frequency_notch", """"
+            def _frequency_notch(rows, cols, points, shape, radius, order):
+                """Notch-reject H, centred, float32: a hole at every point and at its mirror image through the centre."""
+                cx, cy = cols // 2, rows // 2
+                h = np.ones((rows, cols))
+                for px, py in points:
+                    if px < 0 or py < 0 or px >= cols or py >= rows:
+                        raise ValueError(f"The point ({px}, {py}) lies outside the spectrum ({cols} x {rows}).")
+                    d = _frequency_distance(rows, cols, px, py)
+                    mirror = _frequency_distance(rows, cols, 2 * cx - px, 2 * cy - py)
+                    h = h * ((1 - _frequency_low_pass(d, shape, radius, order)) * (1 - _frequency_low_pass(mirror, shape, radius, order)))
+                return h.astype(np.float32)
+            """", ["_frequency_distance", "_frequency_low_pass"]);
+
+        Add("_frequency_apply", """"
+            def _frequency_apply(image, transfer, stretch):
+                """
+                Every channel's spectrum times H (centred), back to an image: 8 bits clipped, or stretched to 0..255.
+                Also returns the spectrum of the gray image after the filter, as a picture.
+                """
+                h = np.fft.ifftshift(transfer)[..., None]
+                channels = [image] if image.ndim == 2 else cv2.split(image)
+                filtered = []
+                for channel in channels:
+                    spectrum = cv2.dft(channel.astype(np.float32), flags=cv2.DFT_COMPLEX_OUTPUT) * h
+                    filtered.append(cv2.idft(spectrum, flags=cv2.DFT_SCALE | cv2.DFT_REAL_OUTPUT))
+                merged = filtered[0] if len(filtered) == 1 else cv2.merge(filtered)
+                result = (cv2.normalize(merged, None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U) if stretch
+                          else _convert_scale(merged, 1.0))
+                gray = cv2.dft(_to_gray(image).astype(np.float32), flags=cv2.DFT_COMPLEX_OUTPUT) * h
+                return result, _frequency_magnitude(gray)
+            """", ["_to_gray", "_convert_scale", "_frequency_magnitude"]);
+
         Add("_lookup_table", """"
             def _lookup_table(values):
                 """256 values -> a uint8 table for cv2.LUT: rounded half AWAY from zero (as the app's C#), clipped."""
@@ -218,6 +316,41 @@ internal static class PythonHelpers
                 return cv2.fastNlMeansDenoisingColored(_with_channels(image, 3), None, strength, colour_strength,
                                                        patch_size, search_size)
             """", ["_with_channels"]);
+
+        Add("_inpaint", """"
+            def _inpaint(image, mask, telea, radius):
+                """Fills the mask's white pixels from their surroundings (Telea or Navier-Stokes); no other pixel changes."""
+                _require_same_size(image, "Image", mask, "Mask")
+                source = image if _channels(image) == 1 else _with_channels(image, 3)
+                return cv2.inpaint(source, mask, radius, cv2.INPAINT_TELEA if telea else cv2.INPAINT_NS)
+            """", ["_require_same_size", "_channels", "_with_channels"]);
+
+        Add("_draw_mask", """"
+            def _draw_mask(image, strokes, invert):
+                """A hand-painted 0 / 255 mask of the image's size: per stroke, thick lines through its points, then a circle at each."""
+                mask = np.zeros(image.shape[:2], np.uint8)
+                for value, radius, points in strokes:
+                    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+                        cv2.line(mask, (x0, y0), (x1, y1), value, 2 * radius + 1)
+                    for x, y in points:
+                        cv2.circle(mask, (x, y), radius, value, -1)
+                return cv2.bitwise_not(mask) if invert else mask
+            """");
+
+        Add("_inpaint_fsr", """"
+            def _inpaint_fsr(image, mask, best):
+                """Frequency selective reconstruction (xphoto) of the mask's white pixels; no other pixel changes."""
+                _require_same_size(image, "Image", mask, "Mask")
+                source = image if _channels(image) == 1 else _with_channels(image, 3)
+                # xphoto: white = KNOWN pixels, the result array is filled in place, and the known pixels come
+                # back changed by +-1 (floating point) - only the masked ones are taken from it.
+                rebuilt = np.zeros_like(source)
+                cv2.xphoto.inpaint(source, cv2.bitwise_not(mask), rebuilt,
+                                   cv2.xphoto.INPAINT_FSR_BEST if best else cv2.xphoto.INPAINT_FSR_FAST)
+                result = source.copy()
+                result[mask != 0] = rebuilt[mask != 0]
+                return result
+            """", ["_require_same_size", "_channels", "_with_channels"]);
 
         Add("_add_noise", """"
             def _add_noise(image, kind, sigma, seed):
@@ -1001,6 +1134,73 @@ internal static class PythonHelpers
                 finally:
                     capture.release()
             """");
+
+        // ---- background subtraction (Algorithms/BackgroundSubtraction.cs: BackgroundModel) ----
+
+        Add("_background_model", """"
+            def _background_model(method, history, threshold, shadows):
+                """MOG2 or KNN like the app's: threshold 0 = the method's default; shadows: detected (and left out of the objects)."""
+                if method == "Knn":
+                    return cv2.createBackgroundSubtractorKNN(history, threshold if threshold > 0 else 400.0, shadows)
+                return cv2.createBackgroundSubtractorMOG2(history, threshold if threshold > 0 else 16.0, shadows)
+            """");
+
+        Add("_background_apply", """"
+            def _background_apply(model, image):
+                """Learns from the frame: its moving objects (0 / 255, shadows left out) and the background so far."""
+                raw = model.apply(image)
+                return cv2.threshold(raw, 127, 255, cv2.THRESH_BINARY)[1], model.getBackgroundImage()
+            """");
+
+        Add("_video_frames_background", """"
+            def _video_frames_background(path, frames, model, warmup):
+                """
+                Like _video_frames, with background subtraction: the model starts warmup frames before the first wanted
+                frame and learns from EVERY frame in order (also the skipped ones). Yields (frame number, image, moving
+                objects, background).
+                """
+                capture = cv2.VideoCapture(str(path))
+                try:
+                    position = max(0, frames[0] - warmup) if frames else 0
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, position)
+                    for wanted in frames:
+                        while position < wanted:
+                            ok, skipped = capture.read()
+                            if not ok or skipped is None:
+                                return
+                            model.apply(skipped)
+                            position += 1
+                        ok, image = capture.read()
+                        position += 1
+                        if not ok or image is None:
+                            return  # the container's frame count was an estimate
+                        moving, background = _background_apply(model, image)
+                        yield wanted, image, moving, background
+                finally:
+                    capture.release()
+            """", ["_background_apply"]);
+
+        Add("_read_video_frame_background", """"
+            def _read_video_frame_background(path, frame, model, warmup):
+                """One frame after the model learned from the warmup frames before it: image, time, moving objects, background."""
+                capture = cv2.VideoCapture(str(path))
+                try:
+                    if not capture.isOpened():
+                        raise ValueError(f"'{Path(path).name}' cannot be opened as a video.")
+                    fps = capture.get(cv2.CAP_PROP_FPS)
+                    start = max(0, frame - warmup)
+                    capture.set(cv2.CAP_PROP_POS_FRAMES, start)
+                    for position in range(start, frame + 1):
+                        ok, image = capture.read()
+                        if not ok or image is None:
+                            raise ValueError(f"The video has no frame {position}.")
+                        if position < frame:
+                            model.apply(image)
+                    moving, background = _background_apply(model, image)
+                    return image, frame / fps if fps > 0 else 0.0, moving, background
+                finally:
+                    capture.release()
+            """", ["_background_apply"], ["from pathlib import Path"]);
 
         Add("_read_video_frame", """"
             def _read_video_frame(path, frame):

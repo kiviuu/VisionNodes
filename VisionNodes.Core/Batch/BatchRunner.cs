@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
 using OpenCvSharp;
+using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
@@ -200,7 +201,7 @@ public static class BatchRunner
                 }
                 finally
                 {
-                    work.Frame?.Image.Dispose();
+                    work.Frame?.Dispose();
                 }
                 await results.WriteAsync(result, workerToken).ConfigureAwait(false);
             }).ConfigureAwait(false);
@@ -220,22 +221,36 @@ public static class BatchRunner
             // Stopped early: frames read but never processed are still ours to free.
             while (frames.Reader.TryRead(out (BatchItem Item, VideoFrame? Frame) left))
             {
-                left.Frame?.Image.Dispose();
+                left.Frame?.Dispose();
             }
         }
     }
 
     /// <summary>The producer: every planned frame in order, or null for those past the video's real end.</summary>
+    /// <remarks>
+    /// With background subtraction on (the Video node's Background) the reader also runs the background model: it
+    /// starts Warm-up frames before the first wanted one and learns from EVERY frame - also those Step skips - so the
+    /// model sees the scene's real time line. Each wanted frame gets its mask and background along. The model is the
+    /// one stateful part of a batch run, and this single reader is the one place that sees all frames in order.
+    /// </remarks>
     private static async Task ReadFramesAsync(BatchPlan plan, ChannelWriter<(BatchItem, VideoFrame?)> writer,
         CancellationToken token)
     {
         Exception? failure = null;
         try
         {
+            var source = (VideoNode)plan.Snapshot.Nodes.First(n => n.Id == plan.SourceNodeId);
+            BackgroundSettings settings = source.BackgroundSettings;
+            using BackgroundModel? model = settings.IsOn ? new BackgroundModel(settings) : null;
             using VideoCapture capture = VideoFile.Open(plan.Items[0].SourcePath);
             double fps = capture.Fps;
             int position = plan.Items[0].Frame!.Value;
-            capture.Set(VideoCaptureProperties.PosFrames, position); // jump to the first wanted frame once
+            if (model is not null)
+            {
+                position = Math.Max(0, position - Math.Max(0, source.WarmUp));
+            }
+            capture.Set(VideoCaptureProperties.PosFrames, position); // jump to the first frame needed, once
+            using var skipped = new Mat();
             bool ended = false;
             foreach (BatchItem item in plan.Items)
             {
@@ -243,7 +258,13 @@ public static class BatchRunner
                 int wanted = item.Frame!.Value;
                 while (!ended && position < wanted)
                 {
-                    ended = !capture.Grab(); // decode without converting: the cheap way to skip a frame
+                    // Without a model: decode without converting - the cheap way to skip a frame. With one: the model
+                    // must see the picture.
+                    ended = model is null ? !capture.Grab() : !(capture.Read(skipped) && !skipped.Empty());
+                    if (!ended)
+                    {
+                        model?.Learn(skipped);
+                    }
                     position++;
                 }
                 VideoFrame? frame = null;
@@ -252,7 +273,12 @@ public static class BatchRunner
                     var image = new Mat();
                     if (capture.Read(image) && !image.Empty())
                     {
-                        frame = new VideoFrame(image, wanted, VideoFile.TimeOf(wanted, fps));
+                        frame = model is null
+                            ? new VideoFrame(image, wanted, VideoFile.TimeOf(wanted, fps))
+                            : new VideoFrame(image, wanted, VideoFile.TimeOf(wanted, fps))
+                            {
+                                Moving = model.Apply(image), Background = model.Background()
+                            };
                     }
                     else
                     {
@@ -267,7 +293,7 @@ public static class BatchRunner
                 }
                 catch
                 {
-                    frame?.Image.Dispose(); // never handed over: ours to free
+                    frame?.Dispose(); // never handed over: ours to free
                     throw;
                 }
             }

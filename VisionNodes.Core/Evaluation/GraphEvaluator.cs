@@ -224,9 +224,13 @@ public static class GraphEvaluator
             object? value = upstream?.Outputs.GetValueOrDefault(binding.SourcePortId);
             if (value is null)
             {
-                return Finished(NodeStatus.Skipped, upstream?.Outcome.Status == NodeStatus.Bypassed
-                    ? $"Input '{portName}' has no value (the node before it is bypassed and passes nothing to this output)."
-                    : $"Input '{portName}' has no value (upstream node did not succeed).");
+                return Finished(NodeStatus.Skipped, upstream?.Outcome.Status switch
+                {
+                    NodeStatus.Bypassed => $"Input '{portName}' has no value (the node before it is bypassed and passes nothing to this output).",
+                    // Succeeded, yet nothing there: an output its settings switch off (Video's Moving objects with Background None).
+                    NodeStatus.Succeeded => $"Input '{portName}' has no value: the node before it gives nothing on this output with its settings (e.g. Background: None).",
+                    _ => $"Input '{portName}' has no value (upstream node did not succeed)."
+                });
             }
             inputValues.Add(binding.PortId, value);
         }
@@ -336,13 +340,17 @@ public static class GraphEvaluator
                 : null;
     }
 
-    /// <summary>Every declared output must be set and must match its port type.</summary>
+    /// <summary>Every declared output must be set (an optional one may stay empty) and must match its port type.</summary>
     private static string? ValidateOutputs(GraphSnapshot snapshot, Node node, NodeOutputs outputs)
     {
         foreach (PortDefinition port in node.Outputs)
         {
             if (!outputs.Values.TryGetValue(port.Id, out object? value))
             {
+                if (port.Optional)
+                {
+                    continue;
+                }
                 return $"Output '{port.DisplayName}' was not produced.";
             }
             // The CURRENT type: a blur fed with a colour image must produce colour (Image), fed with a

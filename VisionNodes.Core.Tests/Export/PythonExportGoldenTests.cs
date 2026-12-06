@@ -10,6 +10,7 @@ using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Analysis;
 using VisionNodes.Core.Nodes.Color;
 using VisionNodes.Core.Nodes.Detection;
+using VisionNodes.Core.Nodes.Frequency;
 using VisionNodes.Core.Nodes.Geometry;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Morphology;
@@ -177,6 +178,24 @@ internal static class GoldenCases
                 out = mask * gain * 100.0
                 return (255 - out if invert else out).clip(0, 255).astype("uint8"), float(isinstance(gain, float))
             """, n => { n.SetVariable("level", 60L); n.SetVariable("gain", 2L); n.SetVariable("mode", "below"); }));
+
+        // Frequency domain: every pass with every shape that has its own formula (band: the infinite fractions at the
+        // centre and on the ring), the stretched result, a mask in; the notch filter with real points (and their mirrors).
+        cases.Add(Special<FrequencyFilterNode>("band-pass-butterworth", n => { n.Pass = FrequencyPass.BandPass; n.Shape = FilterShape.Butterworth; n.Cutoff = 8; n.Bandwidth = 4; n.Order = 3; n.Scaling = ResultScaling.Stretch; }));
+        cases.Add(Special<FrequencyFilterNode>("band-stop-gaussian", n => { n.Pass = FrequencyPass.BandStop; n.Shape = FilterShape.Gaussian; n.Cutoff = 6; n.Bandwidth = 3; }));
+        cases.Add(Special<FrequencyFilterNode>("band-stop-ideal", n => { n.Pass = FrequencyPass.BandStop; n.Shape = FilterShape.Ideal; n.Cutoff = 5; n.Bandwidth = 2; }));
+        cases.Add(Special<FrequencyFilterNode>("high-pass-ideal", n => { n.Pass = FrequencyPass.HighPass; n.Shape = FilterShape.Ideal; n.Cutoff = 4; }));
+        cases.Add(Special<FrequencyFilterNode>("high-pass-clip", n => { n.Pass = FrequencyPass.HighPass; n.Cutoff = 4; n.Scaling = ResultScaling.Clip; }));
+        cases.Add(Special<FrequencyFilterNode>("low-pass-butterworth", n => { n.Shape = FilterShape.Butterworth; n.Cutoff = 5; n.Order = 1; }));
+        cases.Add(Special<FrequencyFilterNode>("mask-in", n => n.Cutoff = 6, mask: true));
+        // Draw mask: paint, erase over it, a one-point dab; strokes over the image's edge; inverted.
+        cases.Add(Special<DrawMaskNode>("strokes", n => n.Strokes = "+3: 5,5 30,20 40,40; -2: 20,10 25,30 35,32; +1: 60,45"));
+        cases.Add(Special<DrawMaskNode>("over-the-edge-inverted", n => { n.Strokes = "+6: -5,10 70,10; -4: 32,-3 32,60"; n.Invert = true; }));
+        cases.Add(Special<DrawMaskNode>("mask-in", n => n.Strokes = "+8: 10,10 50,40", mask: true));
+        cases.Add(Special<NotchFilterNode>("points", n => { n.Points = "40,20; 32,30"; n.Radius = 3; }));
+        cases.Add(Special<NotchFilterNode>("points-gaussian", n => { n.Points = "10,5"; n.Shape = FilterShape.Gaussian; n.Radius = 2.5; }));
+        cases.Add(Special<NotchFilterNode>("points-ideal", n => { n.Points = "0,0; 63,47"; n.Shape = FilterShape.Ideal; n.Radius = 4; }));
+        cases.Add(Special<SpectrumNode>("mask-in", _ => { }, mask: true));
 
         // Geometry: real rectangles and corners, sizes, and a mask in (it must come out as a mask: 0 / 255 only).
         cases.Add(Special<CropNode>("box", n => { n.X = 10; n.Y = 8; n.Width = 30; n.Height = 20; }));

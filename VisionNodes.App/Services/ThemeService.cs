@@ -14,7 +14,7 @@ public enum AppTheme
     Light,
     Dark,
 
-    /// <summary>Black background, white text and strong white borders (a variant of Dark, see App.axaml).</summary>
+    /// <summary>Black background, white text and borders, yellow accent (a variant of Dark, see HighContrastTheme).</summary>
     HighContrast
 }
 
@@ -26,8 +26,8 @@ public enum AppTheme
 /// <para>
 /// Avalonia picks every themed resource by the application's RequestedThemeVariant: changing it restyles all open
 /// windows at once, no restart. High contrast is a CUSTOM variant that inherits Dark: a resource it does not define
-/// itself (App.axaml, ThemeDictionaries) comes from Dark - the Fluent theme, Nodify's editor colours - so only the
-/// brushes that matter for contrast are listed there.
+/// itself comes from Dark. Its own colours are derived from Dark's by HighContrastTheme (App.axaml can override
+/// single ones).
 /// </para>
 /// <para>
 /// Like the recent projects list, a convenience: a missing or broken file means "System", a failed save is ignored.
@@ -35,7 +35,7 @@ public enum AppTheme
 /// </remarks>
 public sealed class ThemeService
 {
-    /// <summary>The high-contrast variant; its colours are in App.axaml (the ThemeDictionaries).</summary>
+    /// <summary>The high-contrast variant; its colours come from HighContrastTheme.</summary>
     public static ThemeVariant HighContrast { get; } = new("HighContrast", ThemeVariant.Dark);
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -63,6 +63,11 @@ public sealed class ThemeService
         Current = theme;
         if (Application.Current is { } app)
         {
+            if (theme == AppTheme.HighContrast)
+            {
+                // Its colours are derived from Dark's on first use (see HighContrastTheme), before the switch.
+                HighContrastTheme.EnsureBuilt(app);
+            }
             app.RequestedThemeVariant = VariantOf(theme);
         }
         if (save)
