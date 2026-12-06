@@ -439,7 +439,12 @@
                         </DockPanel>
                     </nodes:Node.Header>
 
-                    <StackPanel Width="150" Spacing="4">
+                    <!--
+                      TextElement.Foreground: the body's text in Nodify's BODY colour. Nodify's Node sets its Foreground
+                      to the HEADER's (white on the dark header, in every theme), and the body inherits it - white on
+                      Light's pale body was hardly readable. Node.ForegroundBrush is black in Light, white in Dark.
+                    -->
+                    <StackPanel Width="150" Spacing="4" TextElement.Foreground="{DynamicResource Node.ForegroundBrush}">
                         <Image Source="{Binding Thumbnail}" MaxHeight="120" Stretch="Uniform"
                                IsVisible="{Binding Thumbnail, Converter={x:Static ObjectConverters.IsNotNull}}" />
                         <!--
