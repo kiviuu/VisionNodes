@@ -93,6 +93,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
         OutputFolder = _datasetFolder.Length > 0 ? YoloTraining.DefaultOutputFolder(_datasetFolder) : "";
         Size = Sizes[0];
         Device = Devices[0];
+        Optimizer = Optimizers[0];
         if (_python is not null)
         {
             _python.Changed += OnPythonChanged;
@@ -364,6 +365,46 @@ public sealed partial class TrainingViewModel : ViewModelBase
     [ObservableProperty]
     public partial string OutputFolder { get; set; } = "";
 
+    // ---- advanced: Ultralytics' defaults until changed ----
+
+    public IReadOnlyList<TrainingChoice> Optimizers { get; } = TrainingChoice.All<TrainingOptimizer>();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSetLearningRate))]
+    public partial TrainingChoice? Optimizer { get; set; }
+
+    [ObservableProperty]
+    public partial decimal LearningRate { get; set; } = 0.01m;
+
+    /// <summary>Automatic chooses the learning rate too (Ultralytics ignores lr0 then): the box is off.</summary>
+    public bool CanSetLearningRate => Optimizer?.Value is TrainingOptimizer o && o != TrainingOptimizer.Automatic;
+
+    [ObservableProperty]
+    public partial bool CosineLearningRate { get; set; }
+
+    [ObservableProperty]
+    public partial decimal HueShift { get; set; } = 0.015m;
+
+    [ObservableProperty]
+    public partial decimal FlipLeftRight { get; set; } = 0.5m;
+
+    /// <summary>
+    /// Another optimizer: its usual learning rate replaces the previous one's (0.01 SGD, 0.001 AdamW) - but a value
+    /// the user typed stays.
+    /// </summary>
+    partial void OnOptimizerChanged(TrainingChoice? oldValue, TrainingChoice? newValue)
+    {
+        if (newValue?.Value is not TrainingOptimizer next || next == TrainingOptimizer.Automatic)
+        {
+            return;
+        }
+        var previous = oldValue?.Value as TrainingOptimizer? ?? TrainingOptimizer.Automatic;
+        if (LearningRate == (decimal)YoloTrainingOptions.DefaultLearningRate(previous))
+        {
+            LearningRate = (decimal)YoloTrainingOptions.DefaultLearningRate(next);
+        }
+    }
+
     [RelayCommand]
     private async Task BrowseOutputAsync()
     {
@@ -391,6 +432,20 @@ public sealed partial class TrainingViewModel : ViewModelBase
     public partial string LogText { get; set; } = "";
 
     public ObservableCollection<TrainingEpochRow> EpochRows { get; } = new();
+
+    /// <summary>The finished epochs of this run, for the hints.</summary>
+    private readonly List<TrainingEpoch> _epochs = new();
+
+    /// <summary>Under- / overfitting and the like, from the epochs so far (TrainingDiagnosis); "" when nothing to say.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHints))]
+    public partial string HintText { get; set; } = "";
+
+    public bool HasHints => HintText.Length > 0;
+
+    /// <summary>A hint worth acting on is among them: shown in orange.</summary>
+    [ObservableProperty]
+    public partial bool HintIsWarning { get; set; }
 
     /// <summary>The epoch table's columns (after "Epoch"): they depend on what the model learns.</summary>
     public IReadOnlyList<TrainingColumn> Columns { get; }
@@ -431,9 +486,16 @@ public sealed partial class TrainingViewModel : ViewModelBase
             Epochs = (int)Epochs,
             ImageSize = (int)ImageSize,
             Batch = (int)Batch,
-            Patience = (int)Patience
+            Patience = (int)Patience,
+            Optimizer = Optimizer?.Value is TrainingOptimizer optimizer ? optimizer : TrainingOptimizer.Automatic,
+            LearningRate = (double)LearningRate,
+            CosineLearningRate = CosineLearningRate,
+            HueShift = (double)HueShift,
+            FlipLeftRight = (double)FlipLeftRight
         };
         EpochRows.Clear();
+        _epochs.Clear();
+        ShowHints([]);
         OnnxPath = null;
         LeftWeights = null;
         RunFolder = null;
@@ -462,7 +524,7 @@ public sealed partial class TrainingViewModel : ViewModelBase
         var progress = new Progress<TrainingEvent>(OnEvent); // on the UI thread, see StartAsync
         TrainingResult result = await Task.Run(() => YoloTraining.ExportAsync(interpreter, weights, (int)ImageSize, _weightsCache,
             progress, CancellationToken.None));
-        ShowResult(result with { RunFolder = RunFolder });
+        ShowResult(result with { RunFolder = RunFolder }, training: false);
     }
 
     private bool CanExportWeights() => LeftWeights is not null && !StartCommand.IsRunning;
@@ -524,6 +586,9 @@ public sealed partial class TrainingViewModel : ViewModelBase
                 EpochProgress = epoch.Epoch;
                 EpochRows.Insert(0, Row(epoch, Columns)); // the newest on top
                 ProgressText = $"Epoch {epoch.Epoch} / {epoch.Epochs} done";
+                _epochs.Add(epoch);
+                // While it runs: only what is worth a Stop (overfitting, not learning); the rest at the end.
+                ShowHints(TrainingDiagnosis.Diagnose(_epochs, _task, finished: false));
                 break;
             case TrainingExported exported:
                 AddLog($"Exported: {exported.OnnxPath}");
@@ -531,9 +596,22 @@ public sealed partial class TrainingViewModel : ViewModelBase
         }
     }
 
-    private void ShowResult(TrainingResult result)
+    private void ShowHints(IReadOnlyList<TrainingHint> hints)
+    {
+        HintText = string.Join(Environment.NewLine, hints.Select(h => h.Text));
+        HintIsWarning = hints.Any(h => h.Warning);
+    }
+
+    /// <param name="training">The end of a training (not of an export): the hints about the whole run.</param>
+    private void ShowResult(TrainingResult result, bool training = true)
     {
         RunFolder = result.RunFolder ?? RunFolder;
+        if (training && _epochs.Count > 0 && result.Outcome != TrainingOutcome.Failed)
+        {
+            // Stopped by the user: "stopped early by Patience" would be wrong.
+            ShowHints(TrainingDiagnosis.Diagnose(_epochs, _task, finished: true)
+                .Where(h => result.Outcome == TrainingOutcome.Succeeded || h.Finding != TrainingFinding.StoppedEarly).ToList());
+        }
         switch (result.Outcome)
         {
             case TrainingOutcome.Succeeded:

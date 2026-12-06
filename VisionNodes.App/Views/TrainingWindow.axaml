@@ -103,6 +103,37 @@
                 </DockPanel>
             </Grid>
 
+            <!-- Collapsed: Ultralytics' defaults are right for most data sets. -->
+            <Expander Header="Advanced" HorizontalAlignment="Stretch" IsEnabled="{Binding !StartCommand.IsRunning}">
+                <Grid ColumnDefinitions="Auto,*,24,Auto,*" RowDefinitions="Auto,Auto,Auto">
+                    <TextBlock Text="Optimizer" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Optimizers}" SelectedItem="{Binding Optimizer}" HorizontalAlignment="Stretch"
+                              ToolTip.Tip="How the weights move after each step. Automatic also chooses the learning rate (AdamW for short trainings, SGD for long ones).">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TrainingChoice">
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Grid.Column="3" Text="Learning rate" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <NumericUpDown Grid.Column="4" Value="{Binding LearningRate}" Minimum="0.00001" Maximum="0.1" Increment="0.001"
+                                   FormatString="0.#####" IsEnabled="{Binding CanSetLearningRate}"
+                                   ToolTip.Tip="How big the steps are at the start (it falls during training). Too high: the numbers jump or get worse; too low: it learns slowly. Off with Optimizer: Automatic, which chooses it itself." />
+
+                    <TextBlock Grid.Row="1" Text="Hue shift" VerticalAlignment="Center" Margin="0,6,8,0" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding HueShift}" Minimum="0" Maximum="0.5" Increment="0.005"
+                                   FormatString="0.###" Margin="0,6,0,0"
+                                   ToolTip.Tip="Augmentation while training: how far the colours of a picture may be turned (share of the colour circle, 0.015 = slightly). 0 when the colour defines the class - fire turned blue is no fire." />
+                    <TextBlock Grid.Row="1" Grid.Column="3" Text="Mirror left-right" VerticalAlignment="Center" Margin="0,6,8,0" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="4" Value="{Binding FlipLeftRight}" Minimum="0" Maximum="1" Increment="0.1"
+                                   FormatString="0.##" Margin="0,6,0,0"
+                                   ToolTip.Tip="Augmentation while training: the share of pictures mirrored (0.5 = half). 0 when left and right differ - text, arrows, left / right hand." />
+
+                    <CheckBox Grid.Row="2" Grid.ColumnSpan="5" Content="Cosine learning rate" IsChecked="{Binding CosineLearningRate}" Margin="0,6,0,0"
+                              ToolTip.Tip="The learning rate falls along a cosine curve (slowly at first and at the end) instead of a straight line. Sometimes a little better for long trainings." />
+                </Grid>
+            </Expander>
+
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
                 <Button Content="Start training" Command="{Binding StartCommand}" IsDefault="True" />
                 <Button Content="Stop" Command="{Binding StartCancelCommand}" IsVisible="{Binding StartCommand.IsRunning}"
@@ -116,6 +147,9 @@
             <ProgressBar Minimum="0" Maximum="{Binding EpochTotal}" Value="{Binding EpochProgress}" Height="8" />
             <TextBlock Text="{Binding ProgressText}" Opacity="0.8" FontSize="12" />
             <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+            <!-- Under- / overfitting and the like (TrainingDiagnosis): orange when worth acting on. -->
+            <SelectableTextBlock Text="{Binding HintText}" TextWrapping="Wrap" IsVisible="{Binding HasHints}"
+                                 Classes.warning="{Binding HintIsWarning}" />
         </StackPanel>
 
         <Grid RowDefinitions="Auto,150,Auto,*" Margin="0,8,0,0">

@@ -81,6 +81,17 @@ The pipeline finds most objects, but rarely all of them, and not only them. **Re
 
 **Train model...** in the node's right-click menu trains a YOLO model on the data set the batch run wrote - with Format Yolo a detection model when **Shapes** is Boxes, a segmentation model (outlines) when it is Polygons; with Format Classification a classification model - with [Ultralytics](https://docs.ultralytics.com/) in your own Python (Tools > Python nodes; install it with `pip install ultralytics`, which brings PyTorch: a few GB).
 - **Settings**: the model size (n is fastest; l and x need a graphics card), epochs, image size (640; for classification 224), batch, patience (stop when it no longer improves), the device and the folder the runs go to (default: `models` next to the data set).
+- **Advanced** (collapsed; Ultralytics' defaults - leave them unless you know why):
+  - **Optimizer**: Automatic lets Ultralytics choose the optimizer AND its learning rate (AdamW for short trainings, SGD for long ones). Only with SGD or AdamW is **Learning rate** used (start values: SGD 0.01, AdamW 0.001). Too high: the numbers jump or get worse; too low: it learns slowly.
+  - **Cosine learning rate**: the learning rate falls along a cosine curve instead of a straight line.
+  - **Hue shift**: how far Ultralytics turns the colours of training pictures (0.015 = slightly). Set 0 when the colour defines the class (fire, ripe / unripe fruit).
+  - **Mirror left-right**: the share of mirrored training pictures (0.5). Set 0 when left and right differ (text, arrows).
+  - These change the training on top of the Dataset node's own Aug: copies.
+- **Hints** under the progress put the epoch curves into words:
+  - **overfitting** (already while it trains): the validation gets worse or stops improving while the training error keeps falling - the model learns the training pictures by heart. The best weights stay; more and more varied pictures, more Aug: copies or a smaller model help.
+  - **not learning**: the training error hardly falls - check the annotations first.
+  - at the end: **still improving** (more Epochs would help), **no improvement for many epochs** (more epochs will not help - better data will) or **stopped early** by Patience.
+  - Rules of thumb on smoothed curves, said only after 8 epochs: a hint, not proof. results.png in the run's folder shows the same curves.
 - **While it trains** the window shows the epoch, the validation numbers of every epoch (mAP50: how well the model finds the objects of the validation images, 0..1; for classification Top-1: the share of validation images classified right) and Ultralytics' log. The editor stays usable. **Stop** ends it - the best weights so far are kept and **Export weights** turns them into a model. Closing the window stops the training too.
 - **At the end** the best weights are exported as ONNX (`best.onnx` in the run's folder). **Use in graph** puts the model into a **YOLO detector** (or **YOLO segmentation**, **YOLO classifier**) node - a new one below this node, fed the same picture, or the one already in the graph.
 - **Before it starts** the window checks your Python: Ultralytics and the packages it trains with (PyTorch, OpenCV, matplotlib...). A package built for another NumPy version (the error "numpy.core.multiarray failed to import") is named there: **Fix** updates it with pip (you see and confirm the exact command first; pip's output goes to the log). Without Ultralytics, **Install** puts it into this Python (with PyTorch: a few GB).

@@ -50,6 +50,20 @@ public enum TrainingDevice
     GraphicsCard
 }
 
+/// <summary>
+/// How the weights are moved after each step. Automatic lets Ultralytics choose the optimizer AND its learning rate
+/// (AdamW for short trainings, SGD for long ones) - and it then ignores a learning rate set here.
+/// </summary>
+public enum TrainingOptimizer
+{
+    [Description("Automatic (recommended): Ultralytics chooses it and its learning rate")]
+    Automatic,
+    [Description("SGD: classic, for long trainings (learning rate ~0.01)")]
+    Sgd,
+    [Description("AdamW: fast start, for short trainings (learning rate ~0.001)")]
+    AdamW
+}
+
 /// <summary>How to train: the data set (a folder with data.yaml written by a Dataset node) and the settings.</summary>
 public sealed record YoloTrainingOptions
 {
@@ -75,6 +89,28 @@ public sealed record YoloTrainingOptions
     public int Patience { get; init; } = 20;
 
     public TrainingDevice Device { get; init; } = TrainingDevice.Automatic;
+
+    // ---- advanced: Ultralytics' defaults, so that leaving them alone trains exactly as before ----
+
+    public TrainingOptimizer Optimizer { get; init; } = TrainingOptimizer.Automatic;
+
+    /// <summary>The learning rate at the start (Ultralytics' lr0). Used only with a chosen optimizer, see <see cref="TrainingOptimizer"/>.</summary>
+    public double LearningRate { get; init; } = 0.01;
+
+    /// <summary>Lower the learning rate along a cosine curve instead of a straight line (Ultralytics' cos_lr).</summary>
+    public bool CosineLearningRate { get; init; }
+
+    /// <summary>
+    /// Augmentation: how far the hue of a training picture may be turned (0..0.5 of the colour circle; Ultralytics'
+    /// hsv_h). 0 when the colour defines the class - fire turned blue is no fire any more.
+    /// </summary>
+    public double HueShift { get; init; } = 0.015;
+
+    /// <summary>Augmentation: the share of training pictures mirrored left-right (0..1; Ultralytics' fliplr).</summary>
+    public double FlipLeftRight { get; init; } = 0.5;
+
+    /// <summary>The usual starting learning rate of an optimizer (SGD 0.01, AdamW 0.001).</summary>
+    public static double DefaultLearningRate(TrainingOptimizer optimizer) => optimizer == TrainingOptimizer.AdamW ? 0.001 : 0.01;
 
     /// <summary>The pretrained weights Ultralytics downloads on first use ("yolo11n.pt", "yolo11s-seg.pt", "yolo11n-cls.pt"...).</summary>
     public string BaseModel => "yolo11" + Size switch
@@ -393,7 +429,18 @@ public static class YoloTraining
             ["patience"] = options.Patience,
             ["project"] = Path.GetFullPath(options.OutputFolder),
             ["name"] = name,
-            ["device"] = DeviceArgument(options.Device)
+            ["device"] = DeviceArgument(options.Device),
+            ["optimizer"] = options.Optimizer switch
+            {
+                TrainingOptimizer.Sgd => "SGD",
+                TrainingOptimizer.AdamW => "AdamW",
+                _ => "auto"
+            },
+            // With "auto" Ultralytics would ignore it (and say so in the log): not sent at all then.
+            ["lr0"] = options.Optimizer == TrainingOptimizer.Automatic ? null : Math.Clamp(options.LearningRate, 1e-6, 1.0),
+            ["cos_lr"] = options.CosineLearningRate,
+            ["hsv_h"] = Math.Clamp(options.HueShift, 0, 0.5),
+            ["fliplr"] = Math.Clamp(options.FlipLeftRight, 0, 1)
         };
         return RunScriptAsync(python, config, workingFolder, progress, environment, cancellationToken);
     }
@@ -716,6 +763,10 @@ public static class YoloTraining
                              patience=config["patience"], project=config["project"], name=config["name"], exist_ok=True)
             if config.get("device") is not None:
                 arguments["device"] = config["device"]
+            # The advanced settings: Ultralytics' own defaults unless changed in the window.
+            for key in ("optimizer", "lr0", "cos_lr", "hsv_h", "fliplr"):
+                if config.get(key) is not None:
+                    arguments[key] = config[key]
             model.train(**arguments)
             best = model.trainer.best if model.trainer.best.exists() else model.trainer.last
             export(str(best), config["imgsz"])

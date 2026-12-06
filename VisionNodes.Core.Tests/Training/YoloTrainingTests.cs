@@ -128,6 +128,7 @@ public sealed class YoloTrainingTests : IDisposable
         Directory.CreateDirectory(Path.Combine(packages, "ultralytics"));
         File.Copy(TinyYoloModel.File(), Path.Combine(packages, "tiny.onnx"), overwrite: true);
         File.WriteAllText(Path.Combine(packages, "ultralytics", "__init__.py"), """
+            import json
             import os
             import pathlib
             import shutil
@@ -170,6 +171,8 @@ public sealed class YoloTrainingTests : IDisposable
 
                 def train(self, **arguments):
                     print("Ultralytics (stand-in) training", arguments["data"])
+                    advanced = {k: arguments[k] for k in ("optimizer", "lr0", "cos_lr", "hsv_h", "fliplr") if k in arguments}
+                    print("settings", json.dumps(advanced, sort_keys=True))
                     self.trainer = _Trainer(arguments)
                     self._fire("on_pretrain_routine_end")
                     for epoch in range(self.trainer.epochs):
@@ -253,6 +256,26 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains("opset=12 imgsz=320"));
         // The settings reached Ultralytics: the data set's data.yaml.
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains(Path.Combine(_folder, "dataset", "data.yaml")));
+    }
+
+    [PythonFact]
+    public async Task TheAdvancedSettings_ReachUltralytics_TheLearningRateOnlyWithAChosenOptimizer()
+    {
+        var automatic = new Events();
+        await YoloTraining.TrainAsync(Python(), Options() with { LearningRate = 0.5 }, Path.Combine(_folder, "work"), automatic,
+            CancellationToken.None, FakeUltralytics());
+        // Ultralytics' own defaults; no lr0 with "auto" (it would ignore it and warn).
+        Assert.Contains(automatic.All.OfType<TrainingLog>(), l =>
+            l.Line == """settings {"cos_lr": false, "fliplr": 0.5, "hsv_h": 0.015, "optimizer": "auto"}""");
+
+        var chosen = new Events();
+        await YoloTraining.TrainAsync(Python(), Options() with
+            {
+                Optimizer = TrainingOptimizer.AdamW, LearningRate = 0.002, CosineLearningRate = true, HueShift = 0, FlipLeftRight = 0
+            },
+            Path.Combine(_folder, "work"), chosen, CancellationToken.None, FakeUltralytics());
+        Assert.Contains(chosen.All.OfType<TrainingLog>(), l =>
+            l.Line == """settings {"cos_lr": true, "fliplr": 0, "hsv_h": 0, "lr0": 0.002, "optimizer": "AdamW"}""");
     }
 
     [PythonFact]
