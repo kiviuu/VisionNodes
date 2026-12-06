@@ -25,6 +25,7 @@ Ground truth -> Objects -------------------> Evaluate segmentation (Truth)
 
 ## Tips
 - Mask edges are as fine as the prototypes (a quarter of the input size), scaled up smoothly: corners come out a little rounded. A larger input size (training's Image size) gives finer edges.
+- In a batch run without a model (or with a model file that is gone), this node fails on every picture: the batch window says so once, before the start. The rest of the graph still runs - e.g. a Dataset node writing the data set the model will be trained on.
 - The model runs on the processor (OpenCV DNN). Segmentation takes a bit longer than detection: every object's mask is computed.
 - Confidence and Overlap can be tuned with a **Parameter sweep** against a ground truth (F1, IoU).
 

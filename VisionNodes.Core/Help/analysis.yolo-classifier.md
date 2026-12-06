@@ -27,6 +27,7 @@ Image folder -> YOLO classifier -> Overlay -> Output
 
 ## Tips
 - The middle of the picture is what counts: a wide picture loses its left and right edges (as in training). An object at the very edge may be missed - then train and classify crops.
+- In a batch run without a model (or with a model file that is gone), this node fails on every picture: the batch window says so once, before the start. The rest of the graph still runs - e.g. a Dataset node writing the data set the model will be trained on.
 - A low Confidence (e.g. below 0.6 with two classes) means the model is unsure: such pictures are worth a look and, once labelled, good new training examples.
 - Ultralytics resizes with a slightly different filter (PIL): the confidences here can differ from Ultralytics' own in the last digits.
 - The model runs on the processor (OpenCV DNN); classification models are small (n: a few milliseconds per picture).

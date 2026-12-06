@@ -9,7 +9,7 @@ namespace VisionNodes.Core.Nodes.Detection;
 
 [Node("detection.yolo", "YOLO detector", Category = "Detection", Experimental = true,
     Description = "Finds objects with a YOLO model (an ONNX file - e.g. one trained on a data set made here): a box, a class and a confidence for each.")]
-public sealed class YoloDetectorNode : Node, ITableProducer
+public sealed class YoloDetectorNode : Node, ITableProducer, IModelFileNode
 {
     public const string ImagePort = "image";
     public const string OutputPort = "out";

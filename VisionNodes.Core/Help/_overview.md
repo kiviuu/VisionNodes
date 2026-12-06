@@ -80,6 +80,8 @@ Use **Image folder** instead of Load image, set **Batch: folder** on the Output 
 
 A **Video** node works the same way: a batch run processes every n-th frame of the video (between its First and Last frame) - the video is read once, in order, and the frames are processed in parallel. Each result is named after the video and the frame number (clip_0120.png), and measurements.csv gets the frame number and time as columns.
 
+Before the run starts, the batch window says what would fail on every image but does not stop the run - e.g. a YOLO node without its model (it gives empty outputs; the rest of the graph, a Dataset node included, still works). Choose the model or bypass the node (M).
+
 To build a **training data set** (e.g. for YOLO), add a **Dataset** node: it gets the image and the objects (labels) of each class, its Preview shows the annotations, and the batch run saves the images split into train and val together with YOLO or COCO annotations - with augmented copies of the training images if you want them.
 
 ## Parameter sweep

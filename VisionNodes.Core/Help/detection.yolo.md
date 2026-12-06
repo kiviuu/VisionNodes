@@ -28,6 +28,7 @@ Ground truth -> Objects ----------------> Evaluate segmentation (Truth)
 
 ## Tips
 - The model runs on the processor (OpenCV DNN): a small model (n, s) takes tens of milliseconds per picture, a large one (l, x) much longer. For a batch run the pictures are processed in parallel.
+- In a batch run without a model (or with a model file that is gone), this node fails on every picture: the batch window says so once, before the start. The rest of the graph still runs - e.g. a Dataset node writing the data set the model will be trained on.
 - Too many false objects: raise Confidence. Two boxes on one object: lower Overlap.
 - Confidence and Overlap can be found with a **Parameter sweep** (Batch menu) against a ground truth.
 

@@ -1,14 +1,18 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Batch;
+using VisionNodes.Core.Evaluation;
 using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Analysis;
 using VisionNodes.Core.Nodes.Conversion;
+using VisionNodes.Core.Nodes.Detection;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Nodes.Segmentation;
 using VisionNodes.Core.Nodes.Thresholding;
+using VisionNodes.Core.Registry;
 using static VisionNodes.Core.Tests.Nodes.NodeHarness;
 
 namespace VisionNodes.Core.Tests.Batch;
@@ -156,6 +160,47 @@ public sealed class BatchTests : IDisposable
     }
 
     // ---- planning: mistakes are found before anything runs ----
+
+    /// <summary>
+    /// A YOLO node without its model fails on every image - the run still goes (it may write a data set), but the
+    /// window says it once, before the start.
+    /// </summary>
+    [Fact]
+    public void Plan_WarnsOnce_AboutModelNodesWithoutTheirModel()
+    {
+        WriteImage("a.png", 1);
+        Graph graph = Pipeline(out _);
+        Assert.Empty(Plan(graph).Warnings);
+
+        var none = graph.AddNode(new YoloDetectorNode());
+        var gone = graph.AddNode(new YoloClassifierNode { ModelPath = Path.Combine(_root, "deleted", "best.onnx") });
+        var ready = graph.AddNode(new YoloSegmentationNode { ModelPath = Nodes.TinyYoloModel.File() });
+
+        IReadOnlyList<string> warnings = Plan(graph).Warnings;
+        Assert.Equal(2, warnings.Count);
+        Assert.StartsWith("YOLO detector has no model", warnings[0]);
+        Assert.Contains("cannot find its model best.onnx", warnings[1]);
+        Assert.DoesNotContain(warnings, w => w.Contains("segmentation", StringComparison.OrdinalIgnoreCase)); // its file is there
+
+        // Bypassed nodes do not run: nothing to warn about.
+        Assert.True(graph.TrySetBypassed(none.Id, true, out _));
+        Assert.True(graph.TrySetBypassed(gone.Id, true, out _));
+        Assert.Empty(Plan(graph).Warnings);
+        _ = ready;
+    }
+
+    /// <summary>Every node with a model-file parameter can be checked before a run.</summary>
+    [Fact]
+    public void EveryNodeWithAModelFile_CanBeCheckedBeforeARun()
+    {
+        var withModel = NodeRegistry.CreateDefault().Nodes
+            .Where(d => d.NodeType.GetProperties().Any(p =>
+                p.GetCustomAttribute<ParamAttribute>() is { Files: FileKind.OnnxModel }))
+            .ToList();
+
+        Assert.Contains(withModel, d => d.NodeType == typeof(YoloDetectorNode)); // the search itself finds them
+        Assert.Empty(withModel.Where(d => !typeof(IModelFileNode).IsAssignableFrom(d.NodeType)).Select(d => d.TypeId));
+    }
 
     [Fact]
     public void Plan_WithoutImageFolder_Fails()
