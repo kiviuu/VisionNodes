@@ -122,6 +122,23 @@ public sealed partial class CodeVariableViewModel : ObservableObject
         set => Write(IsInteger ? (long)Math.Round(value) : value);
     }
 
+    /// <summary>
+    /// The slider's view of <see cref="Number"/>. Without a range the slider is hidden but still bound, with the
+    /// stand-in limits 0 / 1: Avalonia would clamp the value (50 -> 1, -3 -> 0) and write it back into the code
+    /// as soon as the node is selected. Such a slider writes nothing.
+    /// </summary>
+    public double SliderNumber
+    {
+        get => Number;
+        set
+        {
+            if (HasRange)
+            {
+                Number = value;
+            }
+        }
+    }
+
     /// <summary>NumericUpDown works with decimal?; null = the box was cleared (ignored).</summary>
     public decimal? NumberBox
     {
@@ -180,6 +197,7 @@ public sealed partial class CodeVariableViewModel : ObservableObject
     public void Reload()
     {
         OnPropertyChanged(nameof(Number));
+        OnPropertyChanged(nameof(SliderNumber));
         OnPropertyChanged(nameof(NumberBox));
         OnPropertyChanged(nameof(IsChecked));
         OnPropertyChanged(nameof(Choice));
