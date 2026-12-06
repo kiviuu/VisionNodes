@@ -841,24 +841,39 @@ public static class PythonExporter
                     "rounding inside warps and colour conversions is not guaranteed to match).", code, line, line));
                 augment = "augment";
             }
-            if (dataset.ParsedCorrections.Items.Count > 0)
+            // The review window's corrections, as data: per file name the edited objects (class, box, removed, new
+            // class, new box), the drawn ones (class, box) and whether the image is left out. Only what changes the
+            // data set - "reviewed" alone is the window's bookkeeping.
+            List<ItemCorrection> corrected = dataset.ParsedCorrections.Items
+                .Where(i => i.ChangesObjects || i.Excluded)
+                .OrderBy(i => i.Item, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            string correctionsArgument = "";
+            if (corrected.Count > 0)
             {
-                // Not ported yet: the script writes what the pipeline finds. Said in the window AND in the script.
-                AnnotationCorrections corrections = dataset.ParsedCorrections;
-                code.Line("# NOTE: the manual corrections of the annotations (the app's review window) are NOT applied here:");
-                code.Line("# this script writes what the pipeline finds. Run the batch in the app for the corrected data set.");
-                _notes.Add(new PendingNote(PythonNoteKind.Warning,
-                    $"Dataset: your corrections ({corrections.EditCount} objects, {corrections.ExcludedCount} images left out) are not " +
-                    "in the script - it writes what the pipeline finds. The app's batch run writes the corrected data set.",
-                    code, code.Count - 1, code.Count));
+                string Box(AnnotationBox b) => $"({Int(b.X)}, {Int(b.Y)}, {Int(b.Width)}, {Int(b.Height)})"; // invariant: no culture minus sign
+                code.Line("# The corrections made in the app's review window, by file name: edited objects (class, box, removed,");
+                code.Line("# new class, new box), drawn ones (class, box), images left out. Applied like the app's batch run does.");
+                code.Line("corrections = {");
+                foreach (ItemCorrection item in corrected)
+                {
+                    string edits = string.Join(", ", item.Edits.Select(e =>
+                        $"({Int(e.Class)}, {Box(e.Box)}, {Bool(e.Removed)}, {(e.NewClass is { } c ? Int(c) : "None")}, " +
+                        $"{(e.NewBox is { } nb ? Box(nb) : "None")})"));
+                    string added = string.Join(", ", item.Added.Select(a => $"({Int(a.Class)}, {Box(a.Box)})"));
+                    code.Line($"    {String(item.Item)}: {{\"excluded\": {Bool(item.Excluded)}, \"edits\": [{edits}], \"added\": [{added}]}},");
+                }
+                code.Line("}");
+                correctionsArgument = ", corrections=corrections";
             }
             string classes = $"[{string.Join(", ", dataset.Classes.Select(String))}]";
             code.Line($"dataset = _DatasetWriter(args.dataset, {Bool(dataset.Format == DatasetFormat.Coco)}, " +
                       $"{Bool(dataset.Shapes == AnnotationShape.Polygons)}, {classes}, {String(Batch.BatchPlan.ExtensionOf(dataset.ImageFormat))}, " +
                       $"{Int(dataset.AugmentCopies)}, {augment}, {Int(dataset.Seed)}" +
                       (dataset.Format == DatasetFormat.Classification
-                          ? $", classification=True, background={String(DatasetNode.BackgroundOf(dataset.BackgroundClass))})"
-                          : ")"));
+                          ? $", classification=True, background={String(DatasetNode.BackgroundOf(dataset.BackgroundClass))}"
+                          : "") +
+                      correctionsArgument + ")");
         }
 
         /// <summary>

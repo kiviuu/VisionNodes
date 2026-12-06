@@ -30,8 +30,8 @@ public sealed class PythonWorkerTests : IDisposable
         _image.Dispose();
     }
 
-    private PythonCallResult Run(string code, PythonPort[]? outputs = null, bool rgb = true) =>
-        _worker.Run(code, [(ImageIn[0], _image)], outputs ?? ImageOut, rgb, CancellationToken.None);
+    private PythonCallResult Run(string code, PythonPort[]? outputs = null, bool rgb = true, TimeSpan? timeout = null) =>
+        _worker.Run(code, [(ImageIn[0], _image)], outputs ?? ImageOut, rgb, CancellationToken.None, timeout);
 
     /// <summary>The code ran, but the guard stopped it: an ordinary node error that names what was refused.</summary>
     private void AssertBlocked(string code, string expected)
@@ -281,7 +281,10 @@ public sealed class PythonWorkerTests : IDisposable
         }
         string code = "import numpy as np\nIMAGE = np.zeros((20, 30, 3), np.uint8)\nIMAGE[5:15, 5:20] = 200\n" + use +
                       "\ndef process(image):\n    return image\n";
-        PythonCallResult result = Run(code);
+        // The worker's 5 s (short, for the timeout tests) is about the user's code: a heavy library's FIRST import
+        // alone takes that long on a slow or busy machine (sklearn pulls in scipy and joblib: ~4.5 s cold), and the
+        // test is about the guard, not about speed. The app itself gives 30 s.
+        PythonCallResult result = Run(code, timeout: TimeSpan.FromSeconds(60));
         Assert.NotNull(result.Outputs[0]);
         ((Mat)result.Outputs[0]!).Dispose();
     }

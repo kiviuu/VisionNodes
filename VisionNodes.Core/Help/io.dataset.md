@@ -73,7 +73,7 @@ The pipeline finds most objects, but rarely all of them, and not only them. **Re
 - **Left / Right** go through the images. An image you leave counts as reviewed; **Only unreviewed** skips those, **Only with objects** skips images in which nothing was found.
 - Every correction is stored in the project at once: closing the window loses nothing, and Ctrl+Z in the editor undoes it. The **Corrections** parameter shows how many there are; its reset arrow clears them all.
 - Corrections follow the objects, not exact pixels: a corrected object is recognised again when the pipeline finds it at about the same place (overlap of at least half). After a bigger change of the pipeline, review again - an object it no longer finds has nothing to correct.
-- The Python export does NOT apply the corrections yet (the export window and the script say so): run the batch in the app for the corrected data set.
+- The Python export applies them too: the script carries the corrections as data (per file name) and its command line writes the same corrected data set as the batch run - the same objects, the same left-out images.
 
 ## Training a model
 > [!WARNING]
