@@ -74,7 +74,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Minimap
 * [x] Themes: System (follows the operating system), Light, Dark and High contrast - View > Theme, switched at once and remembered
 * [x] Automatic layout of the selection or the whole graph (Ctrl+L)
-* [x] Pick on the image: parameters with a position (crop, perspective corners, region growing seeds, GrabCut box) set by clicking the preview
+* [x] Pick on the image: parameters with a position (crop, perspective corners, region growing seeds, the GrabCut, active contour and level set boxes) set by clicking the preview
 * [x] Drop images, videos and folders from the file manager onto the canvas
 * [x] Compare window: two images side by side, with a wipe slider or as a difference map
 * [x] Reset button for every changed parameter
@@ -104,18 +104,20 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Recent projects
 * [x] Autosave of unsaved changes (a backup copy every 30 s by default) and recovery after an unexpected end
 * [x] Projects that read files from other computers (`\\server\share`) ask before they are opened (Windows would sign in there automatically) - or open without those files
-* [x] Built-in templates (sharpening, saliency, fire candidates, object measurement, denoising comparison)
+* [x] Built-in templates (sharpening, saliency, fire candidates, object measurement, denoising comparison, hair removal from skin photos, a skin lesion's outline by active contours)
 * [x] Own templates: save a selection, insert, rename, replace, delete
 
 ### Image processing
 
-* [x] 77 nodes in 17 categories (see [Available nodes](#available-nodes))
+* [x] 79 nodes in 17 categories (see [Available nodes](#available-nodes))
 * [x] Live camera source (experimental): the pipeline recomputed for every frame, at a frame rate you choose (0 - 30 per second; `--fps` in the exported script)
 * [x] Background subtraction (MOG2 / KNN) on the Video and Camera nodes: moving objects as a mask and the learned background - the model sees every frame in order (warm-up in the editor, the batch reader, the camera's thread) while the batch still processes the frames in parallel; the same in the exported script
 * [x] Recording the camera into a video file (MP4 / AVI / MKV, in real time), to process later with the Video node
 * [x] 16-bit images (microscopy, scientific cameras): stretched to 8 bits when loaded - by percentiles, the full range or plain division - and the same way in the exported script
 * [x] Frequency domain: FFT spectrum (magnitude and phase), low-, high-, band-pass and band-stop filters (ideal, Gaussian, Butterworth) with their transfer function shown, and a notch filter against periodic noise - its peaks clicked right on the spectrum
 * [x] Inpainting: scratches, text, wires or whole objects filled in from their surroundings - Telea and Navier-Stokes for thin damage, frequency selective reconstruction (FSR) for larger holes in a texture
+* [x] Active contours: a snake (Kass, with balloon force or Gradient Vector Flow; the force field shown) and level sets (morphological Chan-Vese - also on colour - and geodesic active contours, which split and merge) - started from a mask or a box drawn on the preview; checked against scikit-image, and computed identically in the exported script
+* [x] One object out of many: Select labels keeps the largest object or the one nearest to the middle of the picture - when a photo shows one thing (a lesion, a part), every other find is a false one
 * [x] Draw mask: a mask painted by hand right on the preview (drag paints, Ctrl+drag erases, every stroke one undo step) - stored as strokes, so the exported script draws the identical mask
 * [x] Skeleton analysis: line ends and forks (crossing number) as ready-made Hit-or-miss patterns - e.g. the minutiae of a fingerprint
 * [x] Masks stay masks: geometry and filters keep binary masks binary
@@ -143,7 +145,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Parallel workers with progress, cancellation and a list of failed items
 * [x] `measurements.csv` (one row per image) and `objects.csv` (one row per object)
 * [x] Parameter sweep (Batch > Parameter sweep..., Ctrl+Shift+B): one or two parameters, a list of values each, every combination run on every image; a table with the mean of every number per combination, sortable, exported to CSV, the chosen row applied to the graph in one click
-* [x] Measuring a pipeline against ground truth: Ground truth node (masks or label images matched to each image by name) and Evaluate segmentation node (precision, recall, F1, mean and pixel IoU, a picture of correct / wrong / missed objects) - in the editor, in batch runs and in the sweep
+* [x] Measuring a pipeline against ground truth: Ground truth node (masks or label images matched to each image by name) and Evaluate segmentation node (precision, recall, F1, mean and pixel IoU, Dice, area difference, Hausdorff distance and its 95th percentile, a picture of correct / wrong / missed objects) - in the editor, in batch runs and in the sweep
 
 ### Training data sets
 
@@ -226,7 +228,7 @@ The list below is what already works in the app. It is kept up to date with ever
 | **Thresholding** | Threshold, Otsu threshold, Adaptive threshold |
 | **Morphology** | Morphology (erode, dilate, open, close, gradient, top-hat, black-hat), Fill holes, Skeleton (thinning), Hit-or-miss |
 | **Geometry** | Crop, Resize, Flip / rotate 90, Rotate, Pad, Perspective |
-| **Segmentation** | Draw mask (painted by hand), Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Saliency, YOLO segmentation (ONNX, experimental) |
+| **Segmentation** | Draw mask (painted by hand), Connected components, Remove small objects, Select labels, Colorize labels, Label overlay, Distance transform, Watershed, K-means clustering, Region growing, GrabCut, Active contour, Level set, Saliency, YOLO segmentation (ONNX, experimental) |
 | **Detection** | Hough lines, Hough circles, Corners, Template matching, YOLO detector (ONNX, experimental) |
 | **Analysis** | Contours, Measure objects, Object features, Filter objects, Compare, Evaluate segmentation, YOLO classifier (ONNX, experimental) |
 | **Scripting** | Python (experimental; your own code, e.g. scikit-image); My Python nodes (the ones you saved) |
@@ -260,6 +262,7 @@ what to try. The fire example's data is too large for the repository: its README
 | [Cell nuclei](examples/nuclei) | <img src="examples/nuclei/nuclei-docs-images/single-output-numbers.png" width="220" alt="Nuclei outlined in colours and numbered" /> | 20 fluorescence microscopy images (16-bit, public domain data set BBBC039, with ground truth): Otsu threshold, mask clean-up, distance transform seeds and watershed to split touching nuclei, a table per nucleus and a YOLO data set - a batch run over a folder. F1 0.81 against the ground truth. |
 | [Fire and smoke (YOLO)](examples/fire) | <img src="examples/fire/fire-docs-images/single-output.png" width="220" alt="A night-time picture with a small fire in a box labelled fire 84%" /><br /><em>(the pictures are downloaded separately)</em> | Train your own YOLO detector and classifier on 1200 (up to 3416) pictures of fire and smoke from D-Fire (public domain, CC0; a script takes them from the 3 GB download): hand-made boxes -> YOLO data set -> Train model... -> the model back in the graph, scored with Evaluate segmentation on 200 unseen pictures. Experimental. |
 | [Fingerprint](examples/fingerprint) | <img src="examples/fingerprint/fingerprint-docs-images/single-output.png" width="220" alt="A fingerprint skeleton in blue with ridge endings in red and bifurcations in green" /> | A synthetic fingerprint, OpenCV nodes only: CLAHE, adaptive threshold, the finger area, skeleton, and the minutiae (ridge endings and bifurcations) found by hit-or-miss. |
+| [Skin lesion](examples/skin-lesion) | <img src="examples/skin-lesion/skin-lesion-docs-images/single-output.png" width="220" alt="A brown lesion with a ragged red outline from a threshold and a smooth green one from a snake" /> | 15 dermoscopy photos with ground truth (ISIC 2018, public domain): hairs removed, then three outlines side by side - Otsu on the saturation, a snake refining it, a Chan-Vese level set - each scored with Dice and the Hausdorff distance. Keeping only the object nearest to the middle lifts Otsu from 0.70 to 0.76 mean Dice and its median Hausdorff 95 % from 164 to 48 px. |
 | [Galaxies](examples/galaxies) | <img src="examples/galaxies/galaxies-docs-images/single-output.png" width="220" alt="The Hubble deep field with every found object filled in a colour" /> | The Hubble eXtreme Deep Field (public domain) and a Python node: scikit-image's multi-scale blob detection finds about 580 objects from faint dots to large galaxies; outlined and measured with ordinary nodes. |
 
 ## Keyboard shortcuts
@@ -364,6 +367,7 @@ Planned, in this order:
 * [x] Inpainting: fill scratches, text or removed objects from their surroundings
 * [x] Python node packs: export chosen "My Python nodes" into one file and import them on another computer (the code is reviewed and approved before it runs, as everywhere)
 * [x] Draw mask: paint a mask by hand on the image (for inpainting and everything no threshold finds)
+* [x] Active contours (snake with balloon / GVF, level sets: Chan-Vese and geodesic) and outline metrics (Dice, Hausdorff) for segmentation
 * [ ] Code review and extensive manual testing before the first release
 * [ ] Release 1.0 with installers for Windows, macOS and Linux (self-contained, with the license and third-party notices)
 * [ ] Release 1.1: a command-line runner for saved projects (batch runs without the UI)

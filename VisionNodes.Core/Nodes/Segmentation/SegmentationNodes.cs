@@ -127,11 +127,18 @@ public enum LabelSelection
     All,
 
     [Description("Only the labels from From to To (both included) - one object with From = To.")]
-    Range
+    Range,
+
+    [Description("Only the object with the most pixels (on a tie: the lower label number).")]
+    Largest,
+
+    [Description("Only the object nearest to the middle of the image: the one covering it, otherwise the one whose " +
+                 "closest pixel is nearest (on a tie: the larger). Remove specks first - a speck in the middle would win.")]
+    NearestToCentre
 }
 
 [Node("segmentation.select-labels", "Select labels", Category = "Segmentation",
-    Description = "Turns a label map back into a mask: all objects, or only chosen label numbers.")]
+    Description = "Turns a label map back into a mask: all objects, chosen label numbers, the largest object or the one in the middle.")]
 public sealed class SelectLabelsNode : Node
 {
     public const string InputPort = "in";
@@ -174,6 +181,20 @@ public sealed class SelectLabelsNode : Node
         if (Selection == LabelSelection.All)
         {
             Cv2.Compare(labels, Scalar.All(0), mask, CmpTypes.GT); // 255 where label > 0
+        }
+        else if (Selection is LabelSelection.Largest or LabelSelection.NearestToCentre)
+        {
+            // No object at all -> label 0 -> an empty mask (comparing with 0 would select the BACKGROUND).
+            int label = LabelPicker.Pick(labels, Selection == LabelSelection.NearestToCentre);
+            if (label > 0)
+            {
+                Cv2.Compare(labels, Scalar.All(label), mask, CmpTypes.EQ);
+            }
+            else
+            {
+                mask.Create(labels.Rows, labels.Cols, MatType.CV_8UC1);
+                mask.SetTo(Scalar.All(0));
+            }
         }
         else
         {

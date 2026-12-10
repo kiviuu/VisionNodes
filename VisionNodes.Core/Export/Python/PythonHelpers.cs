@@ -277,6 +277,26 @@ internal static class PythonHelpers
                 return colours
             """", ["_label_color"]);
 
+        Add("_pick_label", """"
+            def _pick_label(labels, nearest_to_centre):
+                """One object (label > 0): the most pixels, or the nearest to the middle; 0 when there is none."""
+                ys, xs = np.nonzero(labels > 0)
+                if xs.size == 0:
+                    return 0
+                ids = labels[ys, xs]
+                values, index, areas = np.unique(ids, return_inverse=True, return_counts=True)
+                if not nearest_to_centre:
+                    return int(values[np.argmax(areas)])  # values ascending: the lower label wins a tie
+                rows, cols = labels.shape
+                # Doubled coordinates: the middle lies on the integer grid, so the distances are exact.
+                dx = 2 * xs.astype(np.int64) - (cols - 1)
+                dy = 2 * ys.astype(np.int64) - (rows - 1)
+                distance = np.full(values.size, np.iinfo(np.int64).max, dtype=np.int64)
+                np.minimum.at(distance, index.ravel(), dx * dx + dy * dy)
+                # Nearest first, then more pixels, then the lower label (lexsort: the LAST key is the main one).
+                return int(values[np.lexsort((values, -areas, distance))[0]])
+            """");
+
         Add("_label_regions", """"
             def _label_regions(labels):
                 """Every label > 0 in ascending order: (label, pixel count, x, y, width, height of its box)."""
@@ -671,6 +691,343 @@ internal static class PythonHelpers
                 comparison[(found > 0) & good] = (0, 200, 0)
                 return (comparison, f1, precision, recall, float(correct), float(wrong), float(missed),
                         iou_sum / correct if correct else 0.0, float(both.sum()) / any_count if any_count else 1.0)
+            """");
+
+        Add("_active_contour", """"
+            def _active_contour(image, start, box, count, force, sigma, alpha, beta, gamma, edge_weight, line_weight, balloon,
+                                max_move, iterations, convergence, gvf_mu, gvf_iterations):
+                """The app's Active contour: a closed snake of `count` points (Kass, Witkin, Terzopoulos) in scikit-image's
+                scheme - (A + gamma I) x' = gamma x + f(x) with A from alpha (elasticity) and beta (rigidity), moves capped
+                by max_move * tanh, scikit-image's convergence test - plus the balloon force and Gradient Vector Flow.
+                It starts from the outline of the start mask's largest object, or (no mask) from the ellipse in `box`
+                (x, y, width, height; width or height 0 = the image minus a 10 % margin). Returns the filled contour
+                (mask), the image with the start (red) and the result (green), the force field picture and the number of
+                iterations done."""
+                gray = _to_gray(image)
+                height, width = gray.shape[:2]
+                if width < 2 or height < 2:
+                    raise ValueError("The image is too small for a snake (at least 2 x 2 pixels).")
+
+                # The start: the largest object's outline, evenly resampled by arc length - or the ellipse in the box.
+                if start is not None:
+                    if start.shape[:2] != gray.shape[:2]:
+                        raise ValueError(f"The start mask ({start.shape[1]} x {start.shape[0]}) and the image "
+                                         f"({width} x {height}) differ in size.")
+                    contours, _ = cv2.findContours(start, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+                    if not contours:
+                        raise ValueError("The start mask is empty: there is no object to start from.")
+                    largest = 0
+                    for i in range(1, len(contours)):
+                        if cv2.contourArea(contours[i]) > cv2.contourArea(contours[largest]):
+                            largest = i
+                    polygon = contours[largest].reshape(-1, 2).astype(np.float64)
+                    following = np.roll(polygon, -1, axis=0)
+                    step = following - polygon
+                    cumulative = np.concatenate([[0.0], np.cumsum(np.sqrt(step[:, 0] * step[:, 0] + step[:, 1] * step[:, 1]))])
+                    total = cumulative[-1]
+                    if total <= 0:
+                        raise ValueError("The start object is a single pixel: it has no outline to start from.")
+                    t = total * np.arange(count) / count
+                    segment = np.searchsorted(cumulative[:-1], t, side="right") - 1
+                    length = cumulative[segment + 1] - cumulative[segment]
+                    fraction = np.where(length > 0, (t - cumulative[segment]) / np.where(length > 0, length, 1.0), 0.0)
+                    points = polygon[segment] + (following[segment] - polygon[segment]) * fraction[:, None]
+                else:
+                    bx, by, bw, bh = box
+                    if bw > 0 and bh > 0:
+                        x0, y0 = max(bx, 0), max(by, 0)
+                        bx, by, bw, bh = x0, y0, max(min(bx + bw, width) - x0, 0), max(min(by + bh, height) - y0, 0)
+                    else:
+                        bx, by, bw, bh = width // 10, height // 10, width * 8 // 10, height * 8 // 10
+                    if bw < 2 or bh < 2:
+                        raise ValueError("The box does not overlap the image (or is smaller than 2 x 2 pixels).")
+                    angle = 2 * np.pi * np.arange(count) / count
+                    points = np.stack([bx + (bw - 1) / 2.0 + (bw - 1) / 2.0 * np.cos(angle),
+                                       by + (bh - 1) / 2.0 + (bh - 1) / 2.0 * np.sin(angle)], axis=1)
+                n = len(points)
+                if n < 8:
+                    raise ValueError("A snake needs at least 8 points.")
+
+                # The external force: scikit-image's image energy (w_line I + w_edge sobel(I) on the image in 0..1), or GVF.
+                smooth = gray.astype(np.float64) * (1.0 / 255)
+                if sigma > 0:
+                    smooth = cv2.GaussianBlur(smooth, (0, 0), sigma, sigmaY=sigma, borderType=cv2.BORDER_REPLICATE)
+                sobel_h = cv2.Sobel(smooth, cv2.CV_64F, 1, 0, ksize=3, scale=0.25, delta=0, borderType=cv2.BORDER_REFLECT)
+                sobel_v = cv2.Sobel(smooth, cv2.CV_64F, 0, 1, ksize=3, scale=0.25, delta=0, borderType=cv2.BORDER_REFLECT)
+                edge = np.sqrt((sobel_h * sobel_h + sobel_v * sobel_v) * 0.5)
+
+                def gradient(field, dx, dy):
+                    # (f[i+1] - f[i-1]) / 2; the border pixel repeated.
+                    return cv2.Sobel(field, cv2.CV_64F, dx, dy, ksize=1, scale=0.5, delta=0, borderType=cv2.BORDER_REPLICATE)
+
+                if force == "edge":
+                    energy = cv2.addWeighted(smooth, line_weight, edge, edge_weight, 0)
+                    force_x, force_y = gradient(energy, 1, 0), gradient(energy, 0, 1)
+                else:
+                    top = float(edge.max())
+                    scale = 1.0 / top if top > 0 else 0.0
+                    energy = cv2.multiply(edge, (scale, scale, scale, scale))
+                    start_x, start_y = gradient(energy, 1, 0), gradient(energy, 0, 1)
+                    strength = start_x * start_x + start_y * start_y
+                    flow_x, flow_y = start_x.copy(), start_y.copy()
+                    for _ in range(gvf_iterations):
+                        lap = cv2.Laplacian(flow_x, cv2.CV_64F, ksize=1, scale=1, delta=0, borderType=cv2.BORDER_REPLICATE)
+                        flow_x = flow_x + (gvf_mu * lap - strength * (flow_x - start_x))
+                        lap = cv2.Laplacian(flow_y, cv2.CV_64F, ksize=1, scale=1, delta=0, borderType=cv2.BORDER_REPLICATE)
+                        flow_y = flow_y + (gvf_mu * lap - strength * (flow_y - start_y))
+                    # Its direction at the strength of the strongest edge (the raw field fades away from the edges).
+                    weight = edge_weight * float(np.sqrt(strength).max())
+                    magnitude = np.sqrt(flow_x * flow_x + flow_y * flow_y)
+                    safe = np.where(magnitude > 0, magnitude, 1.0)
+                    force_x = np.where(magnitude > 0, weight * flow_x / safe, 0.0) + line_weight * gradient(smooth, 1, 0)
+                    force_y = np.where(magnitude > 0, weight * flow_y / safe, 0.0) + line_weight * gradient(smooth, 0, 1)
+
+                # The internal energy: the cyclic pentadiagonal matrix, inverted once.
+                matrix = np.zeros((n, n))
+                for row in range(n):
+                    for offset, second, fourth in ((-2, 0.0, 1.0), (-1, 1.0, -4.0), (0, -2.0, 6.0), (1, 1.0, -4.0), (2, 0.0, 1.0)):
+                        matrix[row, (row + offset) % n] += -alpha * second + beta * fourth
+                    matrix[row, row] += gamma
+                ok, inverse = cv2.invert(matrix, flags=cv2.DECOMP_LU)
+                if ok == 0:
+                    raise ValueError("The snake's matrix cannot be inverted: raise gamma.")
+
+                field_x, field_y = force_x.ravel(), force_y.ravel()
+
+                def sample(field, x, y):
+                    x0 = np.minimum(np.floor(x).astype(np.int64), width - 2)
+                    y0 = np.minimum(np.floor(y).astype(np.int64), height - 2)
+                    tx, ty = x - x0, y - y0
+                    i = y0 * width + x0
+                    return ((field[i] * (1 - tx) + field[i + 1] * tx) * (1 - ty)
+                            + (field[i + width] * (1 - tx) + field[i + width + 1] * tx) * ty)
+
+                def tanh(values):
+                    # math.tanh (the C library's, as the app's Math.Tanh), not np.tanh: numpy's own differs in the
+                    # last bit now and then - and a snake that does not settle amplifies that into whole pixels.
+                    return np.fromiter(map(math.tanh, values), np.float64, len(values))
+
+                x = np.clip(points[:, 0], 0, width - 1)
+                y = np.clip(points[:, 1], 0, height - 1)
+                start_points = points
+                saved_x, saved_y = np.zeros((10, n)), np.zeros((10, n))
+                done = iterations
+                for i in range(iterations):
+                    fx, fy = sample(field_x, x, y), sample(field_y, x, y)
+                    if balloon != 0:
+                        # The unit normal (perpendicular to the chord between the neighbours), turned away from the centre.
+                        tx, ty = np.roll(x, -1) - np.roll(x, 1), np.roll(y, -1) - np.roll(y, 1)
+                        length = np.sqrt(tx * tx + ty * ty)
+                        safe = np.where(length > 0, length, 1.0)
+                        nx, ny = np.where(length > 0, ty / safe, 0.0), np.where(length > 0, -tx / safe, 0.0)
+                        # Sums one by one (cumsum), as the app adds: np.sum adds pairwise, and a collapsing snake's
+                        # orientation can hinge on the last bit.
+                        cx, cy = np.cumsum(x)[-1] / n, np.cumsum(y)[-1] / n
+                        if np.cumsum(nx * (x - cx) + ny * (y - cy))[-1] < 0:
+                            nx, ny = -nx, -ny
+                        fx, fy = fx + balloon * nx, fy + balloon * ny
+                    solved = cv2.gemm(inverse, np.stack([gamma * x + fx, gamma * y + fy], axis=1), 1, None, 0)
+                    x = np.clip(x + max_move * tanh(solved[:, 0] - x), 0, width - 1)
+                    y = np.clip(y + max_move * tanh(solved[:, 1] - y), 0, height - 1)
+                    j = i % 11
+                    if j < 10:
+                        saved_x[j], saved_y[j] = x, y
+                    elif np.min(np.max(np.abs(saved_x - x) + np.abs(saved_y - y), axis=1)) < convergence:
+                        done = i + 1
+                        break
+                final = np.stack([x, y], axis=1)
+
+                def fixed(p):
+                    return np.round(p * 16).astype(np.int32)  # 1/16 pixel for shift 4; half to even, as the app
+
+                mask = np.zeros((height, width), np.uint8)
+                cv2.fillPoly(mask, [fixed(final)], 255, cv2.LINE_8, 4)
+                overlay = _with_channels(image, 3).copy()
+                cv2.polylines(overlay, [fixed(start_points)], True, (0, 0, 255), 1, cv2.LINE_AA, 4)
+                cv2.polylines(overlay, [fixed(final)], True, (0, 255, 0), 1, cv2.LINE_AA, 4)
+
+                # The force field: the energy in gray, an arrow every few pixels (length relative to the strongest).
+                picture = cv2.cvtColor(cv2.normalize(energy, None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U), cv2.COLOR_GRAY2BGR)
+                grid = max(4, min(width, height) // 20)
+                spots = [(gx, gy) for gy in range(grid // 2, height, grid) for gx in range(grid // 2, width, grid)]
+                strongest = 0.0
+                for gx, gy in spots:
+                    i = gy * width + gx
+                    strongest = max(strongest, math.sqrt(field_x[i] * field_x[i] + field_y[i] * field_y[i]))
+                if strongest > 0:
+                    scale = 0.8 * grid / strongest
+                    for gx, gy in spots:
+                        i = gy * width + gx
+                        ex, ey = float(field_x[i]) * scale, float(field_y[i]) * scale
+                        if math.sqrt(ex * ex + ey * ey) < 1:
+                            continue
+                        cv2.arrowedLine(picture, (gx * 16, gy * 16), (int(round((gx + ex) * 16)), int(round((gy + ey) * 16))),
+                                        (0, 140, 255), 1, cv2.LINE_AA, 4, 0.3)
+                return mask, overlay, picture, float(done)
+            """", ["_to_gray", "_with_channels"], ["import math"]);
+
+        Add("_level_set", """"
+            def _level_set(image, start, model, start_kind, box, square_size, iterations, smoothing, lambda1, lambda2,
+                           balloon, edge_sigma, edge_alpha, threshold):
+                """The app's Level set: morphological Chan-Vese or geodesic active contour (Marquez-Neila, Baumela, Alvarez),
+                in the order of scikit-image's morphological_chan_vese / morphological_geodesic_active_contour, with
+                exact means, the curvature operator restarting with SI o IS, and an early stop when the region is what
+                it was two iterations before (from then on it stands still or flips between two states). Chan-Vese on a colour image adds the channels' squared differences (vector Chan-Vese).
+                The start: the start mask (not None), the ellipse in `box` or a checkerboard of `square_size`.
+                Returns the region (0 / 255), the image with the start (red) and result (green) outlines, the
+                stopping image (geodesic; None for Chan-Vese) and the number of iterations done."""
+                image = _with_channels(image, 1 if _channels(image) == 1 else 3)
+                height, width = image.shape[:2]
+                if width < 2 or height < 2:
+                    raise ValueError("The image is too small for a level set (at least 2 x 2 pixels).")
+                show_start = True
+                if start is not None:
+                    if start.shape[:2] != image.shape[:2]:
+                        raise ValueError(f"The start mask ({start.shape[1]} x {start.shape[0]}) and the image "
+                                         f"({width} x {height}) differ in size.")
+                    u = (start > 0).astype(np.uint8)
+                elif start_kind == "checkerboard":
+                    rows, columns = np.mgrid[0:height, 0:width]
+                    u = (((rows // square_size) & 1) ^ ((columns // square_size) & 1)).astype(np.uint8)
+                    show_start = False
+                else:
+                    bx, by, bw, bh = box
+                    if bw > 0 and bh > 0:
+                        x0, y0 = max(bx, 0), max(by, 0)
+                        bx, by, bw, bh = x0, y0, max(min(bx + bw, width) - x0, 0), max(min(by + bh, height) - y0, 0)
+                    else:
+                        bx, by, bw, bh = width // 10, height // 10, width * 8 // 10, height * 8 // 10
+                    if bw < 2 or bh < 2:
+                        raise ValueError("The box does not overlap the image (or is smaller than 2 x 2 pixels).")
+                    u = np.zeros((height, width), np.uint8)
+                    # shift 1: halves of a pixel - the centre of an even-sized box lies between two pixels.
+                    cv2.ellipse(u, (2 * bx + bw - 1, 2 * by + bh - 1), (bw - 1, bh - 1), 0, 0, 360, 1, -1, cv2.LINE_8, 1)
+                start_region = u.copy()
+
+                lines = [np.eye(3, dtype=np.uint8), np.array([[0, 1, 0]] * 3, np.uint8),
+                         np.flipud(np.eye(3, dtype=np.uint8)).copy(), np.array([[0, 0, 0], [1, 1, 1], [0, 0, 0]], np.uint8)]
+
+                def sup_inf(v):
+                    result = None
+                    for line in lines:
+                        one = cv2.erode(v, line, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                        result = one if result is None else np.maximum(result, one)
+                    return result
+
+                def inf_sup(v):
+                    result = None
+                    for line in lines:
+                        one = cv2.dilate(v, line, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                        result = one if result is None else np.minimum(result, one)
+                    return result
+
+                phase = 0
+                history = [None, None]  # the regions before the last two iterations
+                stopping = None
+                done = iterations
+                if model == "chan-vese":
+                    values = image.astype(np.int64).reshape(height, width, -1)
+                    channels = values.shape[2]
+                    as_float = values.astype(np.float64)
+                else:
+                    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+                    smooth = cv2.GaussianBlur(gray.astype(np.float64) * (1.0 / 255), (0, 0), edge_sigma, sigmaY=edge_sigma,
+                                              borderType=cv2.BORDER_REPLICATE)
+                    dx = cv2.Sobel(smooth, cv2.CV_64F, 1, 0, ksize=1, scale=0.5, delta=0, borderType=cv2.BORDER_REPLICATE)
+                    dy = cv2.Sobel(smooth, cv2.CV_64F, 0, 1, ksize=1, scale=0.5, delta=0, borderType=cv2.BORDER_REPLICATE)
+                    g = 1.0 / np.sqrt(1.0 + edge_alpha * np.sqrt(dx * dx + dy * dy))
+                    stopping = np.round(g * 255).astype(np.uint8)
+                    g_rows, g_columns = np.gradient(g)
+                    limit = threshold if threshold > 0 else np.percentile(g, 40)
+                    pushed = g > limit / abs(balloon) if balloon != 0 else None
+                    square = np.ones((3, 3), np.uint8)
+
+                for iteration in range(iterations):
+                    history[iteration % 2] = u.copy()
+                    if model == "chan-vese":
+                        # The means inside and outside: sums of whole numbers, one division.
+                        inside_mask = u != 0
+                        count_in = int(np.count_nonzero(inside_mask))
+                        count_out = u.size - count_in
+                        to_inside = np.zeros((height, width))
+                        to_outside = np.zeros((height, width))
+                        for k in range(channels):
+                            channel = values[:, :, k]
+                            sum_in = int(channel[inside_mask].sum())
+                            sum_out = int(channel.sum()) - sum_in
+                            c1 = sum_in / count_in if count_in > 0 else 0.0
+                            c0 = sum_out / count_out if count_out > 0 else 0.0
+                            a = as_float[:, :, k] - c1
+                            b = as_float[:, :, k] - c0
+                            to_inside = to_inside + a * a
+                            to_outside = to_outside + b * b
+                        rows_gradient, columns_gradient = np.gradient(u.astype(np.float64))
+                        band = (rows_gradient != 0) | (columns_gradient != 0)
+                        attachment = lambda1 * to_inside - lambda2 * to_outside
+                        u[band & (attachment < 0)] = 1
+                        u[band & (attachment > 0)] = 0
+                    else:
+                        if pushed is not None:
+                            # The balloon: one step of growth or shrinking - only where the edges are weak.
+                            if balloon > 0:
+                                moved = cv2.dilate(u, square, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                            else:
+                                moved = cv2.erode(u, square, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                            u[pushed] = moved[pushed]
+                        du_rows, du_columns = np.gradient(u.astype(np.float64))
+                        attachment = 0.0 + g_rows * du_rows
+                        attachment = attachment + g_columns * du_columns
+                        u[attachment > 0] = 1
+                        u[attachment < 0] = 0
+                    for _ in range(smoothing):
+                        u = sup_inf(inf_sup(u)) if phase == 0 else inf_sup(sup_inf(u))
+                        phase ^= 1
+                    if iteration >= 1 and np.array_equal(u, history[(iteration + 1) % 2]):
+                        done = iteration + 1
+                        break
+
+                mask = (u * 255).astype(np.uint8)
+                overlay = _with_channels(image, 3).copy()
+                if show_start:
+                    contours, _ = cv2.findContours(start_region, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+                    cv2.drawContours(overlay, contours, -1, (0, 0, 255), 1, cv2.LINE_8)
+                contours, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+                cv2.drawContours(overlay, contours, -1, (0, 255, 0), 1, cv2.LINE_8)
+                return mask, overlay, stopping, float(done)
+            """", ["_with_channels", "_channels"]);
+
+        Add("_segmentation_overlap", """"
+            def _segmentation_overlap(found, truth):
+                """The foreground as one mask, as the app's Evaluate segmentation: Dice, the area difference (pixels, and percent
+                of the true area), the Hausdorff distance of the outlines and its 95th percentile (medpy's definition: the
+                outline = the mask minus its erosion with a 3 x 3 cross, the image border counts as background). None where a
+                value has no meaning: a percentage of an empty truth, a distance to a missing outline."""
+                a = np.where(found > 0, 255, 0).astype(np.uint8)
+                b = np.where(truth > 0, 255, 0).astype(np.uint8)
+                found_area, truth_area = int(np.count_nonzero(a)), int(np.count_nonzero(b))
+                shared = int(np.count_nonzero(a & b))
+                dice = 1.0 if found_area + truth_area == 0 else 2.0 * shared / (found_area + truth_area)
+                difference = float(found_area - truth_area)
+                if truth_area:
+                    percent = 100.0 * (found_area - truth_area) / truth_area
+                else:
+                    percent = 0.0 if found_area == 0 else None
+                if found_area == 0 or truth_area == 0:
+                    none = 0.0 if found_area == truth_area else None
+                    return dice, difference, percent, none, none
+                cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+
+                def outline(mask):
+                    return cv2.subtract(mask, cv2.erode(mask, cross, borderType=cv2.BORDER_CONSTANT, borderValue=0))
+
+                def distances(source, target):
+                    # The exact Euclidean distance to the nearest pixel of the target outline (its zero pixels).
+                    distance = cv2.distanceTransform(cv2.bitwise_not(target), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+                    return distance[source > 0].astype(np.float64)
+
+                outline_a, outline_b = outline(a), outline(b)
+                both_ways = np.concatenate([distances(outline_a, outline_b), distances(outline_b, outline_a)])
+                return dice, difference, percent, float(both_ways.max()), float(np.percentile(both_ways, 95))
             """");
 
         Add("_read_ground_truth", """"

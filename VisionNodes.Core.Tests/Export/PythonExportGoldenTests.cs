@@ -70,7 +70,13 @@ public class PythonExportGoldenTests(PythonGoldenFixture fixture) : IClassFixtur
 
 /// <summary>One node in one parameter setting.</summary>
 /// <param name="MaskInput">Feed the mask sample into Image inputs (geometry: "a mask stays a mask").</param>
-public sealed record GoldenCase(string Id, Func<Node> Create, bool MaskInput = false);
+/// <param name="Input">
+/// Own values for some inputs, by port id (a truth that differs from what was found); null = the sample. The case
+/// owns what it returns: disposed after the run.
+/// </param>
+/// <param name="Unconnected">Optional inputs left unconnected (the node's own way to start without them).</param>
+public sealed record GoldenCase(string Id, Func<Node> Create, bool MaskInput = false, Func<string, Mat?>? Input = null,
+    IReadOnlyCollection<string>? Unconnected = null);
 
 /// <summary>Every node type x (defaults, every other enum value, every bool flipped, other numbers) + special settings.</summary>
 internal static class GoldenCases
@@ -179,6 +185,37 @@ internal static class GoldenCases
                 return (255 - out if invert else out).clip(0, 255).astype("uint8"), float(isinstance(gain, float))
             """, n => { n.SetVariable("level", 60L); n.SetVariable("gain", 2L); n.SetVariable("mode", "below"); }));
 
+        // Evaluate segmentation against a truth that differs: objects moved, one missing, one extra far away (the
+        // Hausdorff distance and its 95th percentile), and an empty truth (no percentage, no distance).
+        cases.Add(Special<EvaluateSegmentationNode>("other-truth", _ => { }, input: port => port == EvaluateSegmentationNode.TruthPort ? Golden.OtherTruth() : null));
+        cases.Add(Special<EvaluateSegmentationNode>("empty-truth", _ => { }, input: port => port == EvaluateSegmentationNode.TruthPort ? new Mat(48, 64, MatType.CV_32SC1, Scalar.All(0)) : null));
+        cases.Add(Special<EvaluateSegmentationNode>("empty-found", _ => { }, input: port => port == EvaluateSegmentationNode.FoundPort ? new Mat(48, 64, MatType.CV_32SC1, Scalar.All(0)) : null));
+
+        // Active contour: the box start (default and drawn), GVF, the balloon both ways, the line weight, few points.
+        string[] noStart = [ActiveContourNode.StartPort];
+        cases.Add(Special<ActiveContourNode>("box", _ => { }, unconnected: noStart));
+        cases.Add(Special<ActiveContourNode>("box-drawn", n => { n.BoxX = 8; n.BoxY = 5; n.BoxWidth = 30; n.BoxHeight = 30; n.Sigma = 1.5; }, unconnected: noStart));
+        cases.Add(Special<ActiveContourNode>("box-over-the-edge", n => { n.BoxX = 50; n.BoxY = 30; n.BoxWidth = 40; n.BoxHeight = 40; }, unconnected: noStart));
+        cases.Add(Special<ActiveContourNode>("gvf", n => { n.Force = SnakeForce.GradientVectorFlow; n.GvfIterations = 30; }, unconnected: noStart));
+        cases.Add(Special<ActiveContourNode>("gvf-from-mask-line", n => { n.Force = SnakeForce.GradientVectorFlow; n.LineWeight = -0.5; n.GvfMu = 0.1; }));
+        cases.Add(Special<ActiveContourNode>("balloon-inflate", n => { n.Balloon = 0.05; n.Points = 60; }));
+        cases.Add(Special<ActiveContourNode>("balloon-deflate", n => { n.Balloon = -0.03; n.Beta = 1; }, unconnected: noStart));
+        cases.Add(Special<ActiveContourNode>("stiff-few-points", n => { n.Points = 8; n.Beta = 20; n.Gamma = 0.001; n.Sigma = 0; }, unconnected: noStart));
+        cases.Add(Special<ActiveContourNode>("colour-image", n => n.LineWeight = 1, unconnected: noStart));
+
+        // Level set: both models from the box (default and drawn) and the checkerboard, the colour image (vector
+        // Chan-Vese), the balloon both ways and off, a fixed threshold, no smoothing, more smoothing.
+        string[] noLevelStart = [LevelSetNode.StartPort];
+        cases.Add(Special<LevelSetNode>("box", _ => { }, unconnected: noLevelStart));
+        cases.Add(Special<LevelSetNode>("box-drawn", n => { n.BoxX = 10; n.BoxY = 6; n.BoxWidth = 25; n.BoxHeight = 20; n.Smoothing = 2; }, unconnected: noLevelStart));
+        cases.Add(Special<LevelSetNode>("checkerboard", n => { n.Start = LevelSetStart.Checkerboard; n.SquareSize = 4; }, unconnected: noLevelStart));
+        cases.Add(Special<LevelSetNode>("checkerboard-lambdas", n => { n.Start = LevelSetStart.Checkerboard; n.Lambda1 = 3; n.Lambda2 = 0.5; n.Smoothing = 0; }, unconnected: noLevelStart));
+        cases.Add(Special<LevelSetNode>("geodesic-box", n => n.Model = LevelSetModel.Geodesic, unconnected: noLevelStart));
+        cases.Add(Special<LevelSetNode>("geodesic-grow", n => { n.Model = LevelSetModel.Geodesic; n.Balloon = 1.5; n.BoxX = 20; n.BoxY = 15; n.BoxWidth = 12; n.BoxHeight = 12; }, unconnected: noLevelStart));
+        cases.Add(Special<LevelSetNode>("geodesic-threshold", n => { n.Model = LevelSetModel.Geodesic; n.Threshold = 0.3; n.EdgeSigma = 1; n.EdgeAlpha = 1000; n.Smoothing = 3; }, unconnected: noLevelStart));
+        cases.Add(Special<LevelSetNode>("geodesic-no-balloon", n => { n.Model = LevelSetModel.Geodesic; n.Balloon = 0; }));
+        cases.Add(Special<LevelSetNode>("geodesic-checkerboard", n => { n.Model = LevelSetModel.Geodesic; n.Start = LevelSetStart.Checkerboard; }, unconnected: noLevelStart));
+
         // Frequency domain: every pass with every shape that has its own formula (band: the infinite fractions at the
         // centre and on the ring), the stretched result, a mask in; the notch filter with real points (and their mirrors).
         cases.Add(Special<FrequencyFilterNode>("band-pass-butterworth", n => { n.Pass = FrequencyPass.BandPass; n.Shape = FilterShape.Butterworth; n.Cutoff = 8; n.Bandwidth = 4; n.Order = 3; n.Scaling = ResultScaling.Stretch; }));
@@ -227,13 +264,14 @@ internal static class GoldenCases
             return node;
         });
 
-    private static GoldenCase Special<TNode>(string label, Action<TNode> change, bool mask = false) where TNode : Node, new() =>
+    private static GoldenCase Special<TNode>(string label, Action<TNode> change, bool mask = false, Func<string, Mat?>? input = null,
+        IReadOnlyCollection<string>? unconnected = null) where TNode : Node, new() =>
         new($"{Registry.GetDescriptorOf<TNode>().TypeId}/{label}", () =>
         {
             var node = new TNode();
             change(node);
             return node;
-        }, mask);
+        }, mask, input, unconnected);
 
     private static IEnumerable<(string Label, object Value)> Variants(ParameterDescriptor parameter)
     {
@@ -259,6 +297,20 @@ internal static class GoldenCases
                 yield return (Convert.ToString(typed, System.Globalization.CultureInfo.InvariantCulture)!, typed);
             }
         }
+    }
+}
+
+/// <summary>Special inputs of golden cases.</summary>
+internal static class Golden
+{
+    /// <summary>A truth (64 x 48 labels) that differs from the sample's objects: moved, one missing, a far speck.</summary>
+    public static Mat OtherTruth()
+    {
+        var truth = new Mat(48, 64, MatType.CV_32SC1, Scalar.All(0));
+        Cv2.Circle(truth, new Point(22, 21), 11, Scalar.All(1), -1);            // the disc, a little larger and moved
+        Cv2.Rectangle(truth, new Rect(36, 8, 22, 12), Scalar.All(2), -1);       // the box, moved
+        Cv2.Rectangle(truth, new Rect(60, 44, 2, 2), Scalar.All(3), -1);        // far from everything found
+        return truth;                                                            // (the ring and the speck: missed)
     }
 }
 
@@ -349,9 +401,19 @@ public sealed class PythonGoldenFixture : IDisposable
         var graph = new Graph();
         Node node = graph.AddNode(golden.Create());
         int inputIndex = 0;
+        var own = new List<Mat>();
         foreach (PortDefinition input in node.Inputs)
         {
-            object value = golden.MaskInput && input.Type == PortType.Image ? samples.Mask : samples.For(input);
+            if (golden.Unconnected?.Contains(input.Id) == true)
+            {
+                continue; // not a parameter of the exported pipeline either: both sides start without it
+            }
+            Mat? special = golden.Input?.Invoke(input.Id);
+            if (special is not null)
+            {
+                own.Add(special);
+            }
+            object value = special ?? (golden.MaskInput && input.Type == PortType.Image ? samples.Mask : samples.For(input));
             var source = graph.AddNode(new ConstantNode(input.Type, value));
             Assert.True(graph.Connect(source.Id, "out", node.Id, input.Id).IsSuccess);
             WriteValue(Path.Combine(folder, $"in_{inputIndex++}"), value);
@@ -362,6 +424,10 @@ public sealed class PythonGoldenFixture : IDisposable
         File.WriteAllText(Path.Combine(folder, "script.py"), script.Code);
 
         using EvaluationCache cache = GraphEvaluator.Evaluate(graph);
+        foreach (Mat mat in own)
+        {
+            mat.Dispose(); // the constant nodes copied them
+        }
         NodeOutcome outcome = cache.GetOutcome(node.Id)!;
         var result = new AppResult { Status = outcome.Status, Message = outcome.Message, NodeType = node.GetType() };
         foreach (PortDefinition port in node.Outputs)

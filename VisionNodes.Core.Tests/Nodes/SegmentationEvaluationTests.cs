@@ -115,6 +115,133 @@ public sealed class SegmentationEvaluationTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => SegmentationEvaluation.Evaluate(small, truth, 0.5, out _));
     }
 
+    // ---- the foreground as one mask: Dice, area, Hausdorff ----
+
+    [Fact]
+    public void IdenticalForeground_HasDiceOne_AndNoDistance()
+    {
+        using Mat truth = Labels((1, new Rect(5, 5, 20, 20)), (2, new Rect(40, 5, 20, 20)));
+        using Mat found = Labels((9, new Rect(5, 5, 20, 20)), (9, new Rect(40, 5, 20, 20))); // merged into one: no matter here
+
+        OverlapScores scores = SegmentationOverlap.Measure(found, truth);
+
+        Assert.Equal(1, scores.Dice);
+        Assert.Equal(0, scores.AreaDifference);
+        Assert.Equal(0, scores.AreaDifferencePercent);
+        Assert.Equal(0, scores.Hausdorff);
+        Assert.Equal(0, scores.Hausdorff95);
+    }
+
+    [Fact]
+    public void AShiftedSquare_IsAsFarAsItWasMoved()
+    {
+        using Mat truth = Labels((1, new Rect(10, 10, 20, 20)));
+        using Mat found = Labels((1, new Rect(13, 10, 20, 20))); // 3 pixels to the right
+
+        OverlapScores scores = SegmentationOverlap.Measure(found, truth);
+
+        Assert.Equal(2.0 * 17 * 20 / 800, scores.Dice, 12);           // 17 x 20 shared, 400 + 400 together
+        Assert.Equal(17.0 * 20 / (23 * 20), scores.Dice / (2 - scores.Dice), 12); // Dice = 2 IoU / (1 + IoU)
+        Assert.Equal(3, scores.Hausdorff);
+        Assert.Equal(3, scores.Hausdorff95);
+    }
+
+    [Fact]
+    public void AFarSpeck_DecidesTheHausdorffDistance_ButNotIts95thPercentile()
+    {
+        using Mat truth = Labels((1, new Rect(10, 10, 30, 30)));
+        using Mat found = Labels((1, new Rect(10, 10, 30, 30)), (2, new Rect(90, 50, 1, 1)));
+
+        OverlapScores scores = SegmentationOverlap.Measure(found, truth);
+
+        // From the speck (90, 50) to the nearest outline pixel of the truth (39, 39): sqrt(51^2 + 11^2).
+        Assert.Equal(Math.Sqrt(51 * 51 + 11 * 11), scores.Hausdorff!.Value, 4);
+        Assert.Equal(0, scores.Hausdorff95);
+        Assert.Equal(1, scores.AreaDifference);
+        Assert.Equal(100.0 / 900, scores.AreaDifferencePercent!.Value, 12);
+    }
+
+    [Fact]
+    public void AnEmptySide_HasNoDistance_AndAnEmptyTruthNoPercentage()
+    {
+        using Mat something = Labels((1, new Rect(10, 10, 10, 10)));
+        using Mat nothing = Labels();
+
+        OverlapScores missedAll = SegmentationOverlap.Measure(nothing, something);
+        OverlapScores foundOnlyWrong = SegmentationOverlap.Measure(something, nothing);
+        OverlapScores bothEmpty = SegmentationOverlap.Measure(nothing, nothing);
+
+        Assert.Equal((0.0, -100.0, (double?)null), (missedAll.Dice, missedAll.AreaDifferencePercent!.Value, missedAll.Hausdorff));
+        Assert.Null(foundOnlyWrong.AreaDifferencePercent);
+        Assert.Null(foundOnlyWrong.Hausdorff95);
+        Assert.Equal((1.0, 0.0, 0.0), (bothEmpty.Dice, bothEmpty.Hausdorff!.Value, bothEmpty.AreaDifferencePercent!.Value));
+    }
+
+    [Fact]
+    public void ThePercentile_IsNumPys()
+    {
+        double[] sorted = [1, 2, 3, 4, 10];
+
+        // numpy.percentile([1, 2, 3, 4, 10], q): 95 -> 8.8, 50 -> 3.0, 0 -> 1.0, 100 -> 10.0, 37.5 -> 2.5
+        Assert.Equal(8.8, SegmentationOverlap.Percentile(sorted, 95), 12);
+        Assert.Equal(3.0, SegmentationOverlap.Percentile(sorted, 50));
+        Assert.Equal(1.0, SegmentationOverlap.Percentile(sorted, 0));
+        Assert.Equal(10.0, SegmentationOverlap.Percentile(sorted, 100));
+        Assert.Equal(2.5, SegmentationOverlap.Percentile(sorted, 37.5));
+        Assert.Equal(7.0, SegmentationOverlap.Percentile([7.0], 95));
+    }
+
+    /// <summary>
+    /// The same numbers as an independent implementation of medpy's definition - SciPy's erosion and exact distance
+    /// transform, scikit-image's Hausdorff distance - on shapes with curves, holes and the image border.
+    /// </summary>
+    [ScikitImageFact]
+    public void Hausdorff_IsMedpysDefinition_AsSciPyComputesIt()
+    {
+        using var found = new Mat(60, 100, MatType.CV_32SC1, Scalar.All(0));
+        using var truth = new Mat(60, 100, MatType.CV_32SC1, Scalar.All(0));
+        Cv2.Ellipse(found, new Point(30, 30), new Size(22, 15), 20, 0, 360, Scalar.All(1), -1);
+        Cv2.Circle(found, new Point(30, 30), 5, Scalar.All(0), -1);                 // a hole
+        Cv2.Rectangle(found, new Rect(80, 0, 20, 25), Scalar.All(2), -1);            // cut by the border
+        Cv2.Ellipse(truth, new Point(33, 28), new Size(20, 17), 0, 0, 360, Scalar.All(1), -1);
+        Cv2.Rectangle(truth, new Rect(75, 5, 25, 30), Scalar.All(2), -1);
+        Cv2.Circle(truth, new Point(60, 52), 3, Scalar.All(3), -1);                  // missed
+        string a = Path.Combine(_folder, "a.png"), b = Path.Combine(_folder, "b.png");
+        using (Mat maskA = new(), maskB = new())
+        {
+            Cv2.Compare(found, Scalar.All(0), maskA, CmpTypes.GT);
+            Cv2.Compare(truth, Scalar.All(0), maskB, CmpTypes.GT);
+            ImageFile.Save(maskA, a);
+            ImageFile.Save(maskB, b);
+        }
+        string script = Path.Combine(_folder, "medpy.py");
+        File.WriteAllText(script, """
+            import sys
+            import cv2
+            import numpy as np
+            from scipy import ndimage as ndi
+            from skimage.metrics import hausdorff_distance
+
+            a = cv2.imread(sys.argv[1], cv2.IMREAD_GRAYSCALE) > 0
+            b = cv2.imread(sys.argv[2], cv2.IMREAD_GRAYSCALE) > 0
+            cross = ndi.generate_binary_structure(2, 1)
+            outline_a = a ^ ndi.binary_erosion(a, cross, border_value=0)
+            outline_b = b ^ ndi.binary_erosion(b, cross, border_value=0)
+            d = np.concatenate([ndi.distance_transform_edt(~outline_b)[outline_a], ndi.distance_transform_edt(~outline_a)[outline_b]])
+            print(repr(float(hausdorff_distance(outline_a, outline_b))), repr(float(d.max())), repr(float(np.percentile(d, 95))))
+            """);
+
+        (int exit, string output) = PythonEnvironment.Run(PythonEnvironment.NodeExecutable!, [script, a, b], TimeSpan.FromSeconds(60));
+        OverlapScores scores = SegmentationOverlap.Measure(found, truth);
+
+        Assert.True(exit == 0, output);
+        double[] expected = output.Trim().Split(' ').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(expected[0], scores.Hausdorff!.Value, 4); // OpenCV's distances are float: 4 decimals
+        Assert.Equal(expected[1], scores.Hausdorff!.Value, 4);
+        Assert.Equal(expected[2], scores.Hausdorff95!.Value, 4);
+        Assert.True(scores.Hausdorff > 5, "the shapes differ: a real distance, not a trivial 0");
+    }
+
     // ---- reading ground truth files ----
 
     [Fact]
