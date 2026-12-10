@@ -78,9 +78,13 @@ internal static class PythonCode
         return char.IsDigit(result[0]) ? "_" + result : result;
     }
 
-    /// <summary>Text inside a # comment or a docstring: one line, no characters that would end it.</summary>
+    /// <summary>
+    /// Text inside a # comment or a docstring: one line, no characters that would end it. Every control character
+    /// becomes a space - not only line breaks: a NUL byte anywhere makes Python refuse the whole file ("source code
+    /// cannot contain null bytes"). Names come from the project file, which may hold anything.
+    /// </summary>
     public static string CommentText(string text) =>
-        text.Replace("\r", " ").Replace("\n", " ").Replace("\"\"\"", "'''");
+        new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Replace("\"\"\"", "'''");
 }
 
 /// <summary>
@@ -155,17 +159,23 @@ internal sealed class CodeWriter
     }
 
     /// <summary>A docstring: the first line right after the quotes, the rest below (PEP 257).</summary>
+    /// <remarks>
+    /// Backslashes are doubled: a docstring is an ordinary (not raw) string, so a group called "C:\new" or "a\N" would
+    /// otherwise be an escape - "\N" without braces, or "\x" without two hex digits, is a SyntaxError of the whole
+    /// script, and a backslash right before the closing quotes would keep the string open.
+    /// </remarks>
     public void Docstring(IReadOnlyList<string> lines)
     {
+        static string Escaped(string line) => line.Replace("\\", "\\\\", StringComparison.Ordinal);
         if (lines.Count == 1)
         {
-            Line($"\"\"\"{lines[0]}\"\"\"");
+            Line($"\"\"\"{Escaped(lines[0])}\"\"\"");
             return;
         }
-        Line($"\"\"\"{lines[0]}");
+        Line($"\"\"\"{Escaped(lines[0])}");
         foreach (string line in lines.Skip(1))
         {
-            Line(line);
+            Line(Escaped(line));
         }
         Line("\"\"\"");
     }
