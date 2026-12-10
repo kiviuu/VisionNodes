@@ -171,6 +171,35 @@ public sealed class GraphSerializerTests : IDisposable
     }
 
     [Fact]
+    public void NumberOutsideItsRange_IsSetToTheLimit_WithAWarning()
+    {
+        // The panel never writes these; a hand-edited (or hostile) file can - a radius of two billion would hang the app.
+        GraphDocument document = SingleBlurDocument(new { sigma = 1e9, kernelRadius = -2_000_000_000 });
+
+        GraphLoadResult result = GraphSerializer.FromDocument(document, _registry, _projectDirectory);
+
+        var blur = (GaussianBlurNode)result.Graph.Nodes[0];
+        Assert.Equal((20.0, 0), (blur.Sigma, blur.KernelRadius));
+        Assert.Equal(2, result.Warnings.Count(w => w.Contains("nearest limit")));
+    }
+
+    [Fact]
+    public void EnumValueThatDoesNotExist_Throws()
+    {
+        // The enum converter takes numbers too: 999 is valid JSON for an enum, but no value of it.
+        var node = new NodeDocument
+        {
+            Id = Guid.NewGuid(),
+            TypeId = _registry.GetDescriptorOf<VisionNodes.Core.Nodes.Morphology.MorphologyNode>().TypeId,
+            State = JsonSerializer.SerializeToElement(new { operation = 999 })
+        };
+
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            GraphSerializer.FromDocument(new GraphDocument { Nodes = [node] }, _registry, _projectDirectory));
+        Assert.Contains("999", ex.Message);
+    }
+
+    [Fact]
     public void UnknownNodeType_Throws()
     {
         var document = new GraphDocument

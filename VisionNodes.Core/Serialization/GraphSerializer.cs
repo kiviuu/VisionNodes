@@ -248,6 +248,39 @@ public static class GraphSerializer
         return JsonSerializer.SerializeToElement(state, GraphJsonOptions.Instance);
     }
 
+    /// <summary>
+    /// A value from the file, checked the way the parameter panel would have: the panel cannot produce an enum value
+    /// that does not exist, nor a number outside [Min, Max] - a hand-edited or foreign file can. Nodes rely on what the
+    /// panel guarantees (a kernel size of 2 000 000 000 would hang the app or exhaust its memory, a switch over an enum
+    /// has no branch for 999), so the file gets the same limits.
+    /// </summary>
+    /// <exception cref="InvalidDataException">An enum value the parameter does not have.</exception>
+    private static object? CheckedValue(Node node, NodeDescriptor descriptor, ParameterDescriptor parameter, object? value,
+        List<string> warnings)
+    {
+        // The enum converter also accepts plain numbers (7), so "the JSON was valid" does not mean "the value exists".
+        if (value is not null && parameter.ValueType.IsEnum && !Enum.IsDefined(parameter.ValueType, value))
+        {
+            throw new InvalidDataException(
+                $"Node '{descriptor.DisplayName}' ({node.Id}): '{value}' is not a valid value for '{parameter.Name}'.");
+        }
+        if (!parameter.IsNumeric || value is null)
+        {
+            return value;
+        }
+        double number = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+        double clamped = Math.Clamp(number, parameter.Min, parameter.Max); // the defaults are -inf / +inf: no limit
+        if (clamped == number)
+        {
+            return value;
+        }
+        warnings.Add($"Node '{descriptor.DisplayName}' ({node.Id}): '{parameter.Name}' = {number.ToString(System.Globalization.CultureInfo.InvariantCulture)} " +
+                     $"is outside {parameter.Min.ToString(System.Globalization.CultureInfo.InvariantCulture)}.." +
+                     $"{parameter.Max.ToString(System.Globalization.CultureInfo.InvariantCulture)} and was set to the nearest limit.");
+        // The cast to object INSIDE each branch: "int : double" would make the whole expression a double again.
+        return parameter.ValueType == typeof(int) ? (object)(int)clamped : (object)clamped;
+    }
+
     private static void RestoreState(Node node, NodeDescriptor descriptor, JsonElement state, string? projectDirectory,
         List<string> warnings)
     {
@@ -283,6 +316,7 @@ public static class GraphSerializer
             {
                 value = ProjectPaths.ResolveStoredPath(stored, projectDirectory);
             }
+            value = CheckedValue(node, descriptor, parameter, value, warnings);
             parameter.SetValue(node, value);
         }
     }
