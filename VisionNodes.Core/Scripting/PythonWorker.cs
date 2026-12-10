@@ -578,16 +578,32 @@ public sealed class PythonWorker : IDisposable
         }
     }
 
+    /// <summary>
+    /// The arrays of an answer that carries none the app wants (a failed call): read and thrown away - through ONE
+    /// small buffer, never an array of the announced size, and all of them together within the output limit. A worker
+    /// that announces 256 arrays of 512 MB each must not make the app allocate them.
+    /// </summary>
     private void SkipBlobs(int count)
     {
+        byte[] scratch = new byte[64 * 1024];
+        ulong total = 0;
+        // One time limit for all of it (not per piece: a worker sending a byte now and then must not keep the app here).
+        long deadline = Environment.TickCount64 + (long)_options.Timeout.TotalMilliseconds;
+        TimeSpan Left() => TimeSpan.FromMilliseconds(Math.Max(1, deadline - Environment.TickCount64));
         for (int i = 0; i < count; i++)
         {
-            ulong size = BinaryPrimitives.ReadUInt64LittleEndian(ReadExact(8, _options.Timeout, CancellationToken.None));
-            if (size > (ulong)_options.MaxOutputBytes)
+            ulong size = BinaryPrimitives.ReadUInt64LittleEndian(ReadExact(8, Left(), CancellationToken.None));
+            total += Math.Min(size, (ulong)long.MaxValue); // below the limit so far: this cannot overflow
+            if (total > (ulong)_options.MaxOutputBytes)
             {
-                throw Broken($"an array of {size} bytes");
+                throw Broken($"arrays of more than {_options.MaxOutputBytes / (1024 * 1024)} MB");
             }
-            ReadExact((int)size, _options.Timeout, CancellationToken.None);
+            for (ulong left = size; left > 0;)
+            {
+                int part = (int)Math.Min(left, (ulong)scratch.Length);
+                ReadInto(scratch.AsSpan(0, part), Left(), CancellationToken.None);
+                left -= (ulong)part;
+            }
         }
     }
 

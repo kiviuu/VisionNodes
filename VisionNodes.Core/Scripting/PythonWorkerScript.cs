@@ -309,6 +309,12 @@ def _guard(event, args):
             _deny("calling native functions through ctypes")
     if event == "import" and args and str(args[0]).split(".")[0] in ("cffi", "_cffi_backend"):
         _deny(f"importing '{args[0]}' (native code)")
+    if event == "import" and len(args) > 1 and args[1] is not None and not _inside(args[1], _LIB_ROOTS):
+        # A native module (.pyd / .so) is loaded: only this event carries its file (an ordinary import has None
+        # there). From the installation or a package - fine; from anywhere else it is a native library the code
+        # brought itself (e.g. written into its own folder and loaded with ExtensionFileLoader): native code that
+        # no other check of this guard would ever see.
+        _deny(f"loading the native module '{os.fsdecode(args[1])}'")
 
 sys.dont_write_bytecode = True
 if GUARD:

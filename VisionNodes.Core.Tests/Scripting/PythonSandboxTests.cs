@@ -88,7 +88,10 @@ public sealed class PythonSandboxTests : IDisposable
         string root = Path.Combine(Path.GetTempPath(), "visionnodes-appcontainer-python", real.Version);
         string basePrefix = Path.Combine(root, "python"), sitePackages = Path.Combine(root, "site-packages");
         string marker = Path.Combine(root, "complete");
-        if (!File.Exists(marker))
+        // The marker alone is not enough: a temp-folder cleanup (Storage Sense) may delete files but leave the marker -
+        // then python.exe or numpy's own files are gone and every sandbox test fails with "CreateProcess failed".
+        if (!File.Exists(marker) || !File.Exists(Path.Combine(basePrefix, "python.exe"))
+            || !File.Exists(Path.Combine(sitePackages, "numpy", "__init__.py")))
         {
             if (Directory.Exists(root))
             {

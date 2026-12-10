@@ -228,6 +228,23 @@ public sealed class PythonWorkerTests : IDisposable
     }
 
     [PythonNodeFact]
+    public void ANativeModule_TheCodeBroughtItself_IsBlocked()
+    {
+        // The worker's folder may be written - so code could copy (or write) a native module there and load it: native
+        // code past every other check. A copy of numpy's own extension stands in for a hostile one.
+        AssertBlocked("""
+            import importlib.machinery, importlib.util, os, sys
+            def process(image):
+                native = next(str(m.__file__) for m in list(sys.modules.values())
+                              if str(getattr(m, "__file__", "")).endswith(tuple(importlib.machinery.EXTENSION_SUFFIXES)))
+                with open(native, "rb") as source, open("copy.bin", "wb") as target:  # reading anywhere, writing here: allowed
+                    target.write(source.read())
+                loader = importlib.machinery.ExtensionFileLoader("copy", os.path.abspath("copy.bin"))
+                loader.create_module(importlib.util.spec_from_loader("copy", loader))
+            """, "loading the native module");
+    }
+
+    [PythonNodeFact]
     public void ARefusal_InTheNodesOwnCode_NamesNoLibrary()
     {
         // The traceback already shows the user's line; the standard library in between (socket.py) is not "a library
