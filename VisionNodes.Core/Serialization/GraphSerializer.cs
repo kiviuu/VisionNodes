@@ -63,6 +63,7 @@ public static class GraphSerializer
                 X = position.X,
                 Y = position.Y,
                 Bypassed = node.IsBypassed,
+                Preview = node.PreviewOutputId,
                 State = CaptureState(node, descriptor, projectDirectory),
                 // A group's content is a whole document of its own: the same method, one level deeper.
                 Group = node is GroupNode group ? GroupToDocument(group, registry, projectDirectory, positions, groupFrames) : null
@@ -156,6 +157,7 @@ public static class GraphSerializer
             // Set BEFORE the wires are connected: Graph.Connect then checks them with the passed-on types, the
             // same way they were checked when the project was saved.
             node.IsBypassed = nodeDocument.Bypassed;
+            node.PreviewOutputId = nodeDocument.Preview; // a view hint: checked by the editor, not here
 
             graph.AddNode(node);
             context.Positions[node.Id] = new NodePosition(nodeDocument.X, nodeDocument.Y);

@@ -622,6 +622,7 @@ public partial class EditorViewModel : ViewModelBase
         {
             parameter.MenuFactory = BuildParameterMenu; // "Show on the group" (EditorViewModel.Groups.cs)
         }
+        viewModel.PreviewChosen = ChoosePreview;
         if (node is GroupNode group)
         {
             viewModel.AppendParameters(ExposedParameters(group));
@@ -1183,6 +1184,29 @@ public partial class EditorViewModel : ViewModelBase
         GroupSelectionCommand.NotifyCanExecuteChanged();
         UngroupSelectionCommand.NotifyCanExecuteChanged();
         OpenGroupCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// The eye next to an output: the node's thumbnail - and the big preview while the node is selected - show that
+    /// output. Saved with the project and one undo step, like moving a node; nothing is recomputed (the thumbnails of
+    /// all outputs are in every report already).
+    /// </summary>
+    private void ChoosePreview(NodeViewModel node, string portId)
+    {
+        // The first image output is the default: stored as null, so the file stays as it was for most nodes.
+        string? first = node.Node.Outputs.FirstOrDefault(p => p.Type is not (PortType.Number or PortType.Table))?.Id;
+        string? chosen = portId == first ? null : portId;
+        if (node.Node.PreviewOutputId == chosen)
+        {
+            return;
+        }
+        string name = node.Node.FindOutput(portId)?.DisplayName ?? portId;
+        Edit($"Preview '{name}' of {node.Title}", () =>
+        {
+            node.Node.PreviewOutputId = chosen;
+            node.RefreshPreviewOutput();
+            RequestRefresh();
+        });
     }
 
     partial void OnSelectedNodeChanged(NodeViewModel? value)
