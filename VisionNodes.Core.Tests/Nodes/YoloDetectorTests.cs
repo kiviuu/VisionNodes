@@ -64,6 +64,26 @@ public sealed class YoloDetectorTests
         Assert.Equal(expected, OnnxModelInfo.ParseNames(text));
 
     [Fact]
+    public void HostileMetadata_IsIgnored_NotAnUnexpectedException()
+    {
+        // A model file from somebody else: an escape .NET does not know, a size beyond int, an absurd size. Callers
+        // expect InvalidDataException for a bad file - anything else would escape them (e.g. the Python export).
+        byte[] model = TinyYoloModel.Create(dynamicInput: true, metadata: new Dictionary<string, string>
+        {
+            ["names"] = @"{0: 'a\q', 1: 'b\x'}",
+            ["imgsz"] = "[99999999999, 640]"
+        });
+
+        OnnxModelInfo info = OnnxModelInfo.Read(model);
+
+        Assert.Equal([@"a\q", @"b\x"], info.ClassNames);
+        Assert.Equal((0, 0), (info.InputWidth, info.InputHeight)); // not usable: not fixed
+
+        byte[] huge = TinyYoloModel.Create(dynamicInput: true, metadata: new Dictionary<string, string> { ["imgsz"] = "1000000" });
+        Assert.Equal((0, 0), (OnnxModelInfo.Read(huge).InputWidth, OnnxModelInfo.Read(huge).InputHeight));
+    }
+
+    [Fact]
     public void NotAModel_GivesAClearError()
     {
         var error = Assert.Throws<InvalidDataException>(() => OnnxModelInfo.Read("Hello, I am a text file."u8.ToArray()));

@@ -53,7 +53,8 @@ public static class ImageFile
     public static Mat Load(string path, DeepImageConversion deep = DeepImageConversion.Stretch)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        byte[] bytes = File.ReadAllBytes(path);
+        // Retried while another program holds the file for a moment (an antivirus scanning a file just written).
+        byte[] bytes = FileRetry.Run(() => File.ReadAllBytes(path));
 
         // AnyDepth: a 16-bit image as it is, so that it can be converted here.
         Mat image = Cv2.ImDecode(bytes, ImreadModes.AnyColor | ImreadModes.AnyDepth);
@@ -172,7 +173,7 @@ public static class ImageFile
             {
                 throw new InvalidOperationException($"OpenCV could not encode the image as '{extension}'.");
             }
-            File.WriteAllBytes(path, bytes);
+            FileRetry.Run(() => File.WriteAllBytes(path, bytes)); // the previous version may still be being scanned
         }
         finally
         {

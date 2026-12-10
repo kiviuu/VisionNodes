@@ -101,6 +101,15 @@ internal sealed class OrderedCsv : IAsyncDisposable
     public static string Number(double? value) =>
         value is { } v && double.IsFinite(v) ? v.ToString(CultureInfo.InvariantCulture) : "";
 
+    /// <summary>
+    /// A TEXT field (file name, error, column name) that a spreadsheet must show as text: one starting with = + - @
+    /// (or a tab / carriage return) gets an apostrophe in front. Excel and LibreOffice run such a cell as a formula -
+    /// "=HYPERLINK(...)" in a file name, or in an error message the user's Python code chose, would become a live
+    /// formula in the user's spreadsheet ("CSV injection"). Numbers do not go through here: "-1.5" stays a number.
+    /// </summary>
+    public static string Text(string value) =>
+        value.Length > 0 && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ? "'" + value : value;
+
     private static string Row(IEnumerable<string> fields) => string.Join(",", fields.Select(Escape));
 
     /// <summary>RFC 4180: a field with a comma, quote or line break is quoted, and quotes inside are doubled.</summary>

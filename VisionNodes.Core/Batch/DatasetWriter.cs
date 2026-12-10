@@ -233,7 +233,7 @@ internal sealed class DatasetWriter
                     string path = Path.Combine(classFolder, stem + extension);
                     if (!string.Equals(path, keep, StringComparison.OrdinalIgnoreCase))
                     {
-                        File.Delete(path);
+                        FileRetry.Run(() => File.Delete(path));
                     }
                 }
                 foreach (string file in Directory.EnumerateFiles(classFolder, stem + "_aug*"))
@@ -241,7 +241,7 @@ internal sealed class DatasetWriter
                     if (CopyOf(Path.GetFileNameWithoutExtension(file)) is { } original
                         && string.Equals(original, stem, StringComparison.OrdinalIgnoreCase))
                     {
-                        File.Delete(file);
+                        FileRetry.Run(() => File.Delete(file));
                     }
                 }
             }
@@ -257,7 +257,8 @@ internal sealed class DatasetWriter
         ImageFile.Save(image, imagePath, jpegQuality);
         if (dataset.Format == DatasetFormat.Yolo)
         {
-            File.WriteAllText(LabelPath(dataset, split, stem), YoloLines(objects, image.Width, image.Height, dataset.Shapes));
+            string lines = YoloLines(objects, image.Width, image.Height, dataset.Shapes);
+            FileRetry.Run(() => File.WriteAllText(LabelPath(dataset, split, stem), lines));
             objects = []; // nothing to keep: the .txt is the annotation
         }
         return new DatasetEntry(index, copy, split, Path.GetFileName(imagePath), image.Width, image.Height, objects);
@@ -291,14 +292,14 @@ internal sealed class DatasetWriter
                 string path = Path.Combine(dataset.Folder, "images", split, stem + extension);
                 if (!string.Equals(path, imagePath, StringComparison.OrdinalIgnoreCase))
                 {
-                    File.Delete(path); // no exception when it does not exist
+                    FileRetry.Run(() => File.Delete(path)); // no exception when it does not exist; retried while scanned
                 }
             }
             // Both splits: the item's own .txt is written again right after (an image without objects too).
             string labels = Path.Combine(dataset.Folder, "labels", split);
             if (Directory.Exists(labels))
             {
-                File.Delete(LabelPath(dataset, split, stem));
+                FileRetry.Run(() => File.Delete(LabelPath(dataset, split, stem)));
             }
             foreach (string folder in new[] { Path.Combine(dataset.Folder, "images", split), labels }.Where(Directory.Exists))
             {
@@ -309,7 +310,7 @@ internal sealed class DatasetWriter
                     if (CopyOf(Path.GetFileNameWithoutExtension(file)) is { } original
                         && string.Equals(original, stem, StringComparison.OrdinalIgnoreCase))
                     {
-                        File.Delete(file);
+                        FileRetry.Run(() => File.Delete(file));
                     }
                 }
             }

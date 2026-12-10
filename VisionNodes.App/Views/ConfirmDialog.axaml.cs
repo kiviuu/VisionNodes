@@ -11,12 +11,14 @@ public partial class ConfirmDialog : Window
     {
     }
 
-    public ConfirmDialog(string title, string message, string confirmText)
+    /// <param name="cancelText">The safe answer's button (the default one: Enter and Escape choose it).</param>
+    public ConfirmDialog(string title, string message, string confirmText, string cancelText = "Cancel")
     {
         InitializeComponent();
         Title = title;
         MessageText.Text = message;
         ConfirmButton.Content = confirmText;
+        CancelButton.Content = cancelText;
     }
 
     private void OnConfirm(object? sender, RoutedEventArgs e) => Close(true);

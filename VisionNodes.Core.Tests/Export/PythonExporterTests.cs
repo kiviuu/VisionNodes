@@ -312,6 +312,29 @@ public class PythonExportEndToEndTests : IDisposable
         Assert.True(exit == 0, printed);
     }
 
+    [PythonFact]
+    public void NamesFromTheProjectFile_CannotBreakTheScript()
+    {
+        // A project file may name a group anything: backslashes (an escape in the docstring - "\N" alone is a
+        // SyntaxError), a NUL byte (Python refuses a file containing one), line breaks, quotes, a trailing backslash.
+        var graph = new Graph();
+        var load = graph.AddNode(new LoadImageNode());
+        var gray = graph.AddNode(new GrayscaleNode());
+        var blur = graph.AddNode(new GaussianBlurNode());
+        var otsu = graph.AddNode(new OtsuThresholdNode());
+        Connect(graph, load, LoadImageNode.OutputPort, gray, GrayscaleNode.InputPort);
+        Connect(graph, gray, GrayscaleNode.OutputPort, blur, GaussianBlurNode.InputPort);
+        Connect(graph, blur, GaussianBlurNode.OutputPort, otsu, ThresholdNodeBase.InputPort);
+        Grouping.Group(graph, [blur.Id, otsu.Id], "C:\\new\\N \\x1 \0 \"\"\" line\nbreak \\");
+        string script = Path.Combine(_folder, "odd_names.py");
+        File.WriteAllText(script, PythonExporter.Export(graph, graph, [], Registry).Code);
+
+        (int exit, string printed) = PythonEnvironment.Run(PythonEnvironment.Executable!, ["-m", "py_compile", script],
+            TimeSpan.FromMinutes(1));
+
+        Assert.True(exit == 0, printed);
+    }
+
     private static void Connect(Graph graph, Node from, string output, Node to, string input) =>
         Assert.True(graph.Connect(from.Id, output, to.Id, input).IsSuccess);
 }

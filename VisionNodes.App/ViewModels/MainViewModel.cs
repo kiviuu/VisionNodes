@@ -245,7 +245,12 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             GraphDocument document = await GraphDocumentFile.LoadAsync(path);
-            IReadOnlyList<string> warnings = Editor.LoadDocument(document, Path.GetDirectoryName(path)!);
+            (document, string? leftOut) = await WithAllowedNetworkPathsAsync(document, Path.GetFileName(path), Path.GetDirectoryName(path)!, path);
+            List<string> warnings = [.. Editor.LoadDocument(document, Path.GetDirectoryName(path)!)];
+            if (leftOut is not null)
+            {
+                warnings.Insert(0, leftOut);
+            }
             ProjectPath = path;
             RememberRecent(path);
             Editor.StatusText = warnings.Count == 0
@@ -260,6 +265,30 @@ public partial class MainViewModel : ViewModelBase
             Editor.StatusText = $"Cannot open {Path.GetFileName(path)}: {ex.Message}";
             AppLog.Warning($"Open project {path} failed", ex);
         }
+    }
+
+    /// <summary>
+    /// The document as it may be loaded: unchanged, or - when it reads files from other computers and the user does not
+    /// allow that - with those paths emptied, plus a line saying so. Asked BEFORE loading: loading starts the
+    /// computation, which opens the files.
+    /// </summary>
+    /// <param name="projectFile">The project's own file: its server does not count (see NetworkPaths).</param>
+    private async Task<(GraphDocument Document, string? LeftOut)> WithAllowedNetworkPathsAsync(GraphDocument document, string projectName,
+        string? projectDirectory, string? projectFile)
+    {
+        IReadOnlyList<NetworkPathUse> uses = NetworkPaths.Find(document, _registry, projectDirectory, projectFile);
+        if (uses.Count == 0)
+        {
+            return (document, null);
+        }
+        if (await _messages.AskAllowNetworkPathsAsync(projectName, uses))
+        {
+            AppLog.Info($"Network paths allowed for {projectName}: {uses.Count}");
+            return (document, null);
+        }
+        AppLog.Info($"Network paths left out of {projectName}: {uses.Count}");
+        return (NetworkPaths.Without(document, uses),
+            $"{uses.Count} file{(uses.Count == 1 ? "" : "s")} on other computers left out (choose local ones).");
     }
 
     // ---- recovery after an unexpected end ----
@@ -311,7 +340,14 @@ public partial class MainViewModel : ViewModelBase
             // Absolute paths (no project folder) and NOT marked as saved: the recovered state exists only in the
             // backup, so the title gets its "*" and closing asks "Save changes?" - until the user saves it.
             GraphDocument document = await backup.LoadAsync();
-            IReadOnlyList<string> warnings = Editor.LoadDocument(document, projectDirectory: null, markSaved: false);
+            // The backup may be of a project that came from somebody else: the same question as when opening it.
+            (document, string? leftOut) = await WithAllowedNetworkPathsAsync(document, "The recovered project", projectDirectory: null,
+                backup.OriginalPath);
+            List<string> warnings = [.. Editor.LoadDocument(document, projectDirectory: null, markSaved: false)];
+            if (leftOut is not null)
+            {
+                warnings.Insert(0, leftOut);
+            }
             ProjectPath = backup.OriginalPath; // Save writes to the original project file (Untitled: asks where)
             backup.Delete(); // it is in the editor now; this session makes its own backups from here on
             Editor.StatusText = "Recovered the unsaved changes - save the project to keep them."

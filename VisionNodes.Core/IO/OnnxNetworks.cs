@@ -132,7 +132,7 @@ public static class OnnxNetworks
     /// </summary>
     private static Net Load(string path)
     {
-        byte[] bytes = File.ReadAllBytes(path);
+        byte[] bytes = FileRetry.Run(() => File.ReadAllBytes(path));
         try
         {
             Net net = CvDnn.ReadNetFromOnnx(bytes) ?? throw new InvalidOperationException("OpenCV returned no network.");
