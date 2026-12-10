@@ -1,0 +1,113 @@
+<!--
+  Tools > Settings: the limits of the app, one row each, generated from AppLimits.All (see SettingsViewModel). Every
+  row: the name and a number box (its range is this computer's), the description, the range and where it comes from.
+  Nothing applies until Save.
+-->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VisionNodes.App.ViewModels"
+        x:Class="VisionNodes.App.Views.SettingsWindow"
+        x:DataType="vm:SettingsViewModel"
+        Title="Settings"
+        Width="720" Height="760" MinWidth="520" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Icon="/Assets/Branding/visionnodes.ico">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,12,0,0" />
+        </Style>
+        <Style Selector="TextBlock.warning">
+            <Setter Property="Foreground" Value="#E0A030" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="16">
+        <!-- Bottom: what Save could not do, the memory warning, and the buttons. -->
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+            <TextBlock Text="{Binding MemoryWarning}" Classes="warning"
+                       IsVisible="{Binding MemoryWarning, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <TextBlock Text="{Binding Message}" Classes="warning"
+                       IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                    <Button MinWidth="90" HorizontalContentAlignment="Center" Content="Save" IsDefault="True" Click="OnSave" />
+                    <Button MinWidth="90" HorizontalContentAlignment="Center" Content="Cancel" IsCancel="True" Click="OnCancel" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Help" Command="{Binding OpenHelpCommand}" />
+                    <Button Content="All to defaults" Command="{Binding ResetAllCommand}"
+                            ToolTip.Tip="Every limit back to its default on this computer (applies on Save)" />
+                </StackPanel>
+            </DockPanel>
+        </StackPanel>
+
+        <ScrollViewer>
+            <StackPanel Spacing="8" Margin="0,0,12,0">
+                <TextBlock Text="{Binding LoadProblem}" Classes="warning"
+                           IsVisible="{Binding LoadProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <TextBlock Text="{Binding ComputerText}" TextWrapping="Wrap" Opacity="0.8" />
+                <TextBlock TextWrapping="Wrap" Opacity="0.8"
+                           Text="The ranges follow this computer. A limit left at its default keeps following it - on a bigger computer it grows." />
+
+                <ItemsControl ItemsSource="{Binding Groups}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LimitGroupViewModel">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="{Binding Name}" Classes="section" />
+                                <ItemsControl ItemsSource="{Binding Rows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:LimitRowViewModel">
+                                            <StackPanel Spacing="2" Margin="0,0,0,10">
+                                                <DockPanel>
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                                                        <!-- FormatString="0": whole numbers; the arrows step by the limit's own step. -->
+                                                        <NumericUpDown Value="{Binding Value, Mode=TwoWay}" Minimum="{Binding Minimum}"
+                                                                       Maximum="{Binding Maximum}" Increment="{Binding Increment}"
+                                                                       FormatString="0" MinWidth="140" />
+                                                        <TextBlock Text="{Binding Unit}" VerticalAlignment="Center" MinWidth="24" />
+                                                        <Button Content="Default" Command="{Binding ResetCommand}" Padding="8,2"
+                                                                VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                               TextWrapping="Wrap" Margin="0,0,12,0" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding RangeText}" TextWrapping="Wrap" Opacity="0.6" FontSize="12" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <!-- Only the Python section has a check (PythonCheck is null elsewhere: nothing is shown). -->
+                                <ContentControl Content="{Binding PythonCheck}">
+                                    <ContentControl.ContentTemplate>
+                                        <DataTemplate x:DataType="vm:PythonLimitCheckViewModel">
+                                            <StackPanel Spacing="4" Margin="0,0,0,10">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button Content="Check these Python limits" Command="{Binding CheckCommand}" />
+                                                    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsChecking}" Width="120"
+                                                                 Height="4" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <TextBlock TextWrapping="Wrap" Opacity="0.6" FontSize="12"
+                                                           Text="Starts one Python process with the limits above - also before Save - and gives it a 2000 x 2000 colour image: a limit too low for numpy or too short for a usual image shows up here, not in the middle of a batch run." />
+                                                <TextBlock Text="{Binding NotReadyReason}" Classes="warning" IsVisible="{Binding !IsReady}" />
+                                                <TextBlock Text="{Binding Result}" TextWrapping="Wrap" IsVisible="{Binding HasResult}"
+                                                           Classes.warning="{Binding !Passed}" />
+                                                <TextBlock Text="A limit changed since this check - check again." IsVisible="{Binding IsOutdated}"
+                                                           Opacity="0.6" FontSize="12" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ContentControl.ContentTemplate>
+                                </ContentControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

@@ -140,6 +140,15 @@ public sealed class PythonWorker : IDisposable
     /// <summary>Why the worker runs with weaker (or no) system isolation than possible, or null.</summary>
     public string? SandboxWarning { get; private set; }
 
+    /// <summary>
+    /// The memory the worker used: Windows - the most so far (the Job's peak, what the limit counts); macOS - now (its
+    /// footprint, what the app's watch counts); Linux without bubblewrap - now (resident). Null where it cannot be read
+    /// for Python itself (under bubblewrap the started process is bubblewrap's, not Python's).
+    /// </summary>
+    public long? MemoryUsed => _job is not null
+        ? _job.PeakProcessMemory
+        : Sandbox == PythonSandboxKind.Bubblewrap ? null : _process.MemoryInUse;
+
     /// <summary>False after a crash, a timeout, a cancellation or a broken answer: the pool throws it away.</summary>
     public bool IsAlive => !_broken && !_process.HasExited;
 

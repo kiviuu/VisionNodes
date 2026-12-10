@@ -11,7 +11,7 @@ namespace VisionNodes.App.Services;
 
 /// <summary>
 /// Autosave: while the project has unsaved changes, a backup copy of it is written every <see cref="Interval"/>
-/// (in the user's settings folder, never over the project file). When there is nothing unsaved any more - saved,
+/// (Tools > Settings; half a minute by default), in the user's settings folder - never over the project file. When there is nothing unsaved any more - saved,
 /// new or opened project, or undone back to the saved state - the backup is deleted; at a normal exit too. So a
 /// backup that survives to the next start means the app did not end normally, and the start offers it back
 /// (<see cref="MainViewModel.OfferRecoveryAsync"/>).
@@ -29,8 +29,6 @@ namespace VisionNodes.App.Services;
 /// </remarks>
 public sealed class AutosaveService : IDisposable
 {
-    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
-
     private readonly MainViewModel _main;
     private readonly AutosaveStore _store;
     private readonly AutosaveSession _session;
@@ -38,13 +36,13 @@ public sealed class AutosaveService : IDisposable
     private bool _writing;
     private bool _failing;
 
-    private AutosaveService(MainViewModel main, AutosaveStore store, AutosaveSession session)
+    private AutosaveService(MainViewModel main, AutosaveStore store, AutosaveSession session, TimeSpan interval)
     {
         _main = main;
         _store = store;
         _session = session;
         _main.Editor.PropertyChanged += OnEditorPropertyChanged;
-        _timer = new DispatcherTimer { Interval = Interval };
+        _timer = new DispatcherTimer { Interval = interval };
         _timer.Tick += OnTick;
         _timer.Start();
     }
@@ -53,18 +51,25 @@ public sealed class AutosaveService : IDisposable
     /// Starts the autosave of this run of the app; null (and a line in the log) when the backup folder cannot be
     /// used - the app then simply works without it.
     /// </summary>
-    public static AutosaveService? TryStart(MainViewModel main, string folder)
+    public static AutosaveService? TryStart(MainViewModel main, string folder, TimeSpan interval)
     {
         var store = new AutosaveStore(folder);
         try
         {
-            return new AutosaveService(main, store, store.StartSession());
+            return new AutosaveService(main, store, store.StartSession(), interval);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Warning($"Autosave is off: the folder {folder} cannot be used", ex);
             return null;
         }
+    }
+
+    /// <summary>How often a backup is written (Tools > Settings changes it while the app runs; the next tick follows it).</summary>
+    public TimeSpan Interval
+    {
+        get => _timer.Interval;
+        set => _timer.Interval = value;
     }
 
     /// <summary>The backups that earlier runs of the app left behind (see <see cref="AutosaveStore.FindOrphaned"/>).</summary>

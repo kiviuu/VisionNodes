@@ -30,6 +30,19 @@ public partial class EditorViewModel
     /// </summary>
     public static int DefaultParallelism => Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
 
+    /// <summary>
+    /// Tools > Settings: the number of nodes computed at once - for the editor and the Profile tab's box, without the
+    /// status line (that one is for the box itself).
+    /// </summary>
+    public void UseNodesAtOnce(int nodes)
+    {
+        _session.MaxParallelism = nodes;
+        if (_profile is not null)
+        {
+            _profile.NodesAtOnce = nodes; // its handler calls SetParallelism with the same value: nothing more happens
+        }
+    }
+
     private void SetParallelism(int nodes)
     {
         if (_session.MaxParallelism == nodes)

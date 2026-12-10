@@ -87,6 +87,9 @@ public static partial class HelpPage
     /// <summary>The risks of Python nodes and how they are isolated (opened from the Python settings too).</summary>
     public const string PythonSecurityId = "_python-security";
 
+    /// <summary>Tools > Settings: what each limit does and how its range follows the computer.</summary>
+    public const string SettingsId = "_settings";
+
     private static readonly ConcurrentDictionary<string, IReadOnlyList<HelpBlock>?> Cache = new();
 
     /// <summary>The parsed page of a node type (by its id, e.g. "edges.sobel"), or null when it has none.</summary>

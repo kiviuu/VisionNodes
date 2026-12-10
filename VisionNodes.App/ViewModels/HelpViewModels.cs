@@ -17,7 +17,7 @@ public sealed partial class HelpViewModel : ViewModelBase
 {
     public HelpViewModel(NodeRegistry registry)
     {
-        var topics = new List<HelpTopicViewModel> { HelpTopicViewModel.Overview(), HelpTopicViewModel.PythonSecurity() };
+        var topics = new List<HelpTopicViewModel> { HelpTopicViewModel.Overview(), HelpTopicViewModel.Settings(), HelpTopicViewModel.PythonSecurity() };
         // The registry is already sorted by category; every category gets a header row, then its nodes.
         foreach (IGrouping<string, NodeDescriptor> category in registry.Nodes.GroupBy(node => node.Category))
         {
@@ -68,6 +68,9 @@ public sealed class HelpTopicViewModel
     public static HelpTopicViewModel PythonSecurity() =>
         new("Python nodes: security", isHeader: false, descriptor: null, HelpPage.Find(HelpPage.PythonSecurityId) ?? [],
             HelpPage.PythonSecurityId);
+
+    public static HelpTopicViewModel Settings() =>
+        new("Settings", isHeader: false, descriptor: null, HelpPage.Find(HelpPage.SettingsId) ?? [], HelpPage.SettingsId);
 
     public static HelpTopicViewModel Header(string category) => new(category, isHeader: true, null, []);
 

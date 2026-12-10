@@ -1,8 +1,9 @@
 using System;
 using System.IO;
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Styling;
+using VisionNodes.Core.Settings;
 
 namespace VisionNodes.App.Services;
 
@@ -19,8 +20,8 @@ public enum AppTheme
 }
 
 /// <summary>
-/// Switches the theme of the whole app at once and remembers the choice between sessions (settings.json in the
-/// user's settings folder, next to the recent projects).
+/// Switches the theme of the whole app at once and remembers the choice between sessions (the "Theme" section of
+/// settings.json in the user's settings folder - shared with the limits of Tools > Settings, see SettingsFile).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,13 +39,14 @@ public sealed class ThemeService
     /// <summary>The high-contrast variant; its colours come from HighContrastTheme.</summary>
     public static ThemeVariant HighContrast { get; } = new("HighContrast", ThemeVariant.Dark);
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    /// <summary>The section of settings.json - the same name the file had when it held only the theme.</summary>
+    private const string Section = "Theme";
 
-    private readonly string _file;
+    private readonly SettingsFile _file;
 
-    public ThemeService(string settingsFolder)
+    public ThemeService(SettingsFile file)
     {
-        _file = Path.Combine(settingsFolder, "settings.json");
+        _file = file;
         Current = Load();
     }
 
@@ -103,38 +105,23 @@ public sealed class ThemeService
 
     private AppTheme Load()
     {
-        try
-        {
-            if (File.Exists(_file) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file)) is { } settings &&
-                Enum.TryParse(settings.Theme, ignoreCase: true, out AppTheme theme) && Enum.IsDefined(theme))
-            {
-                return theme;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            // See remarks: the default instead.
-        }
-        return AppTheme.System;
+        // A problem with the file is reported by the limits (they read the same file); here it simply means "System".
+        return _file.Read(Section, out _) is JsonValue value && value.TryGetValue(out string? name) &&
+               Enum.TryParse(name, ignoreCase: true, out AppTheme theme) && Enum.IsDefined(theme)
+            ? theme
+            : AppTheme.System;
     }
 
     private void Save()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             // The theme's NAME, not its number: the file stays readable and survives reordering the enum.
-            File.WriteAllText(_file, JsonSerializer.Serialize(new Settings { Theme = Current.ToString() }, Json));
+            _file.Write(Section, JsonValue.Create(Current.ToString()));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Warning("The theme could not be saved", ex);
         }
-    }
-
-    /// <summary>The file's content; more settings can join it later.</summary>
-    private sealed class Settings
-    {
-        public string? Theme { get; set; }
     }
 }
