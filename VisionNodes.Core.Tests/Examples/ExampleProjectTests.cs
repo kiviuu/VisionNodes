@@ -73,9 +73,10 @@ public sealed class ExampleProjectTests
     }
 
     /// <summary>
-    /// A batch run over three of the photos, as the README describes it: the measurements CSV holds Evaluate #1 (Otsu),
-    /// #2 (snake) and #3 (level set) per photo. An easy lesion is found by all three; on ISIC_0022221 the snake
-    /// leaves Otsu's stray specks behind - the README's point about the Hausdorff distance.
+    /// A batch run over two of the photos, as the README describes it: the measurements CSV holds Evaluate #1 (Otsu),
+    /// #2 (snake) and #3 (level set) per photo. ISIC_0022221 has dozens of specks and saturated skin at its edges:
+    /// with only the object nearest to the middle kept, every method finds exactly the one lesion there (no wrong
+    /// object - F1 = 1), as on the easy ISIC_0036240.
     /// </summary>
     [Fact]
     public async Task SkinLesion_BatchRun_ScoresTheThreeOutlines()
@@ -99,8 +100,12 @@ public sealed class ExampleProjectTests
                 rows[photo][Array.IndexOf(header, $"Evaluate segmentation #{method} / {port}")], System.Globalization.CultureInfo.InvariantCulture);
 
             Assert.All(new[] { 1, 2, 3 }, method => Assert.True(Value("ISIC_0036240", method, "Dice") > 0.9, $"method {method}"));
-            Assert.True(Value("ISIC_0022221", 2, "Dice") > Value("ISIC_0022221", 1, "Dice") + 0.1);
-            Assert.True(Value("ISIC_0022221", 2, "Hausdorff 95%") < Value("ISIC_0022221", 1, "Hausdorff 95%") / 3);
+            Assert.All(new[] { 1, 2, 3 }, method =>
+            {
+                Assert.Equal(0, Value("ISIC_0022221", method, "Wrong"));
+                Assert.Equal(1, Value("ISIC_0022221", method, "F1"));
+                Assert.True(Value("ISIC_0022221", method, "Dice") > 0.85, $"method {method}");
+            });
         }
         finally
         {

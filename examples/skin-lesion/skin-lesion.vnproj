@@ -4,8 +4,8 @@
     {
       "id": "7a982ff6-08d2-4cc0-858f-38925e0cdcf0",
       "typeId": "io.image-folder",
-      "x": 0,
-      "y": 0,
+      "x": -2,
+      "y": 60,
       "state": {
         "folder": "images",
         "filter": "",
@@ -16,8 +16,8 @@
     {
       "id": "e03d3752-32a2-4c1f-aaa4-2ca8a93a64c7",
       "typeId": "geometry.resize",
-      "x": 330,
-      "y": 0,
+      "x": 289,
+      "y": 151,
       "state": {
         "mode": "FitInside",
         "scale": 0.5,
@@ -29,15 +29,15 @@
     {
       "id": "f1a81aab-e5d0-4e8b-b976-2192c7822e84",
       "typeId": "convert.grayscale",
-      "x": 660,
-      "y": 0,
+      "x": 631,
+      "y": 29,
       "state": {}
     },
     {
       "id": "faf5f5d5-c4e1-4375-a161-ad8498fd2721",
       "typeId": "morphology.basic",
-      "x": 990,
-      "y": 0,
+      "x": 962,
+      "y": 138,
       "state": {
         "operation": "BlackHat",
         "shape": "Ellipse",
@@ -48,8 +48,8 @@
     {
       "id": "65628cad-c9d7-4bd0-ae23-c92154460f15",
       "typeId": "threshold.fixed",
-      "x": 1320,
-      "y": 0,
+      "x": 1305,
+      "y": 15,
       "state": {
         "invert": false,
         "threshold": 15
@@ -58,8 +58,8 @@
     {
       "id": "89341c43-115c-445e-8ea9-c84f8e4c1886",
       "typeId": "morphology.basic",
-      "x": 1650,
-      "y": 0,
+      "x": 1636,
+      "y": 138,
       "state": {
         "operation": "Dilate",
         "shape": "Ellipse",
@@ -70,8 +70,8 @@
     {
       "id": "a136aec1-6ece-4a27-b5bf-170688ec8156",
       "typeId": "noise.inpaint",
-      "x": 1980,
-      "y": 0,
+      "x": 1985,
+      "y": 14,
       "state": {
         "method": "Telea",
         "radius": 5
@@ -80,8 +80,8 @@
     {
       "id": "e799f019-4f89-4b7c-a6bf-50454ca095ff",
       "typeId": "filter.median",
-      "x": 2310,
-      "y": 0,
+      "x": 2212,
+      "y": 180,
       "state": {
         "radius": 2
       }
@@ -89,8 +89,8 @@
     {
       "id": "95bad12d-a76d-410d-820d-dba7f3a02d3a",
       "typeId": "color.space",
-      "x": 660,
-      "y": 340,
+      "x": -1,
+      "y": 477,
       "state": {
         "space": "Hsv",
         "direction": "ToSpace"
@@ -99,15 +99,15 @@
     {
       "id": "c14f3ceb-5d66-4bf6-a375-d57c67ec0bc8",
       "typeId": "color.split",
-      "x": 990,
-      "y": 340,
+      "x": 318,
+      "y": 638,
       "state": {}
     },
     {
       "id": "5ce0bc05-af8a-479d-9b63-2b4cea9dc64a",
       "typeId": "filter.gaussian-blur",
-      "x": 1320,
-      "y": 340,
+      "x": 659,
+      "y": 477,
       "state": {
         "sigma": 2,
         "kernelRadius": 0
@@ -116,8 +116,8 @@
     {
       "id": "6991bbff-1113-40eb-a0be-fde7f645df5b",
       "typeId": "threshold.otsu",
-      "x": 1650,
-      "y": 340,
+      "x": 983,
+      "y": 629,
       "state": {
         "invert": false
       }
@@ -125,15 +125,15 @@
     {
       "id": "f8965c20-05ee-49ac-bc86-d5836e95eab7",
       "typeId": "morphology.fill-holes",
-      "x": 1980,
-      "y": 340,
+      "x": 1291,
+      "y": 473,
       "state": {}
     },
     {
       "id": "e10244cc-39e3-47be-8685-b17180ba8c3a",
       "typeId": "morphology.basic",
-      "x": 2310,
-      "y": 340,
+      "x": 1590,
+      "y": 646,
       "state": {
         "operation": "Open",
         "shape": "Ellipse",
@@ -144,17 +144,17 @@
     {
       "id": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
       "typeId": "segmentation.active-contour",
-      "x": 2739.0000000000005,
-      "y": 0,
+      "x": 2620,
+      "y": 331,
       "state": {
         "boxX": 0,
         "boxY": 0,
         "boxWidth": 0,
         "boxHeight": 0,
-        "points": 200,
+        "points": 198,
         "force": "Edge",
-        "sigma": 3,
-        "alpha": 0.001,
+        "sigma": 12,
+        "alpha": 0.001109931475321021,
         "beta": 0.1,
         "gamma": 0.01,
         "edgeWeight": 1,
@@ -170,8 +170,8 @@
     {
       "id": "73555c5e-a90d-4968-a1a2-72a63b09b122",
       "typeId": "segmentation.level-set",
-      "x": 2739.0000000000005,
-      "y": 340,
+      "x": 1481,
+      "y": 943,
       "state": {
         "model": "ChanVese",
         "start": "Box",
@@ -193,8 +193,8 @@
     {
       "id": "e1e304b5-6919-4b0d-a623-d9af5ab9f258",
       "typeId": "io.ground-truth",
-      "x": 3168,
-      "y": 714,
+      "x": 3096,
+      "y": 888,
       "state": {
         "folder": "ground-truth",
         "fileName": "{name}_segmentation.png",
@@ -204,8 +204,8 @@
     {
       "id": "2cf086c9-d9eb-420a-9f3e-57375dcf8624",
       "typeId": "io.output",
-      "x": 3168,
-      "y": -357,
+      "x": 3096,
+      "y": -183,
       "state": {
         "folder": "results",
         "fileName": "{name}",
@@ -217,8 +217,8 @@
     {
       "id": "9b660d37-d077-4e3e-a0cd-b8612a29082b",
       "typeId": "segmentation.connected-components",
-      "x": 3168,
-      "y": 1088,
+      "x": 3099,
+      "y": 1100,
       "state": {
         "connectivity": "Eight"
       }
@@ -226,8 +226,8 @@
     {
       "id": "1f3a96e0-6432-476c-912c-2e3d42447f27",
       "typeId": "segmentation.connected-components",
-      "x": 3168,
-      "y": 0,
+      "x": 3090,
+      "y": 228,
       "state": {
         "connectivity": "Eight"
       }
@@ -235,8 +235,8 @@
     {
       "id": "98689a5b-4b6f-4084-8773-8e3c12a07c65",
       "typeId": "segmentation.connected-components",
-      "x": 3168,
-      "y": 340,
+      "x": 3096,
+      "y": 514,
       "state": {
         "connectivity": "Eight"
       }
@@ -244,8 +244,8 @@
     {
       "id": "6de4d2ed-857b-445c-8403-ed50bcb8846f",
       "typeId": "analysis.evaluate-segmentation",
-      "x": 3597,
-      "y": 1088,
+      "x": 3505,
+      "y": 992,
       "state": {
         "ioUThreshold": 0.5
       }
@@ -253,8 +253,8 @@
     {
       "id": "29641ac9-e2ae-4e66-95bb-93fda3faaba8",
       "typeId": "analysis.evaluate-segmentation",
-      "x": 3597,
-      "y": 0,
+      "x": 3504,
+      "y": 213,
       "state": {
         "ioUThreshold": 0.5
       }
@@ -262,10 +262,50 @@
     {
       "id": "0357934c-63a4-4a84-ad43-2874360b45df",
       "typeId": "analysis.evaluate-segmentation",
-      "x": 3597,
-      "y": 340,
+      "x": 3502,
+      "y": 585,
       "state": {
         "ioUThreshold": 0.5
+      }
+    },
+    {
+      "id": "d0701f8f-42a9-47b2-90c7-17b258e96fb9",
+      "typeId": "segmentation.connected-components",
+      "x": 1892,
+      "y": 461,
+      "state": {
+        "connectivity": "Eight"
+      }
+    },
+    {
+      "id": "69544b3f-c647-4cae-b927-65fc368149e7",
+      "typeId": "segmentation.select-labels",
+      "x": 2190,
+      "y": 648,
+      "state": {
+        "selection": "NearestToCentre",
+        "from": 1,
+        "to": 1
+      }
+    },
+    {
+      "id": "cbce94f4-217d-4174-a1b9-956a38886ba3",
+      "typeId": "segmentation.connected-components",
+      "x": 1907,
+      "y": 902,
+      "state": {
+        "connectivity": "Eight"
+      }
+    },
+    {
+      "id": "28ab1053-08fa-49fd-a7f9-9ab680863ac4",
+      "typeId": "segmentation.select-labels",
+      "x": 2215,
+      "y": 1080,
+      "state": {
+        "selection": "NearestToCentre",
+        "from": 1,
+        "to": 1
       }
     }
   ],
@@ -361,12 +401,6 @@
       "targetPortId": "in"
     },
     {
-      "sourceNodeId": "e10244cc-39e3-47be-8685-b17180ba8c3a",
-      "sourcePortId": "out",
-      "targetNodeId": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
-      "targetPortId": "start"
-    },
-    {
       "sourceNodeId": "c14f3ceb-5d66-4bf6-a375-d57c67ec0bc8",
       "sourcePortId": "c2",
       "targetNodeId": "73555c5e-a90d-4968-a1a2-72a63b09b122",
@@ -379,21 +413,9 @@
       "targetPortId": "in"
     },
     {
-      "sourceNodeId": "e10244cc-39e3-47be-8685-b17180ba8c3a",
-      "sourcePortId": "out",
-      "targetNodeId": "9b660d37-d077-4e3e-a0cd-b8612a29082b",
-      "targetPortId": "in"
-    },
-    {
       "sourceNodeId": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
       "sourcePortId": "mask",
       "targetNodeId": "1f3a96e0-6432-476c-912c-2e3d42447f27",
-      "targetPortId": "in"
-    },
-    {
-      "sourceNodeId": "73555c5e-a90d-4968-a1a2-72a63b09b122",
-      "sourcePortId": "mask",
-      "targetNodeId": "98689a5b-4b6f-4084-8773-8e3c12a07c65",
       "targetPortId": "in"
     },
     {
@@ -431,6 +453,48 @@
       "sourcePortId": "labels",
       "targetNodeId": "0357934c-63a4-4a84-ad43-2874360b45df",
       "targetPortId": "truth"
+    },
+    {
+      "sourceNodeId": "e10244cc-39e3-47be-8685-b17180ba8c3a",
+      "sourcePortId": "out",
+      "targetNodeId": "d0701f8f-42a9-47b2-90c7-17b258e96fb9",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "d0701f8f-42a9-47b2-90c7-17b258e96fb9",
+      "sourcePortId": "labels",
+      "targetNodeId": "69544b3f-c647-4cae-b927-65fc368149e7",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "69544b3f-c647-4cae-b927-65fc368149e7",
+      "sourcePortId": "out",
+      "targetNodeId": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
+      "targetPortId": "start"
+    },
+    {
+      "sourceNodeId": "69544b3f-c647-4cae-b927-65fc368149e7",
+      "sourcePortId": "out",
+      "targetNodeId": "9b660d37-d077-4e3e-a0cd-b8612a29082b",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "73555c5e-a90d-4968-a1a2-72a63b09b122",
+      "sourcePortId": "mask",
+      "targetNodeId": "cbce94f4-217d-4174-a1b9-956a38886ba3",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "cbce94f4-217d-4174-a1b9-956a38886ba3",
+      "sourcePortId": "labels",
+      "targetNodeId": "28ab1053-08fa-49fd-a7f9-9ab680863ac4",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "28ab1053-08fa-49fd-a7f9-9ab680863ac4",
+      "sourcePortId": "out",
+      "targetNodeId": "98689a5b-4b6f-4084-8773-8e3c12a07c65",
+      "targetPortId": "in"
     }
   ],
   "frames": [
@@ -439,40 +503,50 @@
       "title": "1. Load and clean",
       "text": "Shrunk to 640 px (every radius here is in pixels), hairs found by a black-hat and inpainted, a median against the skin\u0027s texture.",
       "color": "Blue",
-      "x": -25,
-      "y": -90,
+      "x": -27,
+      "y": -30,
       "width": 2590,
       "height": 410
     },
     {
       "id": "82b227ea-c777-41d7-ba4c-9fb6c1cfca7a",
       "title": "2. Classic: Otsu on the saturation",
-      "text": "A lesion is more saturated than skin, and saturation hardly changes with the lighting. Otsu, holes filled, the edge smoothed.",
+      "text": "A lesion is more saturated than skin, and saturation hardly changes with the lighting. Otsu, holes filled, the edge smoothed - then only the object nearest to the middle is kept: the specks and the stains at the edges of the photo go.",
       "color": "Green",
-      "x": 635,
-      "y": 250,
-      "width": 1930,
-      "height": 410
+      "x": -26,
+      "y": 387,
+      "width": 2589,
+      "height": 426
     },
     {
       "id": "171c9ecb-e688-4516-a4ff-577251507bc5",
-      "title": "3. Active contours",
-      "text": "The snake refines Otsu\u0027s largest object into one smooth outline; Chan-Vese starts from the middle on the saturation - no threshold at all.",
+      "title": "3. Snake",
+      "text": "Refines the Otsu object into one smooth outline, pulled by the edges of the photo.",
       "color": "Purple",
-      "x": 2714.0000000000005,
-      "y": -90,
-      "width": 280,
-      "height": 750
+      "x": 2571,
+      "y": 238,
+      "width": 495,
+      "height": 300
+    },
+    {
+      "id": "665583de-57e6-440a-bb0b-0059406e0a1b",
+      "title": "4. Level set (Chan-Vese)",
+      "text": "Starts from the middle on the saturation - no threshold at all; again only the object nearest to the middle is kept.",
+      "color": "Yellow",
+      "x": 1456,
+      "y": 819,
+      "width": 1108,
+      "height": 444
     },
     {
       "id": "0a3d4091-3664-4e57-8ea5-651456fad29a",
-      "title": "4. Score",
+      "title": "5. Score",
       "text": "Each method against the ground truth: Dice, Hausdorff 95 %... Evaluate #1 = Otsu, #2 = snake, #3 = level set. Batch \u003E Run writes them per photo.",
       "color": "Orange",
-      "x": 3143,
-      "y": -447,
-      "width": 709,
-      "height": 1855
+      "x": 3071,
+      "y": -273,
+      "width": 845,
+      "height": 1764
     }
   ]
 }

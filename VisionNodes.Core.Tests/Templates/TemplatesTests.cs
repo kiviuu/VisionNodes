@@ -254,6 +254,11 @@ public sealed class TemplatesTests : IDisposable
         Cv2.Line(hairs, new Point(120, 460), new Point(500, 10), Scalar.All(255), 3);
         Cv2.Line(hairs, new Point(0, 260), new Point(639, 200), Scalar.All(255), 2);
         photo.SetTo(new Scalar(25, 25, 35), hairs);
+        // A red stain in a corner, more saturated than the lesion: a threshold on the saturation takes it too, and
+        // only "the object nearest to the middle" leaves it out.
+        using var stain = new Mat(lesion.Size(), MatType.CV_8UC1, Scalar.All(0));
+        Cv2.Circle(stain, new Point(20, 460), 70, Scalar.All(255), -1);
+        photo.SetTo(new Scalar(40, 60, 200), stain);
 
         PipelineTemplate template = BuiltInTemplates.Create(Registry).Single(t => t.Name.StartsWith("Skin lesion outline", StringComparison.Ordinal));
         Graph graph = GraphSerializer.FromDocument(template.Graph, Registry, projectDirectory: null).Graph;
@@ -268,10 +273,24 @@ public sealed class TemplatesTests : IDisposable
         Node otsu = graph.Nodes.OfType<OtsuThresholdNode>().Single();
         Node snake = graph.Nodes.OfType<ActiveContourNode>().Single();
         Node levelSet = graph.Nodes.OfType<LevelSetNode>().Single();
+        // Each Select labels by the method upstream of it: follow the first inputs (Select <- components <- ...).
+        Node SelectAfter(Node method) => graph.Nodes.OfType<SelectLabelsNode>().Single(select =>
+        {
+            Node? node = select;
+            while (node is not null && node != method)
+            {
+                Connection? feeding = node.Inputs.Count == 0 ? null : graph.GetInputConnection(node.Id, node.Inputs[0].Id);
+                node = feeding is null ? null : graph.Nodes.Single(n => n.Id == feeding.SourceNodeId);
+            }
+            return node == method;
+        });
 
-        double otsuIoU = IoU(cache.GetImage(otsu.Id, ThresholdNodeBase.MaskPort)!, lesion);
+        // The threshold alone takes the stain as well; the object nearest to the middle is the lesion.
+        double rawIoU = IoU(cache.GetImage(otsu.Id, ThresholdNodeBase.MaskPort)!, lesion);
+        Assert.True(rawIoU < 0.85, $"the stain should be in Otsu's mask, IoU {rawIoU:0.000}");
+        double otsuIoU = IoU(cache.GetImage(SelectAfter(otsu).Id, SelectLabelsNode.OutputPort)!, lesion);
         double snakeIoU = IoU(cache.GetImage(snake.Id, ActiveContourNode.MaskPort)!, lesion);
-        double levelSetIoU = IoU(cache.GetImage(levelSet.Id, LevelSetNode.MaskPort)!, lesion);
+        double levelSetIoU = IoU(cache.GetImage(SelectAfter(levelSet).Id, SelectLabelsNode.OutputPort)!, lesion);
         Assert.True(otsuIoU > 0.85, $"Otsu IoU {otsuIoU:0.000}");
         Assert.True(snakeIoU > 0.85, $"snake IoU {snakeIoU:0.000}");
         Assert.True(levelSetIoU > 0.85, $"level set IoU {levelSetIoU:0.000}");
