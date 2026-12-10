@@ -40,10 +40,12 @@ public partial class App : Application
             // logged: whether the app survives it stays Avalonia's decision, as before (Handled is not set).
             Dispatcher.UIThread.UnhandledException += (_, e) => AppLog.Error("Unhandled exception on the UI thread", e.Exception);
             // The stored theme first: every window, the splash included, opens in it.
-            var themes = new ThemeService(SettingsFolder);
+            // One settings file, shared: the theme and the limits each keep their own section in it.
+            var settings = new SettingsFile(SettingsFolder);
+            var themes = new ThemeService(settings);
             themes.ApplyStored();
             // The limits of Tools > Settings: read once, before anything that uses them is created.
-            var limits = new AppLimitsStore(SettingsFolder, Workstation.Current());
+            var limits = new AppLimitsStore(settings, Workstation.Current());
             if (limits.LoadProblem is { } problem)
             {
                 AppLog.Warning(problem);
@@ -197,7 +199,7 @@ public partial class App : Application
             // The user's saved Python nodes: their own folder next to the templates, for the same reason.
             new SavedPythonNodesViewModel(new PythonNodeLibrary(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "PythonNodes")), registry),
-            new SweepWindowService(window), new TrainingWindowService(window), themes, limits, new SettingsWindowService(window, limits, help));
+            new SweepWindowService(window), new TrainingWindowService(window), themes, limits, new SettingsWindowService(window, limits, python, help));
         return window;
     }
 }

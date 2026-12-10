@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Services;
 using VisionNodes.Core.Help;
+using VisionNodes.Core.Scripting;
 using VisionNodes.Core.Settings;
 
 namespace VisionNodes.App.ViewModels;
@@ -19,7 +22,7 @@ namespace VisionNodes.App.ViewModels;
 /// The rows are generated from the definitions, like the parameter panel from [Param] attributes: a new limit needs
 /// no XAML.
 /// </remarks>
-public sealed partial class SettingsViewModel : ViewModelBase
+public sealed partial class SettingsViewModel : ViewModelBase, IDisposable
 {
     private readonly AppLimitsStore _store;
     private readonly IHelpService _help;
@@ -28,7 +31,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <param name="workstation">
     /// The computer NOW (the free disk space changes): the ranges are computed for it, and so is what Save stores.
     /// </param>
-    public SettingsViewModel(AppLimitsStore store, IHelpService help, Workstation workstation)
+    /// <param name="python">For the check of the Python limits; null = no check offered (tests).</param>
+    public SettingsViewModel(AppLimitsStore store, IHelpService help, Workstation workstation, PythonRuntime? python = null)
     {
         _store = store;
         _help = help;
@@ -37,7 +41,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
         Groups = AppLimits.All
             .GroupBy(limit => limit.Group)
             .Select(group => new LimitGroupViewModel(group.Key,
-                group.Select(limit => new LimitRowViewModel(limit, limit.RangeOn(workstation), current[limit], LimitChanged)).ToList()))
+                group.Select(limit => new LimitRowViewModel(limit, limit.RangeOn(workstation), current[limit], LimitChanged)).ToList(),
+                // The Python section ends with its check - of the limits as the rows show them, before Save.
+                group.Key == AppLimits.PythonGroup && python is not null ? new PythonLimitCheckViewModel(python, () => Edited) : null))
             .ToList();
         ComputerText = $"This computer: {workstation.ProcessorCount} logical processors, {AppLimits.Size(workstation.MemoryBytes)} of memory" +
                        (workstation.FreeTempBytes is { } free ? $", {AppLimits.Size(free)} free on the drive with the temporary folder." : ".");
@@ -62,6 +68,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     private IEnumerable<LimitRowViewModel> Rows => Groups.SelectMany(group => group.Rows);
 
+    private PythonLimitCheckViewModel? PythonCheck => Groups.Select(group => group.PythonCheck).OfType<PythonLimitCheckViewModel>().FirstOrDefault();
+
+    /// <summary>The window closed: a check still running is stopped.</summary>
+    public void Dispose() => PythonCheck?.Dispose();
+
     /// <summary>
     /// The limits as the window shows them. A value equal to the default is stored as "the default", not as a number:
     /// then it keeps following the computer (a bigger one later gets a bigger default).
@@ -75,6 +86,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         if (Groups is not null)
         {
             MemoryWarning = Edited.PythonMemoryWarning;
+            PythonCheck?.LimitsChanged();
         }
     }
 
@@ -107,11 +119,89 @@ public sealed partial class SettingsViewModel : ViewModelBase
 }
 
 /// <summary>One section of the window.</summary>
-public sealed class LimitGroupViewModel(string name, IReadOnlyList<LimitRowViewModel> rows)
+public sealed class LimitGroupViewModel(string name, IReadOnlyList<LimitRowViewModel> rows, PythonLimitCheckViewModel? pythonCheck = null)
 {
     public string Name { get; } = name;
 
     public IReadOnlyList<LimitRowViewModel> Rows { get; } = rows;
+
+    /// <summary>The Python section's check; null in the other sections.</summary>
+    public PythonLimitCheckViewModel? PythonCheck { get; } = pythonCheck;
+}
+
+/// <summary>
+/// "Check these limits": a Python process with the limits as the window shows them (not saved yet) and one ordinary
+/// call (<see cref="PythonLimitCheck"/>) - a few seconds, off the UI thread.
+/// </summary>
+public sealed partial class PythonLimitCheckViewModel : ObservableObject, IDisposable
+{
+    private readonly PythonRuntime _python;
+    private readonly Func<AppLimits> _limits;
+    private CancellationTokenSource? _running;
+
+    public PythonLimitCheckViewModel(PythonRuntime python, Func<AppLimits> limits)
+    {
+        _python = python;
+        _limits = limits;
+        NotReadyReason = python.NotReadyReason;
+    }
+
+    /// <summary>Why there is nothing to check (Python nodes not set up), or null.</summary>
+    public string? NotReadyReason { get; }
+
+    public bool IsReady => NotReadyReason is null;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CheckCommand))]
+    public partial bool IsChecking { get; set; }
+
+    /// <summary>The last check's result, or null.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasResult))]
+    public partial string? Result { get; set; }
+
+    [ObservableProperty]
+    public partial bool Passed { get; set; }
+
+    /// <summary>The result is of the limits it was run with: a changed limit marks it as old.</summary>
+    [ObservableProperty]
+    public partial bool IsOutdated { get; set; }
+
+    public bool HasResult => Result is not null;
+
+    /// <summary>A row changed: the last result no longer says anything about the limits shown.</summary>
+    public void LimitsChanged() => IsOutdated = Result is not null;
+
+    [RelayCommand(CanExecute = nameof(CanCheck))]
+    private async Task CheckAsync()
+    {
+        IsChecking = true;
+        Result = null;
+        IsOutdated = false;
+        using var running = _running = new CancellationTokenSource();
+        try
+        {
+            // Only the limits from the window; the sandbox and the guard stay as the runtime has them.
+            PythonWorkerOptions options = _limits().ApplyTo(_python.Options);
+            PythonLimitCheckResult result = await Task.Run(() => _python.CheckLimits(options, running.Token));
+            Passed = result.Passed;
+            Result = result.Summary;
+            AppLog.Info($"Python limits checked: {result.Summary}");
+        }
+        catch (OperationCanceledException)
+        {
+            // The window was closed: nobody reads the result.
+        }
+        finally
+        {
+            _running = null;
+            IsChecking = false;
+        }
+    }
+
+    private bool CanCheck() => IsReady && !IsChecking;
+
+    public void Dispose() => _running?.Cancel();
 }
 
 /// <summary>One limit: a number box with its range, the description, and a way back to the default.</summary>

@@ -131,16 +131,16 @@ public sealed class AppLimitsTests : IDisposable
     [Fact]
     public void TheStore_KeepsOnlyTheChoices_AndReadsThemBack()
     {
-        var store = new AppLimitsStore(_folder, Laptop);
+        var store = new AppLimitsStore(new SettingsFile(_folder), Laptop);
         int changes = 0;
         store.Changed += (_, _) => changes++;
 
         Assert.Null(store.Update(store.Current.With(AppLimits.PythonWorkers, 3).With(AppLimits.AutosaveSeconds, 60)));
 
         Assert.Equal(1, changes);
-        JsonObject file = JsonNode.Parse(File.ReadAllText(Path.Combine(_folder, AppLimitsStore.FileName)))!.AsObject();
-        Assert.Equal(["pythonWorkers", "autosaveSeconds"], file.Select(pair => pair.Key)); // the defaults are not written
-        var again = new AppLimitsStore(_folder, Laptop);
+        JsonObject file = JsonNode.Parse(File.ReadAllText(Path.Combine(_folder, SettingsFile.FileName)))!.AsObject();
+        Assert.Equal(["pythonWorkers", "autosaveSeconds"], file[AppLimitsStore.Section]!.AsObject().Select(pair => pair.Key)); // no defaults
+        var again = new AppLimitsStore(new SettingsFile(_folder), Laptop);
         Assert.Null(again.LoadProblem);
         Assert.Equal(3, again.Current[AppLimits.PythonWorkers]);
         Assert.Equal(60, again.Current[AppLimits.AutosaveSeconds]);
@@ -151,19 +151,57 @@ public sealed class AppLimitsTests : IDisposable
     public void TheStore_UsesWhatItCanOfAStrangeFile_AndTheDefaultsForABrokenOne()
     {
         Directory.CreateDirectory(_folder);
-        string file = Path.Combine(_folder, AppLimitsStore.FileName);
-        File.WriteAllText(file, """{ "pythonWorkers": 2, "pythonMemoryMB": "4096", "pythonTimeoutSeconds": 12.5, "autosaveSeconds": true, "futureLimit": 7 }""");
+        string file = Path.Combine(_folder, SettingsFile.FileName);
+        File.WriteAllText(file, """{ "Theme": "Dark", "Limits": { "pythonWorkers": 2, "pythonMemoryMB": "4096", "pythonTimeoutSeconds": 12.5, "autosaveSeconds": true, "futureLimit": 7 } }""");
 
-        var lenient = new AppLimitsStore(_folder, Laptop);
+        var lenient = new AppLimitsStore(new SettingsFile(_folder), Laptop);
 
         Assert.Null(lenient.LoadProblem);
         Assert.Equal(["pythonWorkers"], lenient.Current.Chosen.Keys);
 
         File.WriteAllText(file, "{ not json");
-        var broken = new AppLimitsStore(_folder, Laptop);
+        var broken = new AppLimitsStore(new SettingsFile(_folder), Laptop);
 
         Assert.Contains("could not be read", broken.LoadProblem);
         Assert.Empty(broken.Current.Chosen);
+    }
+
+    [Fact]
+    public void TheSettingsFile_KeepsTheOtherSections_WhenOneIsWritten()
+    {
+        Directory.CreateDirectory(_folder);
+        string path = Path.Combine(_folder, SettingsFile.FileName);
+        File.WriteAllText(path, """{ "Theme": "Dark" }"""); // the file as it was when it held only the theme
+        var file = new SettingsFile(_folder);
+        var store = new AppLimitsStore(file, Laptop);
+
+        Assert.Null(store.LoadProblem);
+        store.Update(store.Current.With(AppLimits.PythonWorkers, 3));
+        file.Write("Theme", JsonValue.Create("Light"));
+
+        JsonObject all = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.Equal("Light", all["Theme"]!.GetValue<string>());
+        Assert.Equal(3, all["Limits"]!["pythonWorkers"]!.GetValue<int>());
+
+        store.Update(store.Current.With(AppLimits.PythonWorkers, null)); // nothing chosen: the section goes
+        Assert.False(JsonNode.Parse(File.ReadAllText(path))!.AsObject().ContainsKey("Limits"));
+        Assert.Equal("Light", file.Read("Theme", out string? problem)!.GetValue<string>());
+        Assert.Null(problem);
+        Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    [Fact]
+    public void ABrokenSettingsFile_IsReplacedByTheNextWrite()
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, SettingsFile.FileName), "[1, 2");
+        var file = new SettingsFile(_folder);
+
+        Assert.Null(file.Read("Theme", out string? problem));
+        Assert.Contains("could not be read", problem);
+        file.Write("Theme", JsonValue.Create("Dark"));
+        Assert.Equal("Dark", file.Read("Theme", out problem)!.GetValue<string>());
+        Assert.Null(problem);
     }
 
     [Fact]
@@ -194,6 +232,64 @@ public sealed class AppLimitsTests : IDisposable
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => OnnxNetworks.MaxFiles = 0);
         Assert.True(OnnxNetworks.MaxFiles >= 1);
+    }
+
+    [PythonNodeFact]
+    public void TheCheck_WithTheDefaultLimits_Works_AndSaysHowMuchItUsed()
+    {
+        using var runtime = ReadyRuntime();
+
+        PythonLimitCheckResult result = runtime.CheckLimits(runtime.Options, CancellationToken.None);
+
+        Assert.True(result.Passed, result.Summary);
+        Assert.StartsWith("Works: Python started in", result.Summary);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.InRange(result.MemoryUsed!.Value, 50L * 1024 * 1024, runtime.Options.MemoryBytes); // the Job's peak
+            Assert.Contains($"of {runtime.Options.MemoryBytes / (1024 * 1024)} MB", result.Summary);
+        }
+    }
+
+    [PythonNodeFact]
+    public void TheCheck_FindsATimeLimitTooShort()
+    {
+        using var runtime = ReadyRuntime();
+
+        PythonLimitCheckResult result = runtime.CheckLimits(runtime.Options with { Timeout = TimeSpan.FromMilliseconds(1) }, CancellationToken.None);
+
+        Assert.False(result.Passed);
+        Assert.Contains("Raise the time limit", result.Summary);
+    }
+
+    [PythonNodeFact]
+    public void TheCheck_FindsAMemoryLimitTooLowForTheImage()
+    {
+        using var runtime = ReadyRuntime();
+
+        // Enough to start numpy, not for float copies of a 2000 x 2000 colour image (48 MB each).
+        PythonLimitCheckResult result = runtime.CheckLimits(runtime.Options with { MemoryBytes = 150L * 1024 * 1024 }, CancellationToken.None);
+
+        Assert.False(result.Passed);
+        Assert.Contains("raise the memory limit", result.Summary);
+    }
+
+    [Fact]
+    public void TheCheck_WithoutPython_SaysWhatIsMissing()
+    {
+        using var runtime = new PythonRuntime(_folder);
+
+        PythonLimitCheckResult result = runtime.CheckLimits(runtime.Options, CancellationToken.None);
+
+        Assert.False(result.Passed);
+        Assert.Equal(runtime.NotReadyReason, result.Summary);
+    }
+
+    private PythonRuntime ReadyRuntime()
+    {
+        var runtime = new PythonRuntime(_folder);
+        runtime.AcknowledgeRisks();
+        runtime.UseInterpreter(PythonEnvironment.NodeExecutable!);
+        return runtime;
     }
 
     [PythonNodeFact]

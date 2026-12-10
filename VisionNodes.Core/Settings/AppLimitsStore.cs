@@ -1,12 +1,11 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using VisionNodes.Core.IO;
 
 namespace VisionNodes.Core.Settings;
 
 /// <summary>
-/// The limits of Tools > Settings, kept in limits.json in the user's settings folder: one object, the user's values
-/// by <see cref="Limit.Key"/> - <c>{ "pythonMemoryMB": 4096 }</c>. A limit that is not in it has its default.
+/// The limits of Tools > Settings, kept in the "Limits" section of settings.json (<see cref="SettingsFile"/>): the
+/// user's values by <see cref="Limit.Key"/> - <c>"Limits": { "pythonMemoryMB": 4096 }</c>. A limit that is not in it
+/// has its default.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -14,27 +13,23 @@ namespace VisionNodes.Core.Settings;
 /// left out, the rest is used. A file that is not JSON at all means "the defaults" plus <see cref="LoadProblem"/> -
 /// the app must start whatever the file holds, and the defaults are safe.
 /// </para>
-/// <para>
-/// Writes go through a temporary file (one step, never half a file), like the Python settings. Thread-safe: the
-/// window changes it on the UI thread while evaluations read <see cref="Current"/> on others.
-/// </para>
+/// <para>Thread-safe: the window changes it on the UI thread while evaluations read <see cref="Current"/> on others.</para>
 /// </remarks>
 public sealed class AppLimitsStore
 {
-    public const string FileName = "limits.json";
+    /// <summary>The section of settings.json.</summary>
+    public const string Section = "Limits";
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-
-    private readonly string _file;
+    private readonly SettingsFile _file;
     private readonly object _gate = new();
     private volatile AppLimits _current;
 
-    /// <param name="folder">The per-user settings folder.</param>
+    /// <param name="file">The app's settings file (shared with the other settings).</param>
     /// <param name="workstation">The computer the ranges are for (<see cref="Workstation.Current"/> in the app).</param>
-    public AppLimitsStore(string folder, Workstation workstation)
+    public AppLimitsStore(SettingsFile file, Workstation workstation)
     {
-        _file = Path.Combine(folder, FileName);
-        _current = new AppLimits(workstation, Load(_file, out string? problem));
+        _file = file;
+        _current = new AppLimits(workstation, Load(file, out string? problem));
         LoadProblem = problem;
     }
 
@@ -59,62 +54,50 @@ public sealed class AppLimitsStore
         lock (_gate)
         {
             _current = limits;
+            // In the window's order, so the file reads like the window; an empty section is left out.
+            var values = new JsonObject();
+            foreach (Limit limit in AppLimits.All.Where(limits.IsChosen))
+            {
+                values[limit.Key] = limits.Chosen[limit.Key];
+            }
             try
             {
-                Save(_file, limits);
+                _file.Write(Section, values.Count > 0 ? values : null);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                problem = $"The settings could not be saved ({_file}): {ex.Message}. They apply until VisionNodes ends.";
+                problem = $"The settings could not be saved ({_file.FilePath}): {ex.Message}. They apply until VisionNodes ends.";
             }
         }
         Changed?.Invoke(this, EventArgs.Empty);
         return problem;
     }
 
-    private static Dictionary<string, int> Load(string file, out string? problem)
+    private static Dictionary<string, int> Load(SettingsFile file, out string? problem)
     {
-        problem = null;
         var chosen = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (!File.Exists(file))
+        JsonNode? section = file.Read(Section, out problem);
+        if (problem is not null)
         {
+            problem += " The default limits are used.";
             return chosen;
         }
-        try
+        if (section is not JsonObject values)
         {
-            if (JsonNode.Parse(FileRetry.Run(() => File.ReadAllText(file))) is not JsonObject values)
+            if (section is not null)
             {
-                problem = $"The settings ({file}) are not a JSON object; the defaults are used.";
-                return chosen;
+                problem = $"The limits in {file.FilePath} are not a JSON object; the defaults are used.";
             }
-            foreach ((string key, JsonNode? value) in values)
-            {
-                // Only whole numbers: "4096", 4096.5, true or an object are not a value of a limit (left out).
-                if (value is JsonValue number && number.TryGetValue(out int v))
-                {
-                    chosen[key] = v;
-                }
-            }
+            return chosen;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        foreach ((string key, JsonNode? value) in values)
         {
-            problem = $"The settings ({file}) could not be read: {ex.Message}. The defaults are used.";
-            chosen.Clear();
+            // Only whole numbers: "4096", 4096.5, true or an object are not a value of a limit (left out).
+            if (value is JsonValue number && number.TryGetValue(out int v))
+            {
+                chosen[key] = v;
+            }
         }
         return chosen;
-    }
-
-    private static void Save(string file, AppLimits limits)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        // In the window's order, so the file reads like the window.
-        var values = new JsonObject();
-        foreach (Limit limit in AppLimits.All.Where(limits.IsChosen))
-        {
-            values[limit.Key] = limits.Chosen[limit.Key];
-        }
-        string temporary = file + ".tmp";
-        File.WriteAllText(temporary, values.ToJsonString(Json));
-        FileRetry.Run(() => File.Move(temporary, file, overwrite: true));
     }
 }

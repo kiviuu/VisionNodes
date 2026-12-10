@@ -54,6 +54,29 @@ internal sealed class WindowsJob : IDisposable
     /// <summary>The job's handle: given to CreateProcess, so the worker is in the job from its first instruction.</summary>
     public IntPtr Handle => _handle;
 
+    /// <summary>
+    /// The most memory the worker has used so far (its commit, what the memory limit counts), or null when Windows does
+    /// not say. Tools > Settings shows it after a test call: how close the limit is.
+    /// </summary>
+    public long? PeakProcessMemory
+    {
+        get
+        {
+            int size = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                return QueryInformationJobObject(_handle, JobObjectExtendedLimitInformation, buffer, (uint)size, IntPtr.Zero)
+                    ? (long)(ulong)Marshal.PtrToStructure<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>(buffer).PeakProcessMemoryUsed
+                    : null;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+    }
+
     /// <summary>Closing the handle kills every process in the job (KILL_ON_JOB_CLOSE).</summary>
     public void Dispose() => CloseHandle(_handle);
 
@@ -100,6 +123,9 @@ internal sealed class WindowsJob : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length, IntPtr returnLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);

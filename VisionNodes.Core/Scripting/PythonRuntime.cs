@@ -240,6 +240,26 @@ public sealed class PythonRuntime : IDisposable
         }
     }
 
+    /// <summary>
+    /// Tools > Settings, "Check": one process with <paramref name="options"/> (the limits not saved yet) and one ordinary
+    /// call - see <see cref="PythonLimitCheck"/>. Not ready (no interpreter, notice not confirmed): a failed result saying why.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public PythonLimitCheckResult CheckLimits(PythonWorkerOptions options, CancellationToken cancellationToken)
+    {
+        PythonInterpreter? interpreter;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (NotReadyReason is { } reason)
+            {
+                return new PythonLimitCheckResult(false, reason);
+            }
+            interpreter = Interpreter!;
+        }
+        return PythonLimitCheck.Run(interpreter, options, cancellationToken);
+    }
+
     /// <summary>Workers started with the old isolation must not serve another call.</summary>
     private void SandboxChanged()
     {

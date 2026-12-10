@@ -128,7 +128,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Independent branches computed in parallel
 * [x] Evaluation in the background, cancelled when a newer change arrives
 * [x] Profile tab: per-node time, threads, memory and history of the last runs
-* [x] Settings (Tools > Settings): the limits in one place - nodes and images computed at once, ONNX models kept loaded, Python processes with their memory, time, result and temporary file limits, sweep size, autosave - with ranges that follow the computer (processors, memory, free disk); defaults grow with a bigger computer
+* [x] Settings (Tools > Settings): the limits in one place - nodes and images computed at once, ONNX models kept loaded, Python processes with their memory, time, result and temporary file limits (with a check that tries them on a real image before saving), sweep size, autosave - with ranges that follow the computer (processors, memory, free disk); defaults grow with a bigger computer; kept with the theme in one settings file
 
 <p align="center">
   <img src="examples/nuclei/nuclei-docs-images/profile.png" width="75%"
