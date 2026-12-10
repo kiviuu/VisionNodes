@@ -411,8 +411,42 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     private static string FormatNumber(double value) =>
         value == Math.Floor(value) && Math.Abs(value) < 1e15 ? value.ToString("N0") : value.ToString("0.##");
 
-    // An Avalonia Bitmap holds native (Skia) memory: dispose the replaced one.
-    partial void OnThumbnailChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
+    /// <summary>
+    /// Undo / redo rebuilt the canvas: until the next evaluation arrives, this node shows what the previous ViewModel
+    /// of the same node showed (thumbnail, status, numbers, time) instead of an empty box. The bitmap is MOVED, not
+    /// copied: the previous ViewModel gives it up, so disposing that one does not free it.
+    /// </summary>
+    public void TakeDisplayFrom(NodeViewModel previous)
+    {
+        Bitmap? thumbnail = previous.Thumbnail;
+        previous._handingOver = true;
+        try
+        {
+            previous.Thumbnail = null; // not disposed: handed over (OnThumbnailChanged)
+        }
+        finally
+        {
+            previous._handingOver = false;
+        }
+        Thumbnail = thumbnail;
+        Status = previous.Status;
+        Message = previous.Message;
+        Values = previous.Values;
+        DurationText = previous.DurationText;
+        IsSlow = previous.IsSlow;
+    }
+
+    // True only inside TakeDisplayFrom: the thumbnail is leaving to another ViewModel, not being thrown away.
+    private bool _handingOver;
+
+    // An Avalonia Bitmap holds native (Skia) memory: dispose the replaced one - unless it was handed over.
+    partial void OnThumbnailChanged(Bitmap? oldValue, Bitmap? newValue)
+    {
+        if (!_handingOver)
+        {
+            oldValue?.Dispose();
+        }
+    }
 
     public void Dispose() => Thumbnail = null; // goes through OnThumbnailChanged
 }

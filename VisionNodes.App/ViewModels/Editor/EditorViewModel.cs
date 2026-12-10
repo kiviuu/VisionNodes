@@ -558,8 +558,11 @@ public partial class EditorViewModel : ViewModelBase
         // too: undo inside a group stays inside it (as long as the group still exists in the restored state).
         HashSet<Guid> selected = SelectedItems.Select(IdOf).ToHashSet();
         GraphDocument document = JsonSerializer.Deserialize<GraphDocument>(snapshot, GraphJsonOptions.Instance)!;
-        ReplaceGraph(GraphSerializer.FromDocument(document, _registry, projectDirectory: null), selectIds: selected,
-            path: _path.Select(group => group.Id).ToList());
+        GraphLoadResult restored = GraphSerializer.FromDocument(document, _registry, projectDirectory: null);
+        // The snapshot is a whole new graph: without this, every node would be new to the cache and the whole graph
+        // would be computed again. Nodes the undo did not change keep their version - and their cached results.
+        GraphSerializer.KeepUnchangedVersions(restored.Graph, _rootGraph, _registry);
+        ReplaceGraph(restored, selectIds: selected, path: _path.Select(group => group.Id).ToList(), keepDisplay: true);
     }
 
     // ---- adding nodes ----
@@ -1089,8 +1092,13 @@ public partial class EditorViewModel : ViewModelBase
     /// Ids of the groups to open, from the outermost (undo inside a group stays there). Missing groups end the
     /// path early; null = the main graph.
     /// </param>
+    /// <param name="keepDisplay">
+    /// Undo / redo: the new ViewModels show the old ones' thumbnails and numbers until the next evaluation arrives,
+    /// instead of every node going blank for a moment. Not for opening a project: the same ids there may hold
+    /// something else.
+    /// </param>
     private void ReplaceGraph(GraphLoadResult loaded, List<string>? warnings = null, IReadOnlySet<Guid>? selectIds = null,
-        IReadOnlyList<Guid>? path = null)
+        IReadOnlyList<Guid>? path = null, bool keepDisplay = false)
     {
         _rootGraph = loaded.Graph;
         // The layout of EVERY level - the canvas shows one of them at a time (EditorViewModel.Groups.cs).
@@ -1106,9 +1114,14 @@ public partial class EditorViewModel : ViewModelBase
             _outputNode.Dispose();
         }
         NodePosition p = _positions.GetValueOrDefault(output.Id);
+        NodeViewModel? previousOutput = _outputNode;
         _outputNode = CreateNodeViewModel(output, new Point(p.X, p.Y));
+        if (keepDisplay && previousOutput?.Node.Id == output.Id)
+        {
+            _outputNode.TakeDisplayFrom(previousOutput); // the old one is disposed below or by ShowLevel
+        }
 
-        ShowLevel(ResolvePath(path), selectIds, storeCurrent: false);
+        ShowLevel(ResolvePath(path), selectIds, storeCurrent: false, keepDisplay);
     }
 
     /// <summary>
