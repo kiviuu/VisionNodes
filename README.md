@@ -103,6 +103,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Projects saved as JSON (`.vnproj`), with paths relative to the project file
 * [x] Recent projects
 * [x] Autosave of unsaved changes (a backup copy every 30 s) and recovery after an unexpected end
+* [x] Projects that read files from other computers (`\\server\share`) ask before they are opened (Windows would sign in there automatically) - or open without those files
 * [x] Built-in templates (sharpening, saliency, fire candidates, object measurement, denoising comparison)
 * [x] Own templates: save a selection, insert, rename, replace, delete
 

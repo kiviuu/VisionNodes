@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using VisionNodes.Core.Serialization;
 
 namespace VisionNodes.App.Services;
 
@@ -30,4 +32,10 @@ public interface IMessageDialogService
     /// <param name="projectPath">The project the changes belong to; null for one that was never saved.</param>
     /// <param name="savedAt">When the backup was written (UTC).</param>
     Task<RecoveryChoice> AskRecoverAsync(string? projectPath, DateTime savedAt);
+
+    /// <summary>
+    /// A project reads files from other computers: may it? True = use them; false (the default, also Escape and the
+    /// window's X) = open the project without them.
+    /// </summary>
+    Task<bool> AskAllowNetworkPathsAsync(string projectName, IReadOnlyList<NetworkPathUse> uses);
 }
