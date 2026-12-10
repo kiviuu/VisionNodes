@@ -230,6 +230,46 @@ public static class GraphSerializer
         public Dictionary<Guid, IReadOnlyList<FrameDocument>> GroupFrames { get; } = new();
     }
 
+    /// <summary>
+    /// After an undo / redo, which rebuilds the whole graph from a snapshot: every node that is the same as before -
+    /// same id, type, parameters and bypass - keeps its old <see cref="Node.Version"/>, so the evaluation cache still
+    /// recognises its results and only what the undo really changed (and what lies below it) is computed again.
+    /// </summary>
+    /// <remarks>
+    /// Safe because the cache checks more than the version: an entry is valid only while every input is wired to the
+    /// same output, holding the same result. A changed wire or an upstream parameter still recomputes the nodes below.
+    /// State that is not in the file (a Ground truth's current image) is set again through SetParameter before the
+    /// next evaluation, which gives that node a new version anyway.
+    /// </remarks>
+    /// <returns>How many nodes kept their version.</returns>
+    public static int KeepUnchangedVersions(Graph restored, Graph previous, NodeRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(restored);
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(registry);
+
+        // Groups included: their content is evaluated node by node (the graph is flattened), so it is compared so too.
+        Dictionary<Guid, Node> before = GraphWalk.AllNodes(previous).ToDictionary(node => node.Id);
+        int kept = 0;
+        foreach (Node node in GraphWalk.AllNodes(restored))
+        {
+            if (!before.TryGetValue(node.Id, out Node? old) || old.GetType() != node.GetType() || old.IsBypassed != node.IsBypassed)
+            {
+                continue;
+            }
+            // The parameters as the file has them: the same JSON = the same node (paths absolute: no project folder).
+            NodeDescriptor descriptor = registry.GetDescriptor(node);
+            if (CaptureState(node, descriptor, projectDirectory: null).GetRawText()
+                != CaptureState(old, descriptor, projectDirectory: null).GetRawText())
+            {
+                continue;
+            }
+            node.TakeVersionOf(old);
+            kept++;
+        }
+        return kept;
+    }
+
     private static JsonElement CaptureState(Node node, NodeDescriptor descriptor, string? projectDirectory)
     {
         var state = new Dictionary<string, object?>();

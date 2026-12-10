@@ -67,6 +67,12 @@ public abstract class Node
     public void Invalidate() => Version = NextVersion();
 
     /// <summary>
+    /// Takes over the version of <paramref name="previous"/> - the same node before an undo / redo rebuilt the graph,
+    /// with the same parameters - so the cache recognises its results (see GraphSerializer.KeepUnchangedVersions).
+    /// </summary>
+    internal void TakeVersionOf(Node previous) => Version = previous.Version;
+
+    /// <summary>
     /// Bypassed ("muted"): the node does not compute; each output passes on the data of one of its inputs
     /// unchanged (see <see cref="GetBypassInput"/>), outputs without such an input carry nothing.
     /// </summary>

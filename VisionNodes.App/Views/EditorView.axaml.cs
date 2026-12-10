@@ -320,7 +320,7 @@ public partial class EditorView : UserControl
             case FrameViewModel frame:
                 _menuFrame = frame;
                 editor.PrepareContextMenu(frame); // Copy / Cut / Duplicate act on the selection
-                if (Resources["FrameContextMenu"] is ContextMenu frameMenu)
+                if (Resources[frame is CommentViewModel ? "CommentContextMenu" : "FrameContextMenu"] is ContextMenu frameMenu)
                 {
                     frameMenu.DataContext = editor;
                     frameMenu.Open(Editor);
@@ -450,11 +450,13 @@ public partial class EditorView : UserControl
         if (_measuredEditor is not null)
         {
             _measuredEditor.MeasureNodes = null;
+            _measuredEditor.NewCommentRequested = null;
         }
         _measuredEditor = DataContext as EditorViewModel;
         if (_measuredEditor is not null)
         {
             _measuredEditor.MeasureNodes = NodeRects;
+            _measuredEditor.NewCommentRequested = comment => _ = EditCommentAsync(comment, isNew: true);
         }
     }
 
@@ -594,7 +596,7 @@ public partial class EditorView : UserControl
     {
         if (_menuFrame is { } frame)
         {
-            _ = EditFrameAsync(frame);
+            _ = EditFrameAsync(frame); // a comment gets the comment dialog there
         }
     }
 
@@ -616,6 +618,11 @@ public partial class EditorView : UserControl
         {
             return;
         }
+        if (frame is CommentViewModel comment)
+        {
+            await EditCommentAsync(comment, isNew: false);
+            return;
+        }
         try
         {
             var dialog = new FrameEditDialog(frame.Title, frame.Text, frame.Color);
@@ -628,6 +635,37 @@ public partial class EditorView : UserControl
         {
             // ShowDialog refuses when the owner is closing or hidden; nothing was changed then.
             editor.StatusText = $"Cannot edit the frame: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// The comment dialog - for a new comment (canvas menu "Add comment...": OK adds it, Cancel adds nothing) or an
+    /// existing one (double-click, its menu). The change goes through the ViewModel: one undo step.
+    /// </summary>
+    private async Task EditCommentAsync(CommentViewModel comment, bool isNew)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner || DataContext is not EditorViewModel editor)
+        {
+            return;
+        }
+        try
+        {
+            var dialog = new CommentEditDialog(comment.Kind, comment.Title, comment.Text, isNew);
+            if (await dialog.ShowDialog<CommentEdit?>(owner) is { } edit)
+            {
+                if (isNew)
+                {
+                    editor.AddComment(comment, edit.Kind, edit.Title, edit.Text);
+                }
+                else
+                {
+                    editor.EditComment(comment, edit.Kind, edit.Title, edit.Text);
+                }
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            editor.StatusText = $"Cannot edit the comment: {ex.Message}";
         }
     }
 

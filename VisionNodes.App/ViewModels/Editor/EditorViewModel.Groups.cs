@@ -76,7 +76,8 @@ public partial class EditorViewModel
     /// thumbnails come back with the refresh that follows.
     /// </summary>
     /// <param name="storeCurrent">Remember the positions of the level shown so far (false when it is gone anyway).</param>
-    private void ShowLevel(IReadOnlyList<GroupNode> path, IReadOnlySet<Guid>? selectIds, bool storeCurrent)
+    /// <param name="keepDisplay">Undo / redo: see ReplaceGraph - a node of the new level shows what its old ViewModel did.</param>
+    private void ShowLevel(IReadOnlyList<GroupNode> path, IReadOnlySet<Guid>? selectIds, bool storeCurrent, bool keepDisplay = false)
     {
         bool levelChanges = !path.Select(g => g.Id).SequenceEqual(_path.Select(g => g.Id));
         if (storeCurrent)
@@ -88,10 +89,8 @@ public partial class EditorViewModel
             _viewports[LevelKey] = (ViewportLocation, ViewportZoom);
         }
 
-        foreach (NodeViewModel node in Nodes.Where(n => n != _outputNode))
-        {
-            node.Dispose(); // thumbnails hold native memory
-        }
+        // Disposed only after the new ViewModels are built: with keepDisplay they first hand their thumbnails over.
+        List<NodeViewModel> previous = Nodes.Where(n => n != _outputNode).ToList();
         SelectedItems.Clear();
         Connections.Clear();
         CanvasItems.Clear();
@@ -118,13 +117,21 @@ public partial class EditorViewModel
                 CanvasItems.Add(CreateNodeViewModel(node, location));
             }
         }
+        Dictionary<Guid, NodeViewModel> shown = Nodes.ToDictionary(n => n.Node.Id);
+        foreach (NodeViewModel old in previous)
+        {
+            if (keepDisplay && shown.TryGetValue(old.Node.Id, out NodeViewModel? replacement) && replacement != _outputNode)
+            {
+                replacement.TakeDisplayFrom(old);
+            }
+            old.Dispose(); // thumbnails hold native memory (a handed-over one is not the old ViewModel's any more)
+        }
 
         // Wires: find the two connector ViewModels for each Core connection.
-        Dictionary<Guid, NodeViewModel> byId = Nodes.ToDictionary(n => n.Node.Id);
         foreach (Connection connection in _graph.Connections)
         {
-            ConnectorViewModel source = byId[connection.SourceNodeId].Outputs.First(c => c.Port.Id == connection.SourcePortId);
-            ConnectorViewModel target = byId[connection.TargetNodeId].Inputs.First(c => c.Port.Id == connection.TargetPortId);
+            ConnectorViewModel source = shown[connection.SourceNodeId].Outputs.First(c => c.Port.Id == connection.SourcePortId);
+            ConnectorViewModel target = shown[connection.TargetNodeId].Inputs.First(c => c.Port.Id == connection.TargetPortId);
             Connections.Add(new ConnectionViewModel(source, target, connection));
         }
         RefreshConnectors();
@@ -349,11 +356,7 @@ public partial class EditorViewModel
                     _positions[node.Id] = new NodePosition(p.X + dx, p.Y + dy);
                     moved.Add(node.Id);
                 }
-                _frames[LevelKey] = FramesOf(LevelKey).Concat(innerFrames.Select(f => new FrameDocument
-                {
-                    Id = f.Id, Title = f.Title, Text = f.Text, Color = f.Color,
-                    X = f.X + dx, Y = f.Y + dy, Width = f.Width, Height = f.Height
-                })).ToList();
+                _frames[LevelKey] = FramesOf(LevelKey).Concat(innerFrames.Select(f => f with { X = f.X + dx, Y = f.Y + dy })).ToList();
                 _frames.Remove(group.Id);
             }
             ShowLevel(_path, selectIds: moved, storeCurrent: false);

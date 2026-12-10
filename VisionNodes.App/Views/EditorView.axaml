@@ -158,6 +158,16 @@
             <Separator />
             <MenuItem Header="Delete frame (keep the nodes)" Click="OnDeleteFrameClick" />
         </ContextMenu>
+        <!-- Right-click menu for COMMENTS: no "with its nodes" - a comment holds none. -->
+        <ContextMenu x:Key="CommentContextMenu" x:DataType="editor:EditorViewModel">
+            <MenuItem Header="Edit comment..." Click="OnEditFrameClick" />
+            <Separator />
+            <MenuItem Header="Copy" Command="{Binding CopySelectionCommand}" InputGesture="Ctrl+C" />
+            <MenuItem Header="Cut" Command="{Binding CutSelectionCommand}" InputGesture="Ctrl+X" />
+            <MenuItem Header="Duplicate" Command="{Binding DuplicateSelectionCommand}" InputGesture="Ctrl+D" />
+            <Separator />
+            <MenuItem Header="Delete comment" Click="OnDeleteFrameClick" />
+        </ContextMenu>
     </UserControl.Resources>
 
     <UserControl.Styles>
@@ -429,6 +439,29 @@
               node inside the box (hold Shift to move the frame alone). ActualSize is two-way: the corner
               thumb resizes it, and the size comes back from the ViewModel after undo or opening a file.
             -->
+            <!--
+              A COMMENT - matched before the frame template below (a CommentViewModel is a FrameViewModel too, and
+              Avalonia uses the first DataTemplate whose type fits). No GroupingNode: a comment moves alone, like a
+              node, and holds nothing. Square corners and the whole note in its kind's colour, so it never looks like
+              a node; the tooltip says when it was added.
+            -->
+            <DataTemplate DataType="editor:CommentViewModel">
+                <Border Width="{Binding Size.Width}" BorderBrush="{Binding HeaderBrush}" BorderThickness="1"
+                        Background="{Binding BodyBrush}" CornerRadius="0" ToolTip.Tip="{Binding CreatedText}">
+                    <StackPanel>
+                        <Border Background="{Binding HeaderBrush}" Padding="8,4">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding Icon}" FontWeight="Bold" Foreground="White"
+                                           Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="White"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="8,6,8,8" IsVisible="{Binding HasText}" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+
             <DataTemplate DataType="editor:FrameViewModel">
                 <nodes:GroupingNode Header="{Binding Title}" HeaderBrush="{Binding HeaderBrush}"
                                     Background="{Binding BodyBrush}"
@@ -580,6 +613,9 @@
                 </Style>
             </nodify:Minimap.Styles>
             <nodify:Minimap.DataTemplates>
+                <DataTemplate DataType="editor:CommentViewModel">
+                    <Border Width="{Binding Size.Width}" Height="60" Background="{Binding HeaderBrush}" />
+                </DataTemplate>
                 <DataTemplate DataType="editor:FrameViewModel">
                     <Border Width="{Binding Size.Width}" Height="{Binding Size.Height}" Background="#28808080" CornerRadius="6" />
                 </DataTemplate>

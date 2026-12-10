@@ -27,8 +27,9 @@ public enum FrameColor
 /// <remarks>
 /// Pure editor data: the Core graph knows nothing about frames. They are saved in the project file
 /// (GraphDocument.Frames) and take part in undo/redo, because the history stores whole documents.
+/// Not sealed: a <see cref="CommentViewModel"/> is a frame too, so it is saved, copied, deleted and undone the same way.
 /// </remarks>
-public sealed partial class FrameViewModel : CanvasItemViewModel
+public partial class FrameViewModel : CanvasItemViewModel
 {
     public FrameViewModel(Guid id, ICommand resizedCommand)
     {
@@ -65,15 +66,15 @@ public sealed partial class FrameViewModel : CanvasItemViewModel
     /// Is the point (a node's top-left corner) inside the frame? The same rule Nodify uses to decide what
     /// moves with a frame is not available to us; the corner is a good, predictable stand-in.
     /// </summary>
-    public bool Contains(Point point) => new Rect(Location, Size).Contains(point);
+    public virtual bool Contains(Point point) => new Rect(Location, Size).Contains(point);
 
     /// <summary>Frames lie under the nodes (NodeViewModel uses 1).</summary>
     public override int ZIndex => 0;
 
     // The same colour twice: a stronger header and a faint body, so the nodes on top stay readable.
-    public IBrush HeaderBrush => new SolidColorBrush(BaseColor(Color), 0.55);
+    public virtual IBrush HeaderBrush => new SolidColorBrush(BaseColor(Color), 0.55);
 
-    public IBrush BodyBrush => new SolidColorBrush(BaseColor(Color), 0.12);
+    public virtual IBrush BodyBrush => new SolidColorBrush(BaseColor(Color), 0.12);
 
     private static Color BaseColor(FrameColor color) => color switch
     {
@@ -86,7 +87,7 @@ public sealed partial class FrameViewModel : CanvasItemViewModel
         _ => Avalonia.Media.Color.Parse("#808080")
     };
 
-    public FrameDocument ToDocument() => new()
+    public virtual FrameDocument ToDocument() => new()
     {
         Id = Id,
         Title = Title,
@@ -98,7 +99,11 @@ public sealed partial class FrameViewModel : CanvasItemViewModel
         Height = Size.Height
     };
 
+    /// <summary>A frame - or a comment, when the document has a kind.</summary>
     public static FrameViewModel FromDocument(FrameDocument document, ICommand resizedCommand) =>
+        document.Kind is not null ? CommentViewModel.FromCommentDocument(document, resizedCommand) : FrameFromDocument(document, resizedCommand);
+
+    private static FrameViewModel FrameFromDocument(FrameDocument document, ICommand resizedCommand) =>
         new(document.Id, resizedCommand)
         {
             Title = document.Title ?? "",

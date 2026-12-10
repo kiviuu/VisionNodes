@@ -16,6 +16,8 @@ The true objects of the image the pipeline is working on, read from a folder of 
 ## Which image?
 The node follows the graph's source: in the editor the image it shows (an Image folder's **Preview #**, a Video's **Preview frame**, or a single Load image), in a batch run or a sweep the image being processed. With no source - or several - it says so.
 
+To try a second pipeline on the same images, do not copy the Image folder: wire the second pipeline from the SAME Image folder (an output can feed any number of inputs). Two sources leave the node - and a batch run - unable to tell which image is meant.
+
 ## Tips
 - Files are read as stored: 16-bit label maps and colour-coded masks keep their values (a colour is one value: blue + 256 green + 65536 red; transparency is ignored).
 - In the exported Python script the objects are a parameter of `pipeline()` (`truth`); the command line reads them for every image from `--truth`, named the same way.

@@ -1,4 +1,7 @@
 using System.Text.Json;
+using OpenCvSharp;
+using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
 using VisionNodes.Core.Nodes.Color;
 using VisionNodes.Core.Nodes.Conversion;
@@ -93,6 +96,48 @@ public sealed class GraphSerializerTests : IDisposable
     }
 
     [Fact]
+    public async Task Comments_RoundTripThroughTheFile_AndFramesStayAsTheyWere()
+    {
+        var (graph, _, _) = BuildPipeline();
+        var created = new DateTimeOffset(2026, 12, 10, 17, 42, 0, TimeSpan.Zero);
+        var comment = new FrameDocument
+        {
+            Id = Guid.NewGuid(), Title = "Check the threshold", Text = "Too low on dark images",
+            Kind = "Warning", Created = created, X = 5, Y = 6, Width = 240, Height = 80
+        };
+        var frame = new FrameDocument { Id = Guid.NewGuid(), Title = "Stage", Color = "Blue", Width = 300, Height = 200 };
+        string projectFile = Path.Combine(_projectDirectory, "comments.vnproj");
+
+        await GraphDocumentFile.SaveAsync(projectFile,
+            GraphSerializer.ToDocument(graph, _registry, _projectDirectory, frames: [comment, frame]));
+        GraphLoadResult result = GraphSerializer.FromDocument(await GraphDocumentFile.LoadAsync(projectFile), _registry, _projectDirectory);
+
+        Assert.Equal(comment, result.Frames[0]); // a record: every field, the kind and the time included
+        Assert.Equal((null, null), (result.Frames[1].Kind, result.Frames[1].Created));
+        // A frame writes neither: files with frames only look exactly as before.
+        string json = await File.ReadAllTextAsync(projectFile);
+        Assert.Equal(1, json.Split("\"kind\"").Length - 1);
+        Assert.Equal(1, json.Split("\"created\"").Length - 1);
+    }
+
+    [Fact]
+    public void CopiedComment_KeepsItsKindAndTime()
+    {
+        var comment = new FrameDocument
+        {
+            Id = Guid.NewGuid(), Title = "Todo", Kind = "Todo", Created = DateTimeOffset.UnixEpoch, Width = 240, Height = 80
+        };
+        var document = new GraphDocument { Frames = [comment] };
+
+        GraphDocument pasted = GraphFragments.WithNewIds(
+            GraphFragments.Extract(document, new HashSet<Guid>(), new HashSet<Guid> { comment.Id }), 30, 40);
+
+        FrameDocument copy = Assert.Single(pasted.Frames);
+        Assert.NotEqual(comment.Id, copy.Id);
+        Assert.Equal(comment with { Id = copy.Id, X = 30, Y = 40 }, copy);
+    }
+
+    [Fact]
     public void FileWithoutFrames_LoadsWithNone()
     {
         // A project saved before frames existed has no "frames" property at all.
@@ -172,6 +217,41 @@ public sealed class GraphSerializerTests : IDisposable
         GraphDocument pasted = GraphFragments.WithNewIds(GraphFragments.Extract(document, new HashSet<Guid> { chosen.Id }), 10, 10);
 
         Assert.Equal("c3", pasted.Nodes.Single().Preview);
+    }
+
+    [Fact]
+    public async Task Undo_KeepsTheCacheOfUnchangedNodes_AndRecomputesWhatChanged()
+    {
+        var (graph, load, blur) = BuildPipeline();
+        Directory.CreateDirectory(Path.GetDirectoryName(load.FilePath)!);
+        using (var image = new Mat(40, 60, MatType.CV_8UC3, Scalar.All(90)))
+        {
+            ImageFile.Save(image, load.FilePath!);
+        }
+        await using var session = new EvaluationSession();
+        using (EvaluationReport first = (await session.EvaluateAsync(graph))!)
+        {
+            Assert.Equal(3, first.Stats.Computed);
+        }
+        GraphDocument snapshot = GraphSerializer.ToDocument(graph, _registry, projectDirectory: null);
+
+        // An undo restores the graph from its snapshot - here one where the blur's sigma differs.
+        GraphLoadResult restored = GraphSerializer.FromDocument(snapshot, _registry, projectDirectory: null);
+        ((GaussianBlurNode)restored.Graph.FindNode(blur.Id)!).Sigma = 1;
+        int kept = GraphSerializer.KeepUnchangedVersions(restored.Graph, graph, _registry);
+
+        Assert.Equal(2, kept); // Load and Grayscale; not the blur
+        using (EvaluationReport afterUndo = (await session.EvaluateAsync(restored.Graph))!)
+        {
+            Assert.Equal(new EvaluationStats(Computed: 1, Reused: 2), afterUndo.Stats);
+        }
+
+        // Without it every node of a restored graph is new to the cache: all of it is computed again.
+        GraphLoadResult plain = GraphSerializer.FromDocument(snapshot, _registry, projectDirectory: null);
+        using (EvaluationReport again = (await session.EvaluateAsync(plain.Graph))!)
+        {
+            Assert.Equal(3, again.Stats.Computed);
+        }
     }
 
     [Fact]

@@ -30,8 +30,15 @@ public sealed class GraphDocument
     public List<FrameDocument> Frames { get; init; } = new();
 }
 
-/// <summary>A frame on the canvas: a coloured rectangle with a title and an optional comment.</summary>
-public sealed class FrameDocument
+/// <summary>
+/// A frame on the canvas: a coloured rectangle with a title and an optional comment - or, with a
+/// <see cref="Kind"/>, a comment note (Info, Todo, Warning...). Both are pure editor data: the graph never reads them.
+/// </summary>
+/// <remarks>
+/// A record: copies are made with "with { X = ... }", which keeps every other field - also the ones added later
+/// (a copy that lists the fields one by one silently dropped a new one).
+/// </remarks>
+public sealed record FrameDocument
 {
     public Guid Id { get; init; }
 
@@ -50,6 +57,17 @@ public sealed class FrameDocument
     public double Width { get; init; }
 
     public double Height { get; init; }
+
+    /// <summary>
+    /// A comment instead of a frame: its kind's NAME ("Info", "Warning"...), interpreted by the editor (an unknown name
+    /// is shown as Info). Null = a frame - left out of the file, so frames look exactly as before.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Kind { get; init; }
+
+    /// <summary>Comments: when it was added (UTC in the file, shown in local time). Null for frames.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Created { get; init; }
 }
 
 public sealed class NodeDocument

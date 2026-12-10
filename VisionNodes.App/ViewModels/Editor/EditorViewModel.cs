@@ -558,8 +558,11 @@ public partial class EditorViewModel : ViewModelBase
         // too: undo inside a group stays inside it (as long as the group still exists in the restored state).
         HashSet<Guid> selected = SelectedItems.Select(IdOf).ToHashSet();
         GraphDocument document = JsonSerializer.Deserialize<GraphDocument>(snapshot, GraphJsonOptions.Instance)!;
-        ReplaceGraph(GraphSerializer.FromDocument(document, _registry, projectDirectory: null), selectIds: selected,
-            path: _path.Select(group => group.Id).ToList());
+        GraphLoadResult restored = GraphSerializer.FromDocument(document, _registry, projectDirectory: null);
+        // The snapshot is a whole new graph: without this, every node would be new to the cache and the whole graph
+        // would be computed again. Nodes the undo did not change keep their version - and their cached results.
+        GraphSerializer.KeepUnchangedVersions(restored.Graph, _rootGraph, _registry);
+        ReplaceGraph(restored, selectIds: selected, path: _path.Select(group => group.Id).ToList(), keepDisplay: true);
     }
 
     // ---- adding nodes ----
@@ -830,6 +833,8 @@ public partial class EditorViewModel : ViewModelBase
             new MenuItemViewModel("Arrange nodes  (Ctrl+L)", command: ArrangeNodesCommand,
                 toolTip: "Lays out the selected nodes - or all of them when fewer than two are selected - in columns along the data flow"),
             new MenuItemViewModel("Add frame (around the selected nodes)", command: AddFrameCommand),
+            new MenuItemViewModel("Add comment...", command: NewCommentCommand,
+                toolTip: "A note on the canvas - Info, Todo, Warning, Important, Success or Wrong; it computes nothing"),
             new MenuItemViewModel("Paste", command: PasteAtMenuLocationCommand),
             new MenuItemViewModel("Insert template", BuildTemplateItems(InsertTemplateAtMenuLocationCommand)),
             new MenuItemViewModel("Export to Python...  (Ctrl+Shift+E)", command: ExportPythonCommand,
@@ -1044,9 +1049,50 @@ public partial class EditorViewModel : ViewModelBase
         frame.Color = color;
     });
 
-    /// <summary>Frame context menu: removes the frame but keeps the nodes inside it.</summary>
+    // ---- comments (a kind of frame: CommentViewModel) ----
+
+    /// <summary>
+    /// Opens the comment dialog for a new comment - set by the view, which owns the dialogs. OK there adds it
+    /// (<see cref="AddComment"/>); Cancel leaves the canvas as it was.
+    /// </summary>
+    public Action<CommentViewModel>? NewCommentRequested { get; set; }
+
+    /// <summary>Canvas menu "Add comment...": a new comment where the user right-clicked, filled in by the dialog.</summary>
     [RelayCommand]
-    private void DeleteFrame(FrameViewModel frame) => Edit("Delete frame", () =>
+    private void NewComment()
+    {
+        var comment = new CommentViewModel(Guid.NewGuid(), FrameResizedCommand, DateTimeOffset.UtcNow) { Location = MenuLocation };
+        if (NewCommentRequested is { } ask)
+        {
+            ask(comment);
+        }
+        else
+        {
+            AddComment(comment, comment.Kind, comment.Title, comment.Text); // no view (tests): add it as it is
+        }
+    }
+
+    /// <summary>The dialog's OK for a new comment: one undo step.</summary>
+    public void AddComment(CommentViewModel comment, CommentKind kind, string title, string text) => Edit("Add comment", () =>
+    {
+        comment.Kind = kind;
+        comment.Title = title;
+        comment.Text = text;
+        // With the frames, before the first node: drawn over the frames that are already there, under the nodes.
+        CanvasItems.Insert(CanvasItems.TakeWhile(item => item is FrameViewModel).Count(), comment);
+    });
+
+    /// <summary>Kind, title and text from the dialog (double-click or the comment's menu).</summary>
+    public void EditComment(CommentViewModel comment, CommentKind kind, string title, string text) => Edit("Edit comment", () =>
+    {
+        comment.Kind = kind;
+        comment.Title = title;
+        comment.Text = text;
+    });
+
+    /// <summary>Frame context menu: removes the frame but keeps the nodes inside it. Also deletes a comment.</summary>
+    [RelayCommand]
+    private void DeleteFrame(FrameViewModel frame) => Edit(frame is CommentViewModel ? "Delete comment" : "Delete frame", () =>
     {
         SelectedItems.Remove(frame);
         CanvasItems.Remove(frame);
@@ -1089,8 +1135,13 @@ public partial class EditorViewModel : ViewModelBase
     /// Ids of the groups to open, from the outermost (undo inside a group stays there). Missing groups end the
     /// path early; null = the main graph.
     /// </param>
+    /// <param name="keepDisplay">
+    /// Undo / redo: the new ViewModels show the old ones' thumbnails and numbers until the next evaluation arrives,
+    /// instead of every node going blank for a moment. Not for opening a project: the same ids there may hold
+    /// something else.
+    /// </param>
     private void ReplaceGraph(GraphLoadResult loaded, List<string>? warnings = null, IReadOnlySet<Guid>? selectIds = null,
-        IReadOnlyList<Guid>? path = null)
+        IReadOnlyList<Guid>? path = null, bool keepDisplay = false)
     {
         _rootGraph = loaded.Graph;
         // The layout of EVERY level - the canvas shows one of them at a time (EditorViewModel.Groups.cs).
@@ -1106,9 +1157,14 @@ public partial class EditorViewModel : ViewModelBase
             _outputNode.Dispose();
         }
         NodePosition p = _positions.GetValueOrDefault(output.Id);
+        NodeViewModel? previousOutput = _outputNode;
         _outputNode = CreateNodeViewModel(output, new Point(p.X, p.Y));
+        if (keepDisplay && previousOutput?.Node.Id == output.Id)
+        {
+            _outputNode.TakeDisplayFrom(previousOutput); // the old one is disposed below or by ShowLevel
+        }
 
-        ShowLevel(ResolvePath(path), selectIds, storeCurrent: false);
+        ShowLevel(ResolvePath(path), selectIds, storeCurrent: false, keepDisplay);
     }
 
     /// <summary>

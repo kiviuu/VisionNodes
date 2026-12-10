@@ -1,3 +1,4 @@
+using System.Reflection;
 using OpenCvSharp;
 using VisionNodes.Core.Algorithms;
 using VisionNodes.Core.Batch;
@@ -60,6 +61,33 @@ public sealed record SourceItem
         }
         List<LoadImageNode> images = snapshot.Nodes.OfType<LoadImageNode>().Where(n => !n.IsBypassed).ToList();
         return images.Count == 1 && !string.IsNullOrWhiteSpace(images[0].FilePath) ? new SourceItem { File = images[0].FilePath } : null;
+    }
+
+    /// <summary>
+    /// Why <see cref="PreviewOf"/> found no image: no source, a Load image without a file, or several sources - the
+    /// last one usually a copied Image folder, so the message says how to wire two pipelines from one source.
+    /// </summary>
+    internal static string WhyNone(GraphSnapshot snapshot)
+    {
+        List<Node> sources = snapshot.Nodes.Where(n => n is ImageFolderNode or VideoNode && !n.IsBypassed).ToList();
+        if (sources.Count == 0)
+        {
+            sources = snapshot.Nodes.Where(n => n is LoadImageNode && !n.IsBypassed).ToList();
+        }
+        return sources.Count switch
+        {
+            0 => "Which image? The graph has no source - add an Image folder, a Video or a Load image: the ground truth " +
+                 "file is found by the name of its image.",
+            1 => "Which image? The Load image has no file yet.",
+            _ => $"Which image? The graph has {sources.Count} sources ({Names(sources)}), so the ground truth cannot tell " +
+                 "whose image it belongs to. Keep ONE and wire every pipeline from it - an output can feed any number " +
+                 "of inputs. (Or bypass the others.)"
+        };
+
+        // "2 x Image folder, Video" - by the names of the node types, as in the palette.
+        static string Names(List<Node> nodes) => string.Join(", ", nodes
+            .GroupBy(n => n.GetType().GetCustomAttribute<NodeAttribute>()?.DisplayName ?? n.GetType().Name)
+            .Select(g => g.Count() > 1 ? $"{g.Count()} x {g.Key}" : g.Key));
     }
 }
 
@@ -125,6 +153,17 @@ public sealed class GroundTruthNode : Node
     private SourceItem? _item;
 
     /// <summary>
+    /// Why there is no <see cref="Item"/> (no source, several...), set together with it; the node's error message.
+    /// Through SetParameter too: when the reason changes (a second source added), the message follows.
+    /// </summary>
+    internal string? NoItemReason
+    {
+        get => _noItemReason;
+        set => SetParameter(ref _noItemReason, value);
+    }
+    private string? _noItemReason;
+
+    /// <summary>
     /// The editor: every Ground truth node of the live graph (groups included) follows the preview of the graph's
     /// source. Called on the UI thread right before a snapshot is taken; changes a node only when its image changed.
     /// </summary>
@@ -135,10 +174,13 @@ public sealed class GroundTruthNode : Node
         {
             return;
         }
-        SourceItem? item = SourceItem.PreviewOf(root.CreateSnapshot());
+        GraphSnapshot snapshot = root.CreateSnapshot();
+        SourceItem? item = SourceItem.PreviewOf(snapshot);
+        string? reason = item is null ? SourceItem.WhyNone(snapshot) : null;
         foreach (GroundTruthNode node in nodes)
         {
             node.Item = item;
+            node.NoItemReason = reason;
         }
     }
 
@@ -188,7 +230,7 @@ public sealed class GroundTruthNode : Node
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
-        SourceItem item = Item ?? throw new InvalidOperationException(
+        SourceItem item = Item ?? throw new InvalidOperationException(NoItemReason ??
             "Which image? The graph needs exactly one source - an Image folder, a Video or a single Load image - " +
             "whose files the ground truth is named after.");
         string path = FindFile(item);
