@@ -1,0 +1,478 @@
+{
+  "formatVersion": 1,
+  "nodes": [
+    {
+      "id": "7a982ff6-08d2-4cc0-858f-38925e0cdcf0",
+      "typeId": "io.image-folder",
+      "x": 0,
+      "y": 0,
+      "state": {
+        "folder": "images",
+        "filter": "",
+        "deepImages": "Stretch",
+        "previewIndex": 8
+      }
+    },
+    {
+      "id": "e03d3752-32a2-4c1f-aaa4-2ca8a93a64c7",
+      "typeId": "geometry.resize",
+      "x": 330,
+      "y": 0,
+      "state": {
+        "mode": "FitInside",
+        "scale": 0.5,
+        "width": 640,
+        "height": 640,
+        "interpolation": "Area"
+      }
+    },
+    {
+      "id": "f1a81aab-e5d0-4e8b-b976-2192c7822e84",
+      "typeId": "convert.grayscale",
+      "x": 660,
+      "y": 0,
+      "state": {}
+    },
+    {
+      "id": "faf5f5d5-c4e1-4375-a161-ad8498fd2721",
+      "typeId": "morphology.basic",
+      "x": 990,
+      "y": 0,
+      "state": {
+        "operation": "BlackHat",
+        "shape": "Ellipse",
+        "radius": 8,
+        "iterations": 1
+      }
+    },
+    {
+      "id": "65628cad-c9d7-4bd0-ae23-c92154460f15",
+      "typeId": "threshold.fixed",
+      "x": 1320,
+      "y": 0,
+      "state": {
+        "invert": false,
+        "threshold": 15
+      }
+    },
+    {
+      "id": "89341c43-115c-445e-8ea9-c84f8e4c1886",
+      "typeId": "morphology.basic",
+      "x": 1650,
+      "y": 0,
+      "state": {
+        "operation": "Dilate",
+        "shape": "Ellipse",
+        "radius": 1,
+        "iterations": 1
+      }
+    },
+    {
+      "id": "a136aec1-6ece-4a27-b5bf-170688ec8156",
+      "typeId": "noise.inpaint",
+      "x": 1980,
+      "y": 0,
+      "state": {
+        "method": "Telea",
+        "radius": 5
+      }
+    },
+    {
+      "id": "e799f019-4f89-4b7c-a6bf-50454ca095ff",
+      "typeId": "filter.median",
+      "x": 2310,
+      "y": 0,
+      "state": {
+        "radius": 2
+      }
+    },
+    {
+      "id": "95bad12d-a76d-410d-820d-dba7f3a02d3a",
+      "typeId": "color.space",
+      "x": 660,
+      "y": 340,
+      "state": {
+        "space": "Hsv",
+        "direction": "ToSpace"
+      }
+    },
+    {
+      "id": "c14f3ceb-5d66-4bf6-a375-d57c67ec0bc8",
+      "typeId": "color.split",
+      "x": 990,
+      "y": 340,
+      "state": {}
+    },
+    {
+      "id": "5ce0bc05-af8a-479d-9b63-2b4cea9dc64a",
+      "typeId": "filter.gaussian-blur",
+      "x": 1320,
+      "y": 340,
+      "state": {
+        "sigma": 2,
+        "kernelRadius": 0
+      }
+    },
+    {
+      "id": "6991bbff-1113-40eb-a0be-fde7f645df5b",
+      "typeId": "threshold.otsu",
+      "x": 1650,
+      "y": 340,
+      "state": {
+        "invert": false
+      }
+    },
+    {
+      "id": "f8965c20-05ee-49ac-bc86-d5836e95eab7",
+      "typeId": "morphology.fill-holes",
+      "x": 1980,
+      "y": 340,
+      "state": {}
+    },
+    {
+      "id": "e10244cc-39e3-47be-8685-b17180ba8c3a",
+      "typeId": "morphology.basic",
+      "x": 2310,
+      "y": 340,
+      "state": {
+        "operation": "Open",
+        "shape": "Ellipse",
+        "radius": 3,
+        "iterations": 1
+      }
+    },
+    {
+      "id": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
+      "typeId": "segmentation.active-contour",
+      "x": 2739.0000000000005,
+      "y": 0,
+      "state": {
+        "boxX": 0,
+        "boxY": 0,
+        "boxWidth": 0,
+        "boxHeight": 0,
+        "points": 200,
+        "force": "Edge",
+        "sigma": 3,
+        "alpha": 0.001,
+        "beta": 0.1,
+        "gamma": 0.01,
+        "edgeWeight": 1,
+        "lineWeight": 0,
+        "balloon": 0,
+        "maxMove": 1,
+        "iterations": 2500,
+        "convergence": 0.1,
+        "gvfMu": 0.2,
+        "gvfIterations": 80
+      }
+    },
+    {
+      "id": "73555c5e-a90d-4968-a1a2-72a63b09b122",
+      "typeId": "segmentation.level-set",
+      "x": 2739.0000000000005,
+      "y": 340,
+      "state": {
+        "model": "ChanVese",
+        "start": "Box",
+        "boxX": 0,
+        "boxY": 0,
+        "boxWidth": 0,
+        "boxHeight": 0,
+        "squareSize": 5,
+        "iterations": 300,
+        "smoothing": 3,
+        "lambda1": 1,
+        "lambda2": 1,
+        "balloon": -1,
+        "edgeSigma": 2,
+        "edgeAlpha": 100,
+        "threshold": 0
+      }
+    },
+    {
+      "id": "e1e304b5-6919-4b0d-a623-d9af5ab9f258",
+      "typeId": "io.ground-truth",
+      "x": 3168,
+      "y": 714,
+      "state": {
+        "folder": "ground-truth",
+        "fileName": "{name}_segmentation.png",
+        "objects": "Regions"
+      }
+    },
+    {
+      "id": "2cf086c9-d9eb-420a-9f3e-57375dcf8624",
+      "typeId": "io.output",
+      "x": 3168,
+      "y": -357,
+      "state": {
+        "folder": "results",
+        "fileName": "{name}",
+        "format": "Png",
+        "frameRate": 0,
+        "writeCsv": true
+      }
+    },
+    {
+      "id": "9b660d37-d077-4e3e-a0cd-b8612a29082b",
+      "typeId": "segmentation.connected-components",
+      "x": 3168,
+      "y": 1088,
+      "state": {
+        "connectivity": "Eight"
+      }
+    },
+    {
+      "id": "1f3a96e0-6432-476c-912c-2e3d42447f27",
+      "typeId": "segmentation.connected-components",
+      "x": 3168,
+      "y": 0,
+      "state": {
+        "connectivity": "Eight"
+      }
+    },
+    {
+      "id": "98689a5b-4b6f-4084-8773-8e3c12a07c65",
+      "typeId": "segmentation.connected-components",
+      "x": 3168,
+      "y": 340,
+      "state": {
+        "connectivity": "Eight"
+      }
+    },
+    {
+      "id": "6de4d2ed-857b-445c-8403-ed50bcb8846f",
+      "typeId": "analysis.evaluate-segmentation",
+      "x": 3597,
+      "y": 1088,
+      "state": {
+        "ioUThreshold": 0.5
+      }
+    },
+    {
+      "id": "29641ac9-e2ae-4e66-95bb-93fda3faaba8",
+      "typeId": "analysis.evaluate-segmentation",
+      "x": 3597,
+      "y": 0,
+      "state": {
+        "ioUThreshold": 0.5
+      }
+    },
+    {
+      "id": "0357934c-63a4-4a84-ad43-2874360b45df",
+      "typeId": "analysis.evaluate-segmentation",
+      "x": 3597,
+      "y": 340,
+      "state": {
+        "ioUThreshold": 0.5
+      }
+    }
+  ],
+  "connections": [
+    {
+      "sourceNodeId": "7a982ff6-08d2-4cc0-858f-38925e0cdcf0",
+      "sourcePortId": "out",
+      "targetNodeId": "e03d3752-32a2-4c1f-aaa4-2ca8a93a64c7",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e03d3752-32a2-4c1f-aaa4-2ca8a93a64c7",
+      "sourcePortId": "out",
+      "targetNodeId": "f1a81aab-e5d0-4e8b-b976-2192c7822e84",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e03d3752-32a2-4c1f-aaa4-2ca8a93a64c7",
+      "sourcePortId": "out",
+      "targetNodeId": "a136aec1-6ece-4a27-b5bf-170688ec8156",
+      "targetPortId": "image"
+    },
+    {
+      "sourceNodeId": "f1a81aab-e5d0-4e8b-b976-2192c7822e84",
+      "sourcePortId": "out",
+      "targetNodeId": "faf5f5d5-c4e1-4375-a161-ad8498fd2721",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "faf5f5d5-c4e1-4375-a161-ad8498fd2721",
+      "sourcePortId": "out",
+      "targetNodeId": "65628cad-c9d7-4bd0-ae23-c92154460f15",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "65628cad-c9d7-4bd0-ae23-c92154460f15",
+      "sourcePortId": "mask",
+      "targetNodeId": "89341c43-115c-445e-8ea9-c84f8e4c1886",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "89341c43-115c-445e-8ea9-c84f8e4c1886",
+      "sourcePortId": "out",
+      "targetNodeId": "a136aec1-6ece-4a27-b5bf-170688ec8156",
+      "targetPortId": "mask"
+    },
+    {
+      "sourceNodeId": "a136aec1-6ece-4a27-b5bf-170688ec8156",
+      "sourcePortId": "out",
+      "targetNodeId": "e799f019-4f89-4b7c-a6bf-50454ca095ff",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e799f019-4f89-4b7c-a6bf-50454ca095ff",
+      "sourcePortId": "out",
+      "targetNodeId": "95bad12d-a76d-410d-820d-dba7f3a02d3a",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "95bad12d-a76d-410d-820d-dba7f3a02d3a",
+      "sourcePortId": "out",
+      "targetNodeId": "c14f3ceb-5d66-4bf6-a375-d57c67ec0bc8",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "c14f3ceb-5d66-4bf6-a375-d57c67ec0bc8",
+      "sourcePortId": "c2",
+      "targetNodeId": "5ce0bc05-af8a-479d-9b63-2b4cea9dc64a",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "5ce0bc05-af8a-479d-9b63-2b4cea9dc64a",
+      "sourcePortId": "out",
+      "targetNodeId": "6991bbff-1113-40eb-a0be-fde7f645df5b",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "6991bbff-1113-40eb-a0be-fde7f645df5b",
+      "sourcePortId": "mask",
+      "targetNodeId": "f8965c20-05ee-49ac-bc86-d5836e95eab7",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "f8965c20-05ee-49ac-bc86-d5836e95eab7",
+      "sourcePortId": "out",
+      "targetNodeId": "e10244cc-39e3-47be-8685-b17180ba8c3a",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e799f019-4f89-4b7c-a6bf-50454ca095ff",
+      "sourcePortId": "out",
+      "targetNodeId": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e10244cc-39e3-47be-8685-b17180ba8c3a",
+      "sourcePortId": "out",
+      "targetNodeId": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
+      "targetPortId": "start"
+    },
+    {
+      "sourceNodeId": "c14f3ceb-5d66-4bf6-a375-d57c67ec0bc8",
+      "sourcePortId": "c2",
+      "targetNodeId": "73555c5e-a90d-4968-a1a2-72a63b09b122",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
+      "sourcePortId": "overlay",
+      "targetNodeId": "2cf086c9-d9eb-420a-9f3e-57375dcf8624",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e10244cc-39e3-47be-8685-b17180ba8c3a",
+      "sourcePortId": "out",
+      "targetNodeId": "9b660d37-d077-4e3e-a0cd-b8612a29082b",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "e548ffd6-2ede-42fc-b60c-7643d9905d80",
+      "sourcePortId": "mask",
+      "targetNodeId": "1f3a96e0-6432-476c-912c-2e3d42447f27",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "73555c5e-a90d-4968-a1a2-72a63b09b122",
+      "sourcePortId": "mask",
+      "targetNodeId": "98689a5b-4b6f-4084-8773-8e3c12a07c65",
+      "targetPortId": "in"
+    },
+    {
+      "sourceNodeId": "9b660d37-d077-4e3e-a0cd-b8612a29082b",
+      "sourcePortId": "labels",
+      "targetNodeId": "6de4d2ed-857b-445c-8403-ed50bcb8846f",
+      "targetPortId": "found"
+    },
+    {
+      "sourceNodeId": "e1e304b5-6919-4b0d-a623-d9af5ab9f258",
+      "sourcePortId": "labels",
+      "targetNodeId": "6de4d2ed-857b-445c-8403-ed50bcb8846f",
+      "targetPortId": "truth"
+    },
+    {
+      "sourceNodeId": "1f3a96e0-6432-476c-912c-2e3d42447f27",
+      "sourcePortId": "labels",
+      "targetNodeId": "29641ac9-e2ae-4e66-95bb-93fda3faaba8",
+      "targetPortId": "found"
+    },
+    {
+      "sourceNodeId": "e1e304b5-6919-4b0d-a623-d9af5ab9f258",
+      "sourcePortId": "labels",
+      "targetNodeId": "29641ac9-e2ae-4e66-95bb-93fda3faaba8",
+      "targetPortId": "truth"
+    },
+    {
+      "sourceNodeId": "98689a5b-4b6f-4084-8773-8e3c12a07c65",
+      "sourcePortId": "labels",
+      "targetNodeId": "0357934c-63a4-4a84-ad43-2874360b45df",
+      "targetPortId": "found"
+    },
+    {
+      "sourceNodeId": "e1e304b5-6919-4b0d-a623-d9af5ab9f258",
+      "sourcePortId": "labels",
+      "targetNodeId": "0357934c-63a4-4a84-ad43-2874360b45df",
+      "targetPortId": "truth"
+    }
+  ],
+  "frames": [
+    {
+      "id": "dacbab1f-e5af-4e3a-a613-bc16d3a85f60",
+      "title": "1. Load and clean",
+      "text": "Shrunk to 640 px (every radius here is in pixels), hairs found by a black-hat and inpainted, a median against the skin\u0027s texture.",
+      "color": "Blue",
+      "x": -25,
+      "y": -90,
+      "width": 2590,
+      "height": 410
+    },
+    {
+      "id": "82b227ea-c777-41d7-ba4c-9fb6c1cfca7a",
+      "title": "2. Classic: Otsu on the saturation",
+      "text": "A lesion is more saturated than skin, and saturation hardly changes with the lighting. Otsu, holes filled, the edge smoothed.",
+      "color": "Green",
+      "x": 635,
+      "y": 250,
+      "width": 1930,
+      "height": 410
+    },
+    {
+      "id": "171c9ecb-e688-4516-a4ff-577251507bc5",
+      "title": "3. Active contours",
+      "text": "The snake refines Otsu\u0027s largest object into one smooth outline; Chan-Vese starts from the middle on the saturation - no threshold at all.",
+      "color": "Purple",
+      "x": 2714.0000000000005,
+      "y": -90,
+      "width": 280,
+      "height": 750
+    },
+    {
+      "id": "0a3d4091-3664-4e57-8ea5-651456fad29a",
+      "title": "4. Score",
+      "text": "Each method against the ground truth: Dice, Hausdorff 95 %... Evaluate #1 = Otsu, #2 = snake, #3 = level set. Batch \u003E Run writes them per photo.",
+      "color": "Orange",
+      "x": 3143,
+      "y": -447,
+      "width": 709,
+      "height": 1855
+    }
+  ]
+}
