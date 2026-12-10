@@ -444,11 +444,11 @@ public static class BatchRunner
                 if (plan.CsvPath is not null)
                 {
                     files._measurements = OrderedCsv.Create(plan.CsvPath,
-                        ["file", "status", "error", .. plan.Columns.Select(c => c.Header)]);
+                        ["file", "status", "error", .. plan.Columns.Select(c => OrderedCsv.Text(c.Header))]);
                 }
                 foreach (TableExport table in plan.Tables)
                 {
-                    files._tables.Add(OrderedCsv.Create(table.FilePath, ["file", .. table.Columns]));
+                    files._tables.Add(OrderedCsv.Create(table.FilePath, ["file", .. table.Columns.Select(OrderedCsv.Text)]));
                 }
                 return files;
             }
@@ -461,14 +461,14 @@ public static class BatchRunner
 
         public async Task AddAsync(BatchItemResult result)
         {
-            string file = result.Item.Label;
+            string file = OrderedCsv.Text(result.Item.Label); // a file called "=cmd|...png" stays text in Excel
             int index = result.Item.Index;
 
             if (_measurements is not null)
             {
                 await _measurements.AddAsync(index,
                 [
-                    [file, result.Error is null ? "ok" : "failed", result.Error ?? "", .. result.Measurements.Select(OrderedCsv.Number)]
+                    [file, result.Error is null ? "ok" : "failed", OrderedCsv.Text(result.Error ?? ""), .. result.Measurements.Select(OrderedCsv.Number)]
                 ]).ConfigureAwait(false);
             }
 

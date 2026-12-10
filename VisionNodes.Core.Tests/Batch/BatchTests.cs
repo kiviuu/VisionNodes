@@ -119,6 +119,22 @@ public sealed class BatchTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_AFileNameLikeAFormula_StaysTextInTheCsv()
+    {
+        // A spreadsheet runs a cell starting with = + - @ as a formula: file names (and error messages) must not.
+        WriteImage("=HYPERLINK(1).png", squares: 1);
+        WriteImage("-2.png", squares: 1);
+        BatchPlan plan = Plan(Pipeline(out _));
+
+        await BatchRunner.RunAsync(plan);
+
+        string[] lines = File.ReadAllLines(plan.CsvPath!);
+        Assert.Equal(["'-2.png", "'=HYPERLINK(1).png"], lines.Skip(1).Select(line => line.Split(',')[0]).Order(StringComparer.Ordinal));
+        int objects = Array.IndexOf(lines[0].Split(','), "Measure objects / Objects");
+        Assert.All(lines.Skip(1), line => Assert.Equal("1", line.Split(',')[objects])); // numbers stay numbers
+    }
+
+    [Fact]
     public async Task Run_WithObjectFeatures_WritesOneRowPerObject_InFileOrder()
     {
         WriteImage("a.png", squares: 1);
