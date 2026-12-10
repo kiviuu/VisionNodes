@@ -78,7 +78,10 @@ public sealed record OnnxModelInfo(int InputWidth, int InputHeight, IReadOnlyLis
             if (field == 11 && wire == WireType.Bytes) // GraphProto.input (ValueInfoProto)
             {
                 List<long> dims = Dims(reader.Bytes());
-                return dims.Count == 4 ? ((int)dims[3], (int)dims[2]) : (0, 0);
+                // A dimension beyond any real input (or one that a cast to int would turn negative) counts as "not
+                // fixed": the input blob is allocated from these numbers.
+                static int Side(long value) => value is > 0 and <= MaxInputSize ? (int)value : 0;
+                return dims.Count == 4 ? (Side(dims[3]), Side(dims[2])) : (0, 0);
             }
             reader.Skip(wire);
         }
@@ -174,7 +177,7 @@ public sealed record OnnxModelInfo(int InputWidth, int InputHeight, IReadOnlyLis
             if (int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int index) && index < 10_000)
             {
                 string quoted = match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value;
-                byIndex[index] = Regex.Unescape(quoted.Replace("\\'", "'"));
+                byIndex[index] = Unescape(quoted.Replace("\\'", "'"));
             }
         }
         if (byIndex.Count == 0)
@@ -189,10 +192,32 @@ public sealed record OnnxModelInfo(int InputWidth, int InputHeight, IReadOnlyLis
         return names;
     }
 
-    /// <summary>"[640, 640]" or "640" -> (height, width).</summary>
+    /// <summary>
+    /// A name's Python escapes ("\\", "\n", "é"). The file may come from anywhere: an escape .NET does not know
+    /// ("\q", a cut-off "\x") keeps the text as it is - Regex.Unescape would throw, and that is no "damaged file" error.
+    /// </summary>
+    private static string Unescape(string text)
+    {
+        try
+        {
+            return Regex.Unescape(text);
+        }
+        catch (ArgumentException)
+        {
+            return text;
+        }
+    }
+
+    /// <summary>The largest input side taken from a file: anything bigger is a damaged (or hostile) value, not a model.</summary>
+    private const int MaxInputSize = 16384;
+
+    /// <summary>"[640, 640]" or "640" -> (height, width); null for anything else (also absurd sizes).</summary>
     private static (int Height, int Width)? ParseSize(string text)
     {
-        int[] numbers = Regex.Matches(text, @"\d+").Select(m => int.Parse(m.Value, CultureInfo.InvariantCulture)).ToArray();
+        // TryParse: "99999999999" in the metadata must not end in an OverflowException.
+        int[] numbers = Regex.Matches(text, @"\d+")
+            .Select(m => int.TryParse(m.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n <= MaxInputSize ? n : 0)
+            .ToArray();
         return numbers.Length switch
         {
             1 when numbers[0] > 0 => (numbers[0], numbers[0]),
