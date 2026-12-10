@@ -687,6 +687,14 @@ internal static class PythonEmitters
         Register<SelectLabelsNode>((e, n) =>
         {
             string labels = e.In(SelectLabelsNode.InputPort);
+            if (n.Selection is LabelSelection.Largest or LabelSelection.NearestToCentre)
+            {
+                // "& > 0": with no object the picked label is 0, which must not select the background.
+                e.Use("_pick_label");
+                string picked = $"_pick_label({labels}, {Bool(n.Selection == LabelSelection.NearestToCentre)})";
+                Assign(e, SelectLabelsNode.OutputPort, $"np.where(({labels} == {picked}) & ({labels} > 0), 255, 0).astype(np.uint8)");
+                return;
+            }
             Assign(e, SelectLabelsNode.OutputPort, n.Selection == LabelSelection.All
                 ? $"np.where({labels} > 0, 255, 0).astype(np.uint8)"
                 : $"np.where(({labels} >= {Int(Math.Min(n.From, n.To))}) & ({labels} <= {Int(Math.Max(n.From, n.To))}), " +

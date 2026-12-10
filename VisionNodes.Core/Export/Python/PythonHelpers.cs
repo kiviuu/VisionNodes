@@ -277,6 +277,26 @@ internal static class PythonHelpers
                 return colours
             """", ["_label_color"]);
 
+        Add("_pick_label", """"
+            def _pick_label(labels, nearest_to_centre):
+                """One object (label > 0): the most pixels, or the nearest to the middle; 0 when there is none."""
+                ys, xs = np.nonzero(labels > 0)
+                if xs.size == 0:
+                    return 0
+                ids = labels[ys, xs]
+                values, index, areas = np.unique(ids, return_inverse=True, return_counts=True)
+                if not nearest_to_centre:
+                    return int(values[np.argmax(areas)])  # values ascending: the lower label wins a tie
+                rows, cols = labels.shape
+                # Doubled coordinates: the middle lies on the integer grid, so the distances are exact.
+                dx = 2 * xs.astype(np.int64) - (cols - 1)
+                dy = 2 * ys.astype(np.int64) - (rows - 1)
+                distance = np.full(values.size, np.iinfo(np.int64).max, dtype=np.int64)
+                np.minimum.at(distance, index.ravel(), dx * dx + dy * dy)
+                # Nearest first, then more pixels, then the lower label (lexsort: the LAST key is the main one).
+                return int(values[np.lexsort((values, -areas, distance))[0]])
+            """");
+
         Add("_label_regions", """"
             def _label_regions(labels):
                 """Every label > 0 in ascending order: (label, pixel count, x, y, width, height of its box)."""

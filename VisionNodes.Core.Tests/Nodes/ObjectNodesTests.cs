@@ -137,6 +137,8 @@ public class ObjectNodesTests
     [InlineData(LabelSelection.All, 1, 1, new byte[] { 0, 0, 255, 255 })]   // -1 border stays background
     [InlineData(LabelSelection.Range, 7, 7, new byte[] { 0, 0, 0, 255 })]
     [InlineData(LabelSelection.Range, 9, 2, new byte[] { 0, 0, 255, 255 })] // From > To is a range too
+    [InlineData(LabelSelection.Largest, 1, 1, new byte[] { 0, 0, 255, 0 })] // 1 pixel each: the lower label
+    [InlineData(LabelSelection.NearestToCentre, 1, 1, new byte[] { 0, 0, 255, 0 })] // middle at x = 1.5: 3 is half a pixel away
     public void SelectLabels(LabelSelection selection, int from, int to, byte[] expected)
     {
         using var labels = new Mat(1, 4, MatType.CV_32SC1);
@@ -146,6 +148,118 @@ public class ObjectNodesTests
         using EvaluationCache cache = Run(node, labels, PortType.Labels);
 
         Assert.Equal(expected, Pixels(cache.GetImage(node.Id, SelectLabelsNode.OutputPort)!));
+    }
+
+    [Fact]
+    public void SelectLabels_LargestAndNearestToCentre_PickDifferentObjects()
+    {
+        // A big stain in the corner (1) and a small thing in the middle (2): the lesion-at-the-edge case.
+        using var labels = new Mat(100, 100, MatType.CV_32SC1, Scalar.All(0));
+        Cv2.Rectangle(labels, new Rect(0, 0, 40, 40), Scalar.All(1), thickness: -1);
+        Cv2.Circle(labels, new Point(50, 50), 5, Scalar.All(2), thickness: -1);
+
+        Assert.Equal(1, LabelPicker.Pick(labels, nearestToCentre: false));
+        Assert.Equal(2, LabelPicker.Pick(labels, nearestToCentre: true));
+
+        var node = new SelectLabelsNode { Selection = LabelSelection.NearestToCentre };
+        using EvaluationCache cache = Run(node, labels, PortType.Labels);
+        Mat mask = cache.GetImage(node.Id, SelectLabelsNode.OutputPort)!;
+        using Mat expected = new Mat();
+        Cv2.Compare(labels, Scalar.All(2), expected, CmpTypes.EQ);
+        Assert.Equal(0, Cv2.Norm(mask, expected, NormTypes.L1)); // exactly the disc, nothing of the stain
+    }
+
+    [Fact]
+    public void NearestToCentre_MeasuresToTheClosestPixel_NotToTheCentroid()
+    {
+        // A long bar whose tip is 2 px from the middle (its centroid ~25 px away) and a small disc 15 px below
+        // (its centroid 20 px away): the bar is nearer - an outline reaching to the middle counts.
+        using var labels = new Mat(101, 101, MatType.CV_32SC1, Scalar.All(0));
+        Cv2.Rectangle(labels, new Rect(52, 49, 48, 3), Scalar.All(8), thickness: -1);
+        Cv2.Circle(labels, new Point(50, 70), 5, Scalar.All(9), thickness: -1);
+
+        Assert.Equal(8, LabelPicker.Pick(labels, nearestToCentre: true));
+    }
+
+    [Fact]
+    public void NearestToCentre_OnATie_TakesTheLargerObject()
+    {
+        // 101 x 101: the middle is pixel (50, 50). Both objects are 10 px from it, on the same rows.
+        using var labels = new Mat(101, 101, MatType.CV_32SC1, Scalar.All(0));
+        Cv2.Rectangle(labels, new Rect(60, 48, 5, 5), Scalar.All(1), thickness: -1);   // 25 pixels
+        Cv2.Rectangle(labels, new Rect(36, 40, 5, 21), Scalar.All(2), thickness: -1);  // 105 pixels, ends at x = 40
+
+        Assert.Equal(2, LabelPicker.Pick(labels, nearestToCentre: true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LargestAndNearest_WithoutObjects_GiveAnEmptyMask(bool nearest)
+    {
+        using var labels = new Mat(20, 30, MatType.CV_32SC1, Scalar.All(0));
+        Cv2.Line(labels, new Point(0, 10), new Point(29, 10), Scalar.All(-1)); // a watershed border is no object
+        Assert.Equal(0, LabelPicker.Pick(labels, nearest));
+
+        var node = new SelectLabelsNode { Selection = nearest ? LabelSelection.NearestToCentre : LabelSelection.Largest };
+        using EvaluationCache cache = Run(node, labels, PortType.Labels);
+        Mat mask = cache.GetImage(node.Id, SelectLabelsNode.OutputPort)!;
+        Assert.Equal(new Size(30, 20), mask.Size());
+        Assert.Equal(0, Cv2.CountNonZero(mask));
+    }
+
+    [Fact]
+    public void LabelPicker_OnAView_MeasuresFromTheMiddleOfTheView()
+    {
+        // A non-continuous ROI must neither be read as nothing (AsSpan of a view is empty) nor use the big image's middle.
+        using var big = new Mat(100, 200, MatType.CV_32SC1, Scalar.All(0));
+        Cv2.Circle(big, new Point(100, 50), 4, Scalar.All(1), thickness: -1);  // middle of the big image
+        Cv2.Circle(big, new Point(150, 50), 4, Scalar.All(2), thickness: -1);  // middle of the right half
+        using var right = new Mat(big, new Rect(100, 0, 100, 100));
+
+        Assert.Equal(2, LabelPicker.Pick(right, nearestToCentre: true));
+    }
+
+    [Theory]
+    [InlineData(1, 37, 53)]
+    [InlineData(2, 40, 40)]
+    [InlineData(3, 1, 17)]
+    [InlineData(4, 64, 31)]
+    public void LabelPicker_MatchesAPixelByPixelSearch(int seed, int rows, int cols)
+    {
+        // The picker works on runs of equal labels; this checks it against the plain definition on noisy maps
+        // (short runs, gaps, -1, odd and even sizes) - ties included, because labels repeat a lot.
+        var random = new Random(seed);
+        var values = new int[rows * cols];
+        for (int i = 0; i < values.Length; i++)
+        {
+            int roll = random.Next(10);
+            values[i] = roll < 3 ? 0 : roll == 3 ? -1 : 1 + (i / 7 + random.Next(2)) % 6; // runs of 1..7 pixels
+        }
+        using var labels = new Mat(rows, cols, MatType.CV_32SC1);
+        labels.SetArray(values);
+
+        var area = new Dictionary<int, long>();
+        var distance = new Dictionary<int, long>();
+        for (int y = 0; y < rows; y++)
+        {
+            for (int x = 0; x < cols; x++)
+            {
+                int label = values[y * cols + x];
+                if (label <= 0)
+                {
+                    continue;
+                }
+                long dx = 2L * x - (cols - 1), dy = 2L * y - (rows - 1);
+                area[label] = area.GetValueOrDefault(label) + 1;
+                distance[label] = Math.Min(distance.GetValueOrDefault(label, long.MaxValue), dx * dx + dy * dy);
+            }
+        }
+        int largest = area.Keys.OrderByDescending(l => area[l]).ThenBy(l => l).First();
+        int nearest = area.Keys.OrderBy(l => distance[l]).ThenByDescending(l => area[l]).ThenBy(l => l).First();
+
+        Assert.Equal(largest, LabelPicker.Pick(labels, nearestToCentre: false));
+        Assert.Equal(nearest, LabelPicker.Pick(labels, nearestToCentre: true));
     }
 
     [Fact]
