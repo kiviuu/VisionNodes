@@ -98,17 +98,7 @@ public static class GraphFragments
                 TargetPortId = c.TargetPortId
             }).ToList(),
             // Frames are copied as they are, only with a new id and the same shift as the nodes.
-            Frames = fragment.Frames.Select(f => new FrameDocument
-            {
-                Id = Guid.NewGuid(),
-                Title = f.Title,
-                Text = f.Text,
-                Color = f.Color,
-                X = f.X + dx,
-                Y = f.Y + dy,
-                Width = f.Width,
-                Height = f.Height
-            }).ToList()
+            Frames = fragment.Frames.Select(f => f with { Id = Guid.NewGuid(), X = f.X + dx, Y = f.Y + dy }).ToList()
         };
     }
 

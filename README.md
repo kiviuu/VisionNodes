@@ -70,6 +70,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Cut, copy, paste and duplicate of nodes
 * [x] Bypass (mute) of nodes, with a type check of what is passed on
 * [x] Frames with title, comment and colour to organise the canvas
+* [x] Comments: Info, Todo, Warning, Important, Success and Wrong notes in their kind's colour, with the time they were added
 * [x] Groups (sub-graphs): collapse nodes into one, open and edit inside, own ports, parameters shown on the group, nesting, ungroup
 * [x] Reroute points on wires
 * [x] Minimap

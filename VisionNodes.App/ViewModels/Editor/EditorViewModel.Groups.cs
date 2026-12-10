@@ -356,11 +356,7 @@ public partial class EditorViewModel
                     _positions[node.Id] = new NodePosition(p.X + dx, p.Y + dy);
                     moved.Add(node.Id);
                 }
-                _frames[LevelKey] = FramesOf(LevelKey).Concat(innerFrames.Select(f => new FrameDocument
-                {
-                    Id = f.Id, Title = f.Title, Text = f.Text, Color = f.Color,
-                    X = f.X + dx, Y = f.Y + dy, Width = f.Width, Height = f.Height
-                })).ToList();
+                _frames[LevelKey] = FramesOf(LevelKey).Concat(innerFrames.Select(f => f with { X = f.X + dx, Y = f.Y + dy })).ToList();
                 _frames.Remove(group.Id);
             }
             ShowLevel(_path, selectIds: moved, storeCurrent: false);

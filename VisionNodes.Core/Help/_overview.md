@@ -35,6 +35,14 @@ Build an image processing pipeline from nodes: every node takes data from its in
 
 Frames are saved with the project and only organise the canvas: they do not change what the pipeline computes.
 
+## Comments
+A note on the canvas, in the colour of its kind: **Info**, **Todo**, **Warning**, **Important**, **Success** or **Wrong**.
+- **Add**: right-click the canvas > Add comment... - choose the kind, a title and a text.
+- **Edit**: double-click it (or right-click it). **Move** it by dragging; Delete removes it.
+- Hover over it to see when it was added.
+
+Unlike a frame, a comment holds no nodes: it moves alone, and copying it copies only the note. Comments are saved with the project (inside groups and templates too) and are never computed, run in a batch or exported to Python.
+
 ## Groups
 A group collapses several nodes into one node - a frame you can close. It computes exactly what its nodes computed.
 - **Group**: select nodes and press Ctrl+G (or right-click > Group). The wires that crossed the selection's border become the group's inputs and outputs.

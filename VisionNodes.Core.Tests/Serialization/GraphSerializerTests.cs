@@ -96,6 +96,48 @@ public sealed class GraphSerializerTests : IDisposable
     }
 
     [Fact]
+    public async Task Comments_RoundTripThroughTheFile_AndFramesStayAsTheyWere()
+    {
+        var (graph, _, _) = BuildPipeline();
+        var created = new DateTimeOffset(2026, 12, 10, 17, 42, 0, TimeSpan.Zero);
+        var comment = new FrameDocument
+        {
+            Id = Guid.NewGuid(), Title = "Check the threshold", Text = "Too low on dark images",
+            Kind = "Warning", Created = created, X = 5, Y = 6, Width = 240, Height = 80
+        };
+        var frame = new FrameDocument { Id = Guid.NewGuid(), Title = "Stage", Color = "Blue", Width = 300, Height = 200 };
+        string projectFile = Path.Combine(_projectDirectory, "comments.vnproj");
+
+        await GraphDocumentFile.SaveAsync(projectFile,
+            GraphSerializer.ToDocument(graph, _registry, _projectDirectory, frames: [comment, frame]));
+        GraphLoadResult result = GraphSerializer.FromDocument(await GraphDocumentFile.LoadAsync(projectFile), _registry, _projectDirectory);
+
+        Assert.Equal(comment, result.Frames[0]); // a record: every field, the kind and the time included
+        Assert.Equal((null, null), (result.Frames[1].Kind, result.Frames[1].Created));
+        // A frame writes neither: files with frames only look exactly as before.
+        string json = await File.ReadAllTextAsync(projectFile);
+        Assert.Equal(1, json.Split("\"kind\"").Length - 1);
+        Assert.Equal(1, json.Split("\"created\"").Length - 1);
+    }
+
+    [Fact]
+    public void CopiedComment_KeepsItsKindAndTime()
+    {
+        var comment = new FrameDocument
+        {
+            Id = Guid.NewGuid(), Title = "Todo", Kind = "Todo", Created = DateTimeOffset.UnixEpoch, Width = 240, Height = 80
+        };
+        var document = new GraphDocument { Frames = [comment] };
+
+        GraphDocument pasted = GraphFragments.WithNewIds(
+            GraphFragments.Extract(document, new HashSet<Guid>(), new HashSet<Guid> { comment.Id }), 30, 40);
+
+        FrameDocument copy = Assert.Single(pasted.Frames);
+        Assert.NotEqual(comment.Id, copy.Id);
+        Assert.Equal(comment with { Id = copy.Id, X = 30, Y = 40 }, copy);
+    }
+
+    [Fact]
     public void FileWithoutFrames_LoadsWithNone()
     {
         // A project saved before frames existed has no "frames" property at all.
