@@ -858,7 +858,12 @@ public static class PythonExporter
             _parts.Import("import csv");
             code.Line("    folder.mkdir(parents=True, exist_ok=True)");
             code.Line("    with open(folder / \"measurements.csv\", \"w\", newline=\"\", encoding=\"utf-8\") as file:");
-            code.Line("        writer = csv.DictWriter(file, fieldnames=list(measurements[0]))");
+            // The columns: every Number result, always, in the pipeline's order - as the app's batch run. A number
+            // without a value for an image (an optional output: no Hausdorff distance to an empty truth) is an empty
+            // cell; taking the columns from the first row would lose such a column, or fail on a later row that has it.
+            string columns = string.Join(", ", new[] { "file" }.Concat(pipeline.Results.Where(r => r.Type == PortType.Number)
+                .Select(r => r.Name)).Select(String));
+            code.Line($"        writer = csv.DictWriter(file, fieldnames=[{columns}], restval=\"\")");
             code.Line("        writer.writeheader()");
             code.Line("        writer.writerows(measurements)");
             return code;

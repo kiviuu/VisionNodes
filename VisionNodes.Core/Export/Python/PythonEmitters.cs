@@ -633,6 +633,35 @@ internal static class PythonEmitters
                                               $"({n.BoxX}, {n.BoxY}, {n.BoxWidth}, {n.BoxHeight}), {Int(n.Iterations)})");
         });
 
+        Register<ActiveContourNode>((e, n) =>
+        {
+            e.Use("_active_contour");
+            string[] outputs = [ActiveContourNode.MaskPort, ActiveContourNode.OverlayPort, ActiveContourNode.ForcePort,
+                ActiveContourNode.IterationsPort];
+            string force = n.Force == SnakeForce.Edge ? "edge" : "gvf";
+            e.Line($"{string.Join(", ", outputs.Select(e.Out))} = _active_contour(");
+            e.Line($"    {e.In(ActiveContourNode.InputPort)}, {e.In(ActiveContourNode.StartPort)}, " +
+                   $"({Int(n.BoxX)}, {Int(n.BoxY)}, {Int(n.BoxWidth)}, {Int(n.BoxHeight)}), {Int(n.Points)}, {String(force)},");
+            e.Line($"    sigma={Float(n.Sigma)}, alpha={Float(n.Alpha)}, beta={Float(n.Beta)}, gamma={Float(n.Gamma)}, " +
+                   $"edge_weight={Float(n.EdgeWeight)}, line_weight={Float(n.LineWeight)}, balloon={Float(n.Balloon)},");
+            e.Line($"    max_move={Float(n.MaxMove)}, iterations={Int(n.Iterations)}, convergence={Float(n.Convergence)}, " +
+                   $"gvf_mu={Float(n.GvfMu)}, gvf_iterations={Int(n.GvfIterations)})");
+        });
+
+        Register<LevelSetNode>((e, n) =>
+        {
+            e.Use("_level_set");
+            string[] outputs = [LevelSetNode.MaskPort, LevelSetNode.OverlayPort, LevelSetNode.StoppingPort, LevelSetNode.IterationsPort];
+            string model = n.Model == LevelSetModel.ChanVese ? "chan-vese" : "geodesic";
+            string start = n.Start == LevelSetStart.Box ? "box" : "checkerboard";
+            e.Line($"{string.Join(", ", outputs.Select(e.Out))} = _level_set(");
+            e.Line($"    {e.In(LevelSetNode.InputPort)}, {e.In(LevelSetNode.StartPort)}, {String(model)}, {String(start)}, " +
+                   $"({Int(n.BoxX)}, {Int(n.BoxY)}, {Int(n.BoxWidth)}, {Int(n.BoxHeight)}), {Int(n.SquareSize)},");
+            e.Line($"    iterations={Int(n.Iterations)}, smoothing={Int(n.Smoothing)}, lambda1={Float(n.Lambda1)}, lambda2={Float(n.Lambda2)}, " +
+                   $"balloon={Float(n.Balloon)},");
+            e.Line($"    edge_sigma={Float(n.EdgeSigma)}, edge_alpha={Float(n.EdgeAlpha)}, threshold={Float(n.Threshold)})");
+        });
+
         Register<SaliencyNode>((e, n) =>
         {
             e.Use("_saliency");
@@ -720,6 +749,12 @@ internal static class PythonEmitters
                 EvaluateSegmentationNode.PixelIoUPort];
             e.Line($"{string.Join(", ", outputs.Select(e.Out))} = _evaluate_segmentation({e.In(EvaluateSegmentationNode.FoundPort)}, " +
                    $"{e.In(EvaluateSegmentationNode.TruthPort)}, {Float(n.IoUThreshold)})");
+            e.Use("_segmentation_overlap");
+            string[] overlap = [EvaluateSegmentationNode.DicePort, EvaluateSegmentationNode.AreaDifferencePort,
+                EvaluateSegmentationNode.AreaDifferencePercentPort, EvaluateSegmentationNode.HausdorffPort,
+                EvaluateSegmentationNode.Hausdorff95Port];
+            e.Line($"{string.Join(", ", overlap.Select(e.Out))} = _segmentation_overlap({e.In(EvaluateSegmentationNode.FoundPort)}, " +
+                   $"{e.In(EvaluateSegmentationNode.TruthPort)})");
         });
 
         Register<ContoursNode>((e, n) =>
