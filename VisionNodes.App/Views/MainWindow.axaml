@@ -148,6 +148,8 @@
                           ToolTip.Tip="Run the pipeline for every combination of values of one or two parameters and compare the numbers (e.g. F1)" />
             </MenuItem>
             <MenuItem Header="T_ools">
+                <MenuItem Header="_Settings..." Command="{Binding ShowSettingsCommand}" />
+                <Separator />
                 <MenuItem Header="_Python nodes..." Command="{Binding ShowPythonSettingsCommand}" />
                 <MenuItem Header="_My Python nodes..." Command="{Binding Editor.ManagePythonNodesCommand}"
                           ToolTip.Tip="Your saved Python nodes: insert, rename, update, delete" />

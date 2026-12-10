@@ -108,9 +108,11 @@ public sealed partial class SweepViewModel : ViewModelBase
     private IReadOnlyList<SweepRowViewModel> _originalRows = [];
 
     /// <param name="apply">Writes a setting into the live graph (one undo step).</param>
+    /// <param name="maxCombinations">More combinations are refused (Tools > Settings).</param>
     public SweepViewModel(GraphSnapshot snapshot, NodeRegistry registry, IFileDialogService dialogs,
-        Action<IReadOnlyList<SweepSetting>> apply)
+        Action<IReadOnlyList<SweepSetting>> apply, int maxCombinations = SweepPlan.DefaultMaxCombinations)
     {
+        _maxCombinations = maxCombinations; // first: the constructor already plans
         _snapshot = snapshot;
         _dialogs = dialogs;
         _apply = apply;
@@ -137,6 +139,8 @@ public sealed partial class SweepViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RunCommand))]
     public partial bool CanStart { get; set; }
+
+    private readonly int _maxCombinations;
 
     public int MaxParallelism { get; } = Environment.ProcessorCount;
 
@@ -210,7 +214,7 @@ public sealed partial class SweepViewModel : ViewModelBase
         else
         {
             List<SweepAxis> axes = Second.Axis is { } second ? [First.Axis, second] : [First.Axis];
-            _plan = SweepPlan.TryCreate(_snapshot, axes, out string? problem);
+            _plan = SweepPlan.TryCreate(_snapshot, axes, out string? problem, _maxCombinations);
             PlanText = _plan is null
                 ? problem!
                 : $"{_plan.Combinations.Count} setting(s) x {_plan.Items.Count} {(_plan.IsVideo ? "frame(s)" : "image(s)")} = " +

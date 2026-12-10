@@ -9,8 +9,10 @@ using VisionNodes.App.Services;
 using VisionNodes.App.ViewModels;
 using VisionNodes.App.Views;
 using VisionNodes.Core.Nodes.Scripting;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Scripting;
+using VisionNodes.Core.Settings;
 using VisionNodes.Core.Templates;
 
 namespace VisionNodes.App;
@@ -40,11 +42,17 @@ public partial class App : Application
             // The stored theme first: every window, the splash included, opens in it.
             var themes = new ThemeService(SettingsFolder);
             themes.ApplyStored();
+            // The limits of Tools > Settings: read once, before anything that uses them is created.
+            var limits = new AppLimitsStore(SettingsFolder, Workstation.Current());
+            if (limits.LoadProblem is { } problem)
+            {
+                AppLog.Warning(problem);
+            }
             var splash = new SplashWindow();
             splash.Show();
             // Not awaited: this method must return for Avalonia to start its message loop - which is what draws
             // the splash at all. The rest continues on the UI thread, step by step (see ShowMainWindowAsync).
-            _ = ShowMainWindowAsync(desktop, splash, themes);
+            _ = ShowMainWindowAsync(desktop, splash, themes, limits);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -60,16 +68,17 @@ public partial class App : Application
     /// than layout and rendering, so by then the splash has been drawn - and only then the work starts.
     /// </remarks>
     private static async Task ShowMainWindowAsync(IClassicDesktopStyleApplicationLifetime desktop, SplashWindow splash,
-        ThemeService themes)
+        ThemeService themes, AppLimitsStore limits)
     {
         try
         {
             Task minimum = Task.Delay(SplashMinimum);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             PythonRuntime python = StartPythonRuntime(desktop);
-            MainWindow window = CreateMainWindow(python, themes);
+            ApplyLimits(limits, python);
+            MainWindow window = CreateMainWindow(python, themes, limits);
             var main = (MainViewModel)window.DataContext!;
-            AutosaveService? autosave = StartAutosave(desktop, main);
+            AutosaveService? autosave = StartAutosave(desktop, main, limits);
             AppLog.Info($"OpenCV {OpenCvSharp.Cv2.GetVersionString()} loaded");
             await minimum;
             desktop.MainWindow = window;
@@ -115,16 +124,35 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// The limits that parts living as long as the app take (ONNX models kept, the Python workers) - now and after every
+    /// Save in Tools > Settings. The editor, batch and sweep read theirs themselves (MainViewModel), autosave too.
+    /// </summary>
+    private static void ApplyLimits(AppLimitsStore limits, PythonRuntime python)
+    {
+        void Apply()
+        {
+            AppLimits current = limits.Current;
+            OnnxNetworks.MaxFiles = current[AppLimits.OnnxModelsKept];
+            // Only the limits change: the sandbox and the guard stay as the runtime has them.
+            python.ChangeLimits(current.ApplyTo(python.Options), current[AppLimits.PythonWorkers]);
+        }
+        Apply();
+        limits.Changed += (_, _) => Apply();
+    }
+
+    /// <summary>
     /// Backups of unsaved work, next to the other per-user data. Ended at a normal exit (the backup is deleted then);
     /// a crash skips that, which is exactly how the next start knows there is something to recover.
     /// </summary>
-    private static AutosaveService? StartAutosave(IClassicDesktopStyleApplicationLifetime desktop, MainViewModel main)
+    private static AutosaveService? StartAutosave(IClassicDesktopStyleApplicationLifetime desktop, MainViewModel main, AppLimitsStore limits)
     {
         AutosaveService? autosave = AutosaveService.TryStart(main, Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Autosave"));
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "Autosave"),
+            TimeSpan.FromSeconds(limits.Current[AppLimits.AutosaveSeconds]));
         if (autosave is not null)
         {
             desktop.Exit += (_, _) => autosave.Dispose();
+            limits.Changed += (_, _) => autosave.Interval = TimeSpan.FromSeconds(limits.Current[AppLimits.AutosaveSeconds]);
         }
         return autosave;
     }
@@ -148,7 +176,7 @@ public partial class App : Application
     /// <summary>The per-user settings folder: Windows %APPDATA%\VisionNodes, Linux ~/.config/VisionNodes, macOS ~/Library/Application Support/VisionNodes.</summary>
     private static string SettingsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes");
 
-    private static MainWindow CreateMainWindow(PythonRuntime python, ThemeService themes)
+    private static MainWindow CreateMainWindow(PythonRuntime python, ThemeService themes, AppLimitsStore limits)
     {
         // Composition root: the one place where concrete classes are created and wired.
         // The window comes first because the dialog service needs it (dialogs need an owner).
@@ -169,7 +197,7 @@ public partial class App : Application
             // The user's saved Python nodes: their own folder next to the templates, for the same reason.
             new SavedPythonNodesViewModel(new PythonNodeLibrary(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VisionNodes", "PythonNodes")), registry),
-            new SweepWindowService(window), new TrainingWindowService(window), themes);
+            new SweepWindowService(window), new TrainingWindowService(window), themes, limits, new SettingsWindowService(window, limits, help));
         return window;
     }
 }

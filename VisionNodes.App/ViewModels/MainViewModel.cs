@@ -13,6 +13,7 @@ using VisionNodes.Core.Batch;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Serialization;
+using VisionNodes.Core.Settings;
 using VisionNodes.Core.Templates;
 
 namespace VisionNodes.App.ViewModels;
@@ -30,6 +31,8 @@ public partial class MainViewModel : ViewModelBase
     private readonly NodeRegistry _registry;
     private readonly IHelpService _help;
     private readonly IPythonSettingsWindowService _pythonSettings;
+    private readonly ISettingsWindowService _settingsWindow;
+    private readonly AppLimitsStore _limits;
     private readonly IRecentProjectsStore _recentStore;
     private readonly List<string> _recentPaths;
 
@@ -40,8 +43,10 @@ public partial class MainViewModel : ViewModelBase
         UserTemplateStore userTemplates, ITemplateDialogService templateDialogs, ICompareWindowService compareWindows,
         IPythonExportWindowService pythonExport, IPythonSettingsWindowService pythonSettings, IPythonCodeWindowService pythonCode,
         IDatasetReviewWindowService datasetReview, SavedPythonNodesViewModel savedPythonNodes, ISweepWindowService sweepWindow,
-        ITrainingWindowService training, ThemeService themes)
+        ITrainingWindowService training, ThemeService themes, AppLimitsStore limits, ISettingsWindowService settingsWindow)
     {
+        _limits = limits;
+        _settingsWindow = settingsWindow;
         Theme = new ThemeMenuViewModel(themes);
         _sweepWindow = sweepWindow;
         _registry = registry;
@@ -60,6 +65,10 @@ public partial class MainViewModel : ViewModelBase
 
         // The title shows "*" for unsaved changes: re-read it whenever the editor's IsDirty changes.
         Editor.PropertyChanged += OnEditorPropertyChanged;
+
+        // Tools > Settings: the editor's number of nodes at once, now and after every Save (raised on the UI thread).
+        Editor.UseNodesAtOnce(limits.Current[AppLimits.EditorNodesAtOnce]);
+        limits.Changed += (_, _) => Editor.UseNodesAtOnce(limits.Current[AppLimits.EditorNodesAtOnce]);
     }
 
     public EditorViewModel Editor { get; }
@@ -158,7 +167,7 @@ public partial class MainViewModel : ViewModelBase
     private Task RunBatchAsync()
     {
         BatchPlan? plan = BatchPlan.TryCreate(Editor.CreateSnapshot(), out string? problem);
-        return _batchWindow.ShowAsync(new BatchViewModel(plan, problem));
+        return _batchWindow.ShowAsync(new BatchViewModel(plan, problem) { Parallelism = _limits.Current[AppLimits.BatchParallelism] });
     }
 
     /// <summary>
@@ -167,7 +176,8 @@ public partial class MainViewModel : ViewModelBase
     /// </summary>
     [RelayCommand]
     private Task RunSweepAsync() =>
-        _sweepWindow.ShowAsync(new SweepViewModel(Editor.CreateSnapshot(), _registry, _fileDialogs, Editor.ApplySweepSetting));
+        _sweepWindow.ShowAsync(new SweepViewModel(Editor.CreateSnapshot(), _registry, _fileDialogs, Editor.ApplySweepSetting,
+            _limits.Current[AppLimits.SweepCombinations]) { Parallelism = _limits.Current[AppLimits.BatchParallelism] });
 
     // ---- help ----
 
@@ -185,6 +195,10 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Tools > Python nodes: the notice about the risks, the interpreter, the sandbox, the approved code.</summary>
     [RelayCommand]
     private void ShowPythonSettings() => _pythonSettings.Show();
+
+    /// <summary>Tools > Settings: the limits of the app (memory, time, how much runs at once).</summary>
+    [RelayCommand]
+    private Task ShowSettingsAsync() => _settingsWindow.ShowAsync();
 
     // ---- project file ----
 
