@@ -374,6 +374,23 @@ public sealed class SegmentationEvaluationTests : IDisposable
         {
             Assert.Contains("'img0_other.png' is not in", report.GetOutcome(alone.Id)!.Message);
         }
+
+        // A copied Image folder (to try a second pipeline): two sources - the message names them and says what to do.
+        var copy = graph.AddNode(new ImageFolderNode { Folder = images });
+        using (EvaluationReport report = (await session.EvaluateAsync(graph))!)
+        {
+            string message = report.GetOutcome(alone.Id)!.Message!;
+            Assert.Contains("2 sources (2 x Image folder)", message);
+            Assert.Contains("wire every pipeline from it", message);
+        }
+
+        // Bypassing the copy leaves one source again.
+        Assert.True(graph.TrySetBypassed(copy.Id, true, out _));
+        alone.FileName = "{name}_mask.png";
+        using (EvaluationReport report = (await session.EvaluateAsync(graph))!)
+        {
+            Assert.Equal(NodeStatus.Succeeded, report.GetOutcome(alone.Id)!.Status);
+        }
     }
 
     [PythonFact]
