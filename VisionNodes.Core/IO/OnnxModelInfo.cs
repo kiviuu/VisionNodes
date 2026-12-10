@@ -25,7 +25,7 @@ public sealed record OnnxModelInfo(int InputWidth, int InputHeight, IReadOnlyLis
     /// <summary>The name of class <paramref name="index"/>, or "class n" when the model has no name for it.</summary>
     public string ClassName(int index) => index >= 0 && index < ClassNames.Count ? ClassNames[index] : $"class {index}";
 
-    public static OnnxModelInfo Read(string path) => Read(File.ReadAllBytes(path));
+    public static OnnxModelInfo Read(string path) => Read(FileRetry.Run(() => File.ReadAllBytes(path)));
 
     /// <summary>
     /// Reads the parts of an ONNX file (a protobuf ModelProto) that are needed: the first graph input's shape and

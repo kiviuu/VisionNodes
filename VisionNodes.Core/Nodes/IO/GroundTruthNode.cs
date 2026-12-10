@@ -193,7 +193,7 @@ public sealed class GroundTruthNode : Node
             "whose files the ground truth is named after.");
         string path = FindFile(item);
         // As stored: 16-bit label maps and colourings keep their values (ImageFile.Load would make 8-bit pictures).
-        using Mat raw = Cv2.ImDecode(File.ReadAllBytes(path), ImreadModes.Unchanged);
+        using Mat raw = Cv2.ImDecode(FileRetry.Run(() => File.ReadAllBytes(path)), ImreadModes.Unchanged);
         if (raw.Empty())
         {
             throw new InvalidOperationException($"'{Path.GetFileName(path)}' is not a readable image.");
