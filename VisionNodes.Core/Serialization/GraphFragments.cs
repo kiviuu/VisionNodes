@@ -73,6 +73,7 @@ public static class GraphFragments
                 X = n.X + dx,
                 Y = n.Y + dy,
                 Bypassed = n.Bypassed,
+                Preview = n.Preview,
                 State = n.State,
                 Group = n.Group is { } group
                     ? new GroupDocument

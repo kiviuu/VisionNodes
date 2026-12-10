@@ -91,6 +91,7 @@ public static class TemplateFactory
                 X = node.X,
                 Y = node.Y,
                 Bypassed = node.Bypassed,
+                Preview = node.Preview,
                 State = StripPaths(node.State, registry.Find(node.TypeId)),
                 // Inside groups too: a template must not carry paths, however deep they are.
                 Group = node.Group is { } group

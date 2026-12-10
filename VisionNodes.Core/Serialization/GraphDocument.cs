@@ -72,6 +72,13 @@ public sealed class NodeDocument
     public bool Bypassed { get; init; }
 
     /// <summary>
+    /// The output the editor previews (Node.PreviewOutputId). Left out when it is the default (the first image output),
+    /// so older files and most nodes look exactly as before.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Preview { get; init; }
+
+    /// <summary>
     /// Node-specific parameters. Kept as raw JSON so each node type owns its own
     /// state shape and the document does not need to know about it.
     /// </summary>

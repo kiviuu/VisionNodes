@@ -89,6 +89,18 @@ public abstract class Node
     private bool _isBypassed;
 
     /// <summary>
+    /// The output the editor shows in this node's thumbnail and in the big preview (the eye next to an output);
+    /// null = the first image output. An editor hint saved with the node, like its position.
+    /// </summary>
+    /// <remarks>
+    /// A plain property, NOT through SetParameter: what is shown changes nothing that is computed, so no new
+    /// <see cref="Version"/> and no recomputation. Evaluation, batch runs and the Python export never read it. An id
+    /// that names no image output (a port renamed in a newer version, a Python node's port removed) is ignored by the
+    /// editor, which then shows the first image output again.
+    /// </remarks>
+    public string? PreviewOutputId { get; set; }
+
+    /// <summary>
     /// The input whose data <paramref name="output"/> passes on while the node is bypassed, or null when no
     /// input carries the same KIND of data (the Objects count of Connected components: nothing to pass).
     /// </summary>

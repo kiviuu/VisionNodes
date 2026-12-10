@@ -1,5 +1,6 @@
 using System.Text.Json;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.Color;
 using VisionNodes.Core.Nodes.Conversion;
 using VisionNodes.Core.Nodes.Filters;
 using VisionNodes.Core.Nodes.IO;
@@ -130,6 +131,47 @@ public sealed class GraphSerializerTests : IDisposable
         string state = document.Nodes[0].State.GetRawText();
         Assert.Contains("\"mode\": \"Second\"", state); // enums are stored by name
         Assert.Contains("\"folder\": \"out\"", state);
+    }
+
+    [Fact]
+    public void PreviewedOutput_RoundTrips_AndIsLeftOutWhenDefault()
+    {
+        var graph = new Graph();
+        var chosen = graph.AddNode(new SplitChannelsNode { PreviewOutputId = "c2" });
+        var plain = graph.AddNode(new GrayscaleNode());
+
+        GraphDocument document = GraphSerializer.ToDocument(graph, _registry, _projectDirectory);
+        string json = JsonSerializer.Serialize(document, GraphJsonOptions.Instance);
+        GraphDocument read = JsonSerializer.Deserialize<GraphDocument>(json, GraphJsonOptions.Instance)!;
+        Graph loaded = GraphSerializer.FromDocument(read, _registry, _projectDirectory).Graph;
+
+        Assert.Equal("c2", loaded.FindNode(chosen.Id)!.PreviewOutputId);
+        Assert.Null(loaded.FindNode(plain.Id)!.PreviewOutputId);
+        // Only the node with a choice writes it: files of other nodes look exactly as before.
+        Assert.Equal(1, json.Split("\"preview\"").Length - 1);
+    }
+
+    [Fact]
+    public void PreviewedOutput_ChangesNothingThatIsComputed()
+    {
+        var node = new GaussianBlurNode();
+        long version = node.Version;
+
+        node.PreviewOutputId = "out";
+
+        Assert.Equal(version, node.Version); // no new version -> no recomputation of it or anything below
+    }
+
+    [Fact]
+    public void PreviewedOutput_SurvivesCopyAndPaste()
+    {
+        var graph = new Graph();
+        var chosen = graph.AddNode(new SplitChannelsNode { PreviewOutputId = "c3" });
+        GraphDocument document = GraphSerializer.ToDocument(graph, _registry, _projectDirectory);
+
+        GraphDocument pasted = GraphFragments.WithNewIds(GraphFragments.Extract(document, new HashSet<Guid> { chosen.Id }), 10, 10);
+
+        Assert.Equal("c3", pasted.Nodes.Single().Preview);
     }
 
     [Fact]

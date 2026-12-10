@@ -63,6 +63,7 @@ The list below is what already works in the app. It is kept up to date with ever
 * [x] Connections checked while dragging: only fitting inputs are highlighted
 * [x] Live preview of any node at full resolution, with pixel values under the cursor and 1:1 zoom
 * [x] Thumbnails, numbers and computation time on every node; slow nodes highlighted
+* [x] An eye next to the outputs of nodes with several pictures: choose which one the thumbnail and the preview show (saved with the project)
 * [x] Palette with categories and port previews, drag and drop or double-click to add
 * [x] Quick add: Space / Tab opens a search (by name, initials or category); a wire dropped on empty canvas offers only the nodes that fit - your saved Python nodes included
 * [x] Undo / redo of every edit

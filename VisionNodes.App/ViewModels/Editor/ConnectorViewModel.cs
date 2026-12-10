@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using VisionNodes.App.Controls;
 using VisionNodes.Core.Model;
 
@@ -88,6 +89,33 @@ public partial class ConnectorViewModel : ViewModelBase
     /// <summary>True while a wire is being dragged and this connector WOULD accept it: shown with a halo.</summary>
     [ObservableProperty]
     public partial bool IsHighlighted { get; set; }
+
+    /// <summary>
+    /// An image output of a node with SEVERAL image outputs: it shows an eye that chooses what the node's thumbnail
+    /// and the big preview show. Set by <see cref="NodeViewModel.RefreshPreviewOutput"/>.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool CanBePreviewed { get; set; }
+
+    /// <summary>
+    /// The node offers a choice (several image outputs): every output keeps a column for the eye - empty for a
+    /// number - so the names stay aligned.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool HasPreviewColumn { get; set; }
+
+    /// <summary>This output is the one the preview shows: its eye is lit.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PreviewToolTip))]
+    public partial bool IsPreviewed { get; set; }
+
+    public string PreviewToolTip => IsPreviewed
+        ? "Shown in the thumbnail and, with the node selected, in the preview"
+        : "Show this output in the thumbnail and the preview";
+
+    /// <summary>The eye was clicked: the editor makes this output the node's preview (one undo step).</summary>
+    [RelayCommand]
+    private void ShowInPreview() => Node.PreviewChosen?.Invoke(Node, Port.Id);
 
     partial void OnTypeNameChanged(string value)
     {

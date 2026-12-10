@@ -69,9 +69,9 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
             Outputs = [.. Outputs, new ConnectorViewModel(this, addPort, isInput: false)];
         }
 
-        // Preview the first IMAGE output (a node like "Measure objects" has only Number outputs).
-        PortDefinition? imagePort = node.Outputs.FirstOrDefault(p => p.Type is not (PortType.Number or PortType.Table));
-        PreviewOutput = imagePort is null ? null : new OutputRef(node.Id, imagePort.Id);
+        // Preview the image output the user chose with the eye, else the first one (a node like "Measure objects" has
+        // only Number outputs: nothing to preview).
+        RefreshPreviewOutput();
 
         // A table (Object features) is shown in the preview area instead of an image.
         PortDefinition? tablePort = node.Outputs.FirstOrDefault(p => p.Type == PortType.Table);
@@ -257,8 +257,36 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     public void AppendParameters(IEnumerable<ParameterViewModel> parameters) =>
         Parameters = Parameters.Where(p => p.ExposedOn is null).Concat(parameters).ToList();
 
-    /// <summary>The node's own first image output (null for nodes without one, like Output).</summary>
-    public OutputRef? PreviewOutput { get; }
+    /// <summary>
+    /// The node's own image output its thumbnail and the big preview show: the one chosen with the eye
+    /// (<see cref="Node.PreviewOutputId"/>), otherwise the first. Null for nodes without one, like Output.
+    /// </summary>
+    public OutputRef? PreviewOutput { get; private set; }
+
+    /// <summary>The editor's reaction to an eye being clicked (one undo step, a new preview) - set by the editor.</summary>
+    public Action<NodeViewModel, string>? PreviewChosen { get; set; }
+
+    // Number and Table outputs have no picture: only the other outputs can be previewed.
+    private static bool IsImageOutput(PortDefinition port) => port.Type is not (PortType.Number or PortType.Table);
+
+    /// <summary>
+    /// Reads <see cref="Node.PreviewOutputId"/> again: what <see cref="PreviewOutput"/> is, and which output's eye is on.
+    /// An id that names no image output any more falls back to the first one.
+    /// </summary>
+    public void RefreshPreviewOutput()
+    {
+        List<PortDefinition> images = Node.Outputs.Where(IsImageOutput).ToList();
+        PortDefinition? shown = images.FirstOrDefault(p => p.Id == Node.PreviewOutputId) ?? images.FirstOrDefault();
+        PreviewOutput = shown is null ? null : new OutputRef(Node.Id, shown.Id);
+        // The eyes only where there is a choice: a node with one picture needs none (most nodes - less clutter).
+        bool choice = images.Count > 1;
+        foreach (ConnectorViewModel output in Outputs)
+        {
+            output.HasPreviewColumn = choice;
+            output.CanBePreviewed = choice && !output.IsAddPort && IsImageOutput(output.Port);
+            output.IsPreviewed = output.CanBePreviewed && output.Port.Id == shown?.Id;
+        }
+    }
 
     /// <summary>The node's Table output, if it has one.</summary>
     public OutputRef? TableOutput { get; }

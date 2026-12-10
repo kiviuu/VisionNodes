@@ -184,7 +184,31 @@
             <Setter Property="IsEnabled" Value="{Binding !IsDimmed}" />
         </Style>
         <Style Selector="nodes|NodeOutput" x:DataType="editor:ConnectorViewModel">
-            <Setter Property="Header" Value="{Binding Title}" />
+            <!--
+              The header is the ConnectorViewModel itself (not just its title): the template below shows the name and,
+              on nodes with several image outputs, the eye that chooses what the thumbnail and the preview show.
+              The eye is a Button: it handles the press itself, so clicking it does not start a wire.
+            -->
+            <Setter Property="Header" Value="{Binding}" />
+            <Setter Property="HeaderTemplate">
+                <DataTemplate x:DataType="editor:ConnectorViewModel">
+                    <!--
+                      Name, then the eye right before the dot: output names are aligned to the right, so the eyes
+                      form one column next to the dots. On a node with a choice every output keeps the eye's
+                      place (empty for a number), so the names stay aligned too.
+                    -->
+                    <StackPanel Orientation="Horizontal" Spacing="3">
+                        <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                        <Panel Width="16" IsVisible="{Binding HasPreviewColumn}">
+                            <Button Classes="previewEye" Classes.shown="{Binding IsPreviewed}"
+                                    IsVisible="{Binding CanBePreviewed}" Command="{Binding ShowInPreviewCommand}"
+                                    ToolTip.Tip="{Binding PreviewToolTip}">
+                                <Path Classes="eye" />
+                            </Button>
+                        </Panel>
+                    </StackPanel>
+                </DataTemplate>
+            </Setter>
             <Setter Property="Anchor" Value="{Binding Anchor, Mode=TwoWay}" />
             <Setter Property="IsConnected" Value="{Binding IsConnected}" />
             <Setter Property="ToolTip.Tip" Value="{Binding ToolTipText}" />
@@ -288,6 +312,48 @@
         </Style>
         <Style Selector="Path.isolation.none">
             <Setter Property="Fill" Value="#F85149" />
+        </Style>
+
+        <!--
+          The eye next to an output (nodes with several image outputs): lit = the output the thumbnail and the preview
+          show; the others faint until the mouse is over them. No button chrome - only the icon.
+        -->
+        <Style Selector="Button.previewEye">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Opacity" Value="0.35" />
+        </Style>
+        <Style Selector="Button.previewEye:pointerover">
+            <Setter Property="Opacity" Value="0.85" />
+        </Style>
+        <Style Selector="Button.previewEye.shown">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <!-- Fluent paints its own hover / pressed background into the template's presenter: keep it see-through. -->
+        <Style Selector="Button.previewEye:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.previewEye:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Path.eye">
+            <!--
+              An eye: the almond outline and the iris, both drawn as lines. Not stretched, and 1 px inside its 14 x 10
+              box: a stretched shape is fitted WITHOUT its line width, so the line stuck out and was cut off.
+            -->
+            <Setter Property="Data" Value="M 1,5 C 3.5,1 10.5,1 13,5 C 10.5,9 3.5,9 1,5 Z M 7,3 A 2,2 0 1 1 6.99,3 Z" />
+            <Setter Property="Stroke" Value="#8B949E" />
+            <Setter Property="StrokeThickness" Value="1.2" />
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="10" />
+            <Setter Property="Stretch" Value="None" />
+        </Style>
+        <Style Selector="Button.previewEye.shown Path.eye">
+            <Setter Property="Stroke" Value="#58A6FF" />
+            <Setter Property="Fill" Value="#3358A6FF" />
         </Style>
 
         <!-- Computation time in the node header: quiet, unless the node is slow. -->
@@ -394,8 +460,8 @@
                            Cursor="Hand">
                         <nodes:NodeInput DataContext="{Binding Input}" Header="" Width="14" Height="14" MinWidth="0" MinHeight="0"
                                          Padding="0" Margin="0" />
-                        <nodes:NodeOutput DataContext="{Binding Output}" Header="" Width="14" Height="14" MinWidth="0" MinHeight="0"
-                                          Padding="0" Margin="0" />
+                        <nodes:NodeOutput DataContext="{Binding Output}" Header="" HeaderTemplate="{x:Null}" Width="14" Height="14"
+                                          MinWidth="0" MinHeight="0" Padding="0" Margin="0" />
                     </Panel>
                 </Border>
             </DataTemplate>
