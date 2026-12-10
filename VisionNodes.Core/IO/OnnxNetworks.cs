@@ -16,11 +16,37 @@ namespace VisionNodes.Core.IO;
 /// </remarks>
 public static class OnnxNetworks
 {
-    /// <summary>Files kept loaded; the one used longest ago is dropped beyond this.</summary>
-    private const int MaxFiles = 4;
+    /// <summary>The default of <see cref="MaxFiles"/>.</summary>
+    public const int DefaultMaxFiles = 4;
+
+    private static int _maxFiles = DefaultMaxFiles;
 
     private static readonly object Gate = new();
     private static readonly Dictionary<string, Model> Models = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Files kept loaded; the one used longest ago is dropped beyond this (Tools > Settings). Lowering it drops the
+    /// surplus at once - a net still in use ends when it is given back.
+    /// </summary>
+    public static int MaxFiles
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return _maxFiles;
+            }
+        }
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            lock (Gate)
+            {
+                _maxFiles = value;
+                DropOldest();
+            }
+        }
+    }
 
     /// <summary>A net to use on this thread only; disposing gives it back to the pool.</summary>
     public sealed class Lease : IDisposable
@@ -118,7 +144,7 @@ public static class OnnxNetworks
 
     private static void DropOldest()
     {
-        while (Models.Count > MaxFiles)
+        while (Models.Count > _maxFiles) // under Gate
         {
             Model oldest = Models.Values.MinBy(m => m.LastUse)!;
             oldest.Retire();

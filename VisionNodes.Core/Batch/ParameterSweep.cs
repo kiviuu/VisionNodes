@@ -39,8 +39,11 @@ public sealed record SweepResult(IReadOnlyList<SweepRow> Rows, bool Cancelled, T
 /// </remarks>
 public sealed class SweepPlan
 {
-    /// <summary>More combinations are refused: a typo in a range ("0.001" as the step) must not start a week of work.</summary>
-    public const int MaxCombinations = 2000;
+    /// <summary>
+    /// More combinations are refused by default: a typo in a range ("0.001" as the step) must not start a week of work.
+    /// The app passes its own (Tools > Settings) to <see cref="TryCreate"/>.
+    /// </summary>
+    public const int DefaultMaxCombinations = 2000;
 
     private SweepPlan(GraphSnapshot snapshot, Guid sourceNodeId, bool isVideo, IReadOnlyList<BatchItem> items,
         IReadOnlyList<SweepAxis> axes, IReadOnlyList<IReadOnlyList<object>> combinations, IReadOnlyList<MeasurementColumn> columns)
@@ -111,7 +114,8 @@ public sealed class SweepPlan
             || parameter.ValueType.IsEnum);
 
     /// <summary>Checks the graph and the axes; a problem is a message for the user (null plan), not an exception.</summary>
-    public static SweepPlan? TryCreate(GraphSnapshot snapshot, IReadOnlyList<SweepAxis> axes, out string? error)
+    public static SweepPlan? TryCreate(GraphSnapshot snapshot, IReadOnlyList<SweepAxis> axes, out string? error,
+        int maxCombinations = DefaultMaxCombinations)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(axes);
@@ -136,9 +140,9 @@ public sealed class SweepPlan
             return null;
         }
         long combinations = axes.Aggregate(1L, (product, axis) => product * axis.Values.Count);
-        if (combinations > MaxCombinations)
+        if (combinations > maxCombinations)
         {
-            error = $"{combinations} combinations - at most {MaxCombinations}. Use fewer values (a larger step).";
+            error = $"{combinations} combinations - at most {maxCombinations} (Tools > Settings). Use fewer values (a larger step).";
             return null;
         }
 

@@ -36,8 +36,8 @@ public sealed class PythonRuntime : IDisposable
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     private readonly string _settingsFile;
-    private readonly PythonWorkerOptions _options;
-    private readonly int _maxWorkers;
+    private volatile PythonWorkerOptions _options; // replaced as a whole (ChangeLimits), read without the lock
+    private int _maxWorkers;
     private readonly object _gate = new();
     private PythonWorkerPool? _pool;
     private bool _disposed;
@@ -213,6 +213,31 @@ public sealed class PythonRuntime : IDisposable
             pool = _pool ??= new PythonWorkerPool(Interpreter!, _options, _maxWorkers);
         }
         return pool.Rent(cancellationToken);
+    }
+
+    /// <summary>
+    /// New limits for the workers (Tools > Settings). Workers started from now on get them; idle ones end now, busy ones
+    /// when their call ends - a running process keeps the limits it was started with (its memory limit is the Job's or
+    /// setrlimit's, set at its start).
+    /// </summary>
+    /// <param name="maxWorkers">0 = the pool's default.</param>
+    public void ChangeLimits(PythonWorkerOptions options, int maxWorkers)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxWorkers);
+        lock (_gate)
+        {
+            if (options == _options && maxWorkers == _maxWorkers)
+            {
+                return; // nothing for Python changed: the warm workers stay
+            }
+            _options = options;
+            _maxWorkers = maxWorkers;
+            // A new pool on the next call: MaxWorkers of a pool is fixed. The old one ends its idle workers now; busy ones
+            // come back to it and end (a disposed pool keeps none).
+            _pool?.Dispose();
+            _pool = null;
+        }
     }
 
     /// <summary>Workers started with the old isolation must not serve another call.</summary>
