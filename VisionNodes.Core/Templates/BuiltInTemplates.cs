@@ -3,6 +3,7 @@ using VisionNodes.Core.Nodes.Analysis;
 using VisionNodes.Core.Nodes.Color;
 using VisionNodes.Core.Nodes.Conversion;
 using VisionNodes.Core.Nodes.Filters;
+using VisionNodes.Core.Nodes.Geometry;
 using VisionNodes.Core.Nodes.Morphology;
 using VisionNodes.Core.Nodes.Noise;
 using VisionNodes.Core.Nodes.Segmentation;
@@ -32,7 +33,9 @@ public static class BuiltInTemplates
             ForegroundObject(registry),
             FireCandidates(registry),
             MeasureObjects(registry),
-            DenoisingComparison(registry)
+            DenoisingComparison(registry),
+            RemoveHair(registry),
+            LesionOutline(registry)
         ];
     }
 
@@ -118,6 +121,80 @@ public static class BuiltInTemplates
         b.Connect(noise, AddNoiseNode.OutputPort, median, MedianBlurNode.InputPort);
         return b.Build("Denoising comparison",
             "Adds Gaussian noise, then four ways to remove it side by side - select each to compare edges and flat areas.");
+    }
+
+    private static PipelineTemplate RemoveHair(NodeRegistry registry)
+    {
+        var b = new Builder(registry);
+        // Hairs are thin dark lines: a black-hat (closing - image) with an element wider than a hair (17 px) keeps
+        // exactly them - a lesion or a shadow wider than the element stays out. Thresholded, widened by a pixel
+        // (the hair's soft edge), and filled in from the surroundings (the DullRazor idea, with OpenCV's inpainting).
+        var gray = b.Add(new GrayscaleNode(), 0);
+        var blackHat = b.Add(new MorphologyNode { Operation = MorphologyOperation.BlackHat, Radius = 8 }, 1);
+        var threshold = b.Add(new FixedThresholdNode { Threshold = 15 }, 2);
+        var widen = b.Add(new MorphologyNode { Operation = MorphologyOperation.Dilate, Radius = 1 }, 3);
+        var inpaint = b.Add(new InpaintNode { Method = InpaintAlgorithm.Telea, Radius = 5 }, 4);
+        b.Connect(gray, GrayscaleNode.OutputPort, blackHat, MorphologyNode.InputPort);
+        b.Connect(blackHat, MorphologyNode.OutputPort, threshold, ThresholdNodeBase.InputPort);
+        b.Connect(threshold, ThresholdNodeBase.MaskPort, widen, MorphologyNode.InputPort);
+        b.Connect(widen, MorphologyNode.OutputPort, inpaint, InpaintNode.MaskPort);
+        return b.Build("Remove hair (skin photos)",
+            "Finds thin dark lines (hairs) with a black-hat and fills them in from their surroundings, before segmenting a skin lesion. " +
+            "Connect the photo to Grayscale AND to Inpaint's Image. Thicker hair: raise the black-hat's radius; more texture caught: raise the threshold.");
+    }
+
+    private static PipelineTemplate LesionOutline(NodeRegistry registry)
+    {
+        var b = new Builder(registry);
+        // Tried on 15 ISIC 2018 photos with their masks (mean Dice): Otsu on gray 0.54 - the lighting's gradient
+        // splits the skin - on saturation 0.70; GrabCut 0.60; Chan-Vese from the box on saturation 0.67; the snake from
+        // the Otsu start 0.67 (better on some photos, worse on others); Chan-Vese FROM the Otsu start changes nothing
+        // (Otsu already minimizes the same two-class variance). Hence three different methods side by side to compare,
+        // not a chain that pretends to improve.
+
+        // Row 0, the photo cleaned: to about 640 pixels (every radius below is in pixels, and a level set on a 12 MP
+        // photo would take minutes), hairs removed (as in RemoveHair), a median blur against the skin's texture.
+        var resize = b.Add(new ResizeNode { Mode = ResizeMode.FitInside, Width = 640, Height = 640, Interpolation = ResizeInterpolation.Area }, 0);
+        var hairGray = b.Add(new GrayscaleNode(), 1);
+        var blackHat = b.Add(new MorphologyNode { Operation = MorphologyOperation.BlackHat, Radius = 8 }, 2);
+        var hairMask = b.Add(new FixedThresholdNode { Threshold = 15 }, 3);
+        var widen = b.Add(new MorphologyNode { Operation = MorphologyOperation.Dilate, Radius = 1 }, 4);
+        var inpaint = b.Add(new InpaintNode { Method = InpaintAlgorithm.Telea, Radius = 5 }, 5);
+        var median = b.Add(new MedianBlurNode { Radius = 2 }, 6);
+        b.Connect(resize, ResizeNode.OutputPort, hairGray, GrayscaleNode.InputPort);
+        b.Connect(resize, ResizeNode.OutputPort, inpaint, InpaintNode.ImagePort);
+        b.Connect(hairGray, GrayscaleNode.OutputPort, blackHat, MorphologyNode.InputPort);
+        b.Connect(blackHat, MorphologyNode.OutputPort, hairMask, ThresholdNodeBase.InputPort);
+        b.Connect(hairMask, ThresholdNodeBase.MaskPort, widen, MorphologyNode.InputPort);
+        b.Connect(widen, MorphologyNode.OutputPort, inpaint, InpaintNode.MaskPort);
+        b.Connect(inpaint, InpaintNode.OutputPort, median, MedianBlurNode.InputPort);
+
+        // Row 1, the classic segmentation on the SATURATION: a lesion is more saturated than skin, and saturation
+        // hardly changes with the lighting. Otsu, holes filled, the edge smoothed.
+        var hsv = b.Add(new ColorSpaceNode { Space = ColorSpace.Hsv, Direction = ColorDirection.ToSpace }, 1, 1);
+        var split = b.Add(new SplitChannelsNode(), 2, 1);
+        var blur = b.Add(new GaussianBlurNode { Sigma = 2 }, 3, 1);
+        var otsu = b.Add(new OtsuThresholdNode(), 4, 1);
+        var fill = b.Add(new FillHolesNode(), 5, 1);
+        var open = b.Add(new MorphologyNode { Operation = MorphologyOperation.Open, Radius = 3 }, 6, 1);
+        b.Connect(median, MedianBlurNode.OutputPort, hsv, ColorSpaceNode.InputPort);
+        b.Connect(hsv, ColorSpaceNode.OutputPort, split, SplitChannelsNode.InputPort);
+        b.Connect(split, SplitChannelsNode.OutputPorts[1], blur, GaussianBlurNode.InputPort);
+        b.Connect(blur, GaussianBlurNode.OutputPort, otsu, ThresholdNodeBase.InputPort);
+        b.Connect(otsu, ThresholdNodeBase.MaskPort, fill, FillHolesNode.InputPort);
+        b.Connect(fill, FillHolesNode.OutputPort, open, MorphologyNode.InputPort);
+
+        // The active contours: the snake refines the Otsu mask's largest object into one smooth outline (a small
+        // alpha: the lesions' soft edges pull weakly, a larger one shrinks it); Chan-Vese on the saturation from the
+        // box (the middle of the photo, where a dermoscopy photo has its lesion) - no threshold at all.
+        var snake = b.Add(new ActiveContourNode { Alpha = 0.001, Sigma = 3 }, 7);
+        var levelSet = b.Add(new LevelSetNode { Smoothing = 3, Iterations = 300 }, 7, 1);
+        b.Connect(median, MedianBlurNode.OutputPort, snake, ActiveContourNode.InputPort);
+        b.Connect(open, MorphologyNode.OutputPort, snake, ActiveContourNode.StartPort);
+        b.Connect(split, SplitChannelsNode.OutputPorts[1], levelSet, LevelSetNode.InputPort);
+        return b.Build("Skin lesion outline (active contours)",
+            "Three ways to outline a skin lesion side by side: Otsu on the saturation, a snake refining it, a Chan-Vese level set from the middle. " +
+            "Connect the photo to Resize. To score them: Ground truth -> Resize (the same 640) -> Connected components, and Evaluate segmentation per result.");
     }
 
     /// <summary>Builds one template: nodes on a grid of columns and rows, wires checked by the graph.</summary>
