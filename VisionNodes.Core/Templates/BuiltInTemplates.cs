@@ -146,11 +146,10 @@ public static class BuiltInTemplates
     private static PipelineTemplate LesionOutline(NodeRegistry registry)
     {
         var b = new Builder(registry);
-        // Tried on 15 ISIC 2018 photos with their masks (mean Dice): Otsu on gray 0.54 - the lighting's gradient
-        // splits the skin - on saturation 0.70; GrabCut 0.60; Chan-Vese from the box on saturation 0.67; the snake from
-        // the Otsu start 0.67 (better on some photos, worse on others); Chan-Vese FROM the Otsu start changes nothing
-        // (Otsu already minimizes the same two-class variance). Hence three different methods side by side to compare,
-        // not a chain that pretends to improve.
+        // Three different methods side by side to compare, not a chain that pretends to improve: each wins on some
+        // photos and loses on others (measured on ISIC 2018 photos, see examples/skin-lesion/README.md). Gray splits
+        // the skin along the lighting's gradient, so all three work on the saturation; Chan-Vese from the Otsu start
+        // would change nothing (Otsu already minimizes the same two-class variance).
 
         // Row 0, the photo cleaned: to about 640 pixels (every radius below is in pixels, and a level set on a 12 MP
         // photo would take minutes), hairs removed (as in RemoveHair), a median blur against the skin's texture.
@@ -172,9 +171,8 @@ public static class BuiltInTemplates
         // Row 1, the classic segmentation on the SATURATION: a lesion is more saturated than skin, and saturation
         // hardly changes with the lighting. Otsu, holes filled, the edge smoothed - then only the object nearest to
         // the middle: the photo shows ONE lesion, put in the middle by whoever took it, and the rest are specks and
-        // patches of saturated skin, often at the photo's edges (redness, a darker corner). On the 15 photos this
-        // alone took Otsu from 0.70 to 0.76 mean Dice. Not "drop what touches the border": lesions touch it, or merge
-        // with a stain there.
+        // patches of saturated skin, often at the photo's edges (redness, a darker corner). Not "drop what touches
+        // the border": lesions touch it, or merge with a stain there.
         var hsv = b.Add(new ColorSpaceNode { Space = ColorSpace.Hsv, Direction = ColorDirection.ToSpace }, 1, 1);
         var split = b.Add(new SplitChannelsNode(), 2, 1);
         var blur = b.Add(new GaussianBlurNode { Sigma = 2 }, 3, 1);

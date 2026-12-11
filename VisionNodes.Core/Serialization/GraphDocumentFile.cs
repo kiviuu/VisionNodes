@@ -3,10 +3,8 @@ using System.Text.Json;
 namespace VisionNodes.Core.Serialization;
 
 /// <summary>
-/// Reads and writes <see cref="GraphDocument"/> files.
-/// Ported from SmartExchanger (Services/GraphPersistenceService.cs): only the part
-/// that does not depend on the node model (file IO + structural validation).
-/// Turning a document into a live graph will live next to the graph model.
+/// Reads and writes <see cref="GraphDocument"/> files: file IO and structural validation only. Turning a document
+/// into a live graph is <see cref="GraphSerializer"/>'s job.
 /// </summary>
 public static class GraphDocumentFile
 {
@@ -156,8 +154,7 @@ public static class GraphDocumentFile
             {
                 throw new InvalidDataException("The project contains a connection with an empty port identifier.");
             }
-            // New vs SmartExchanger: catch dangling references here, at the document level,
-            // instead of later while building nodes.
+            // Dangling references are caught here, at the document level, not later while building nodes.
             if (!nodeIds.Contains(connection.SourceNodeId) || !nodeIds.Contains(connection.TargetNodeId))
             {
                 throw new InvalidDataException("The project contains a connection to a node that does not exist.");

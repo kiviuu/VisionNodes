@@ -41,10 +41,8 @@ public sealed class EvaluationSession : IAsyncDisposable
     private readonly EvaluationCache _cache = new();
     private readonly Dictionary<OutputRef, CachedThumbnail> _thumbnails = new();
 
-    // SemaphoreSlim(1, 1) used as an ASYNC lock. A C# "lock" cannot be used here: it is tied
-    // to the thread that took it, and code after "await" may continue on a different thread,
-    // so the compiler forbids "await" inside a lock block. WaitAsync also lets a waiting
-    // request be cancelled while it waits.
+    // An async lock: a run awaits while holding it, which a C# lock does not allow. WaitAsync also lets a waiting
+    // request be cancelled.
     private readonly SemaphoreSlim _runLock = new(1, 1);
 
     // Protects _current and _disposed. Held only for a few instructions, never across await.
@@ -96,9 +94,7 @@ public sealed class EvaluationSession : IAsyncDisposable
 
         // Our own copy, taken on the caller's thread: the caller may reuse its collection while we run.
 
-        // Everything before the first "await" runs synchronously on the CALLER's thread.
-        // That is why the snapshot is taken here: on the UI thread, while nobody else
-        // can be editing the graph.
+        // Still on the caller's (UI) thread - before the first await - so nobody is editing the graph now.
         // Ground truth nodes read the file of the image the editor shows: tell them which one before the snapshot.
         Nodes.IO.GroundTruthNode.FollowPreview(graph);
         GraphSnapshot snapshot = graph.CreateSnapshot();
@@ -107,7 +103,7 @@ public sealed class EvaluationSession : IAsyncDisposable
         // An output of a group means the real output behind it (groups are expanded in the snapshot).
         var wanted = fullResolutionOutputs.Select(snapshot.ResolveAlias).ToHashSet();
 
-        // Linked: cancelled when EITHER the caller's token fires OR we cancel it ourselves.
+        // Cancelled by the caller's token or by a newer request.
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CancellationTokenSource? previous;
         lock (_gate)
@@ -131,10 +127,8 @@ public sealed class EvaluationSession : IAsyncDisposable
 
         CancellationToken token = cts.Token;
 
-        // Wait for the previous run to leave the cache. If a newer request arrives meanwhile,
-        // WaitAsync is cancelled. ConfigureAwaitOptions.SuppressThrowing (.NET 8+) means:
-        // "do not throw when the awaited task is cancelled, just continue" - we then look at the
-        // task's state ourselves. No exception is created for this frequent, expected case.
+        // Wait for the previous run to leave the cache; a newer request cancels the wait. Being replaced is frequent
+        // and expected, so the wait does not throw (SuppressThrowing) and its state is checked instead.
         Task wait = _runLock.WaitAsync(token);
         await wait.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (wait.IsCanceled)
@@ -144,10 +138,7 @@ public sealed class EvaluationSession : IAsyncDisposable
 
         try
         {
-            // Task.Run moves the CPU-heavy work to a thread-pool thread, so the UI thread
-            // stays free to draw and react to input.
-            // ConfigureAwait(false): library code does not need to come back to the UI
-            // thread. The CALLER's own await (without ConfigureAwait) still does.
+            // Off the UI thread. Nothing below needs it again (ConfigureAwait(false)); the caller's await returns there.
             EvaluationReport? report = await Task.Run(() => TryRun(snapshot, wanted, token))
                 .ConfigureAwait(false);
 
@@ -176,10 +167,8 @@ public sealed class EvaluationSession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Runs on the thread pool. Catches our own cancellation INSIDE our code, so the exception
-    /// never travels into the framework's Task machinery. That matters for debugging: with
-    /// "Just My Code", Visual Studio stops on every exception that leaves user code uncaught
-    /// ("user-unhandled"), even if the framework handles it a moment later.
+    /// Runs on the thread pool. Our own cancellation is caught here, inside our code: an exception that leaves user
+    /// code makes the debugger stop ("user-unhandled") on every replaced request.
     /// </summary>
     private EvaluationReport? TryRun(GraphSnapshot snapshot, HashSet<OutputRef> fullResolutionOutputs, CancellationToken token)
     {
@@ -304,10 +293,6 @@ public sealed class EvaluationSession : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Returns the session's own thumbnail for an output, recreating it only when the
-    /// cache entry changed. Same stamp idea as in the cache: equal stamp = same image.
-    /// </summary>
     /// <summary>The profile: every node with a cache entry, in the order the run went through them.</summary>
     private List<NodeTiming> Timings(GraphSnapshot snapshot, long stampBefore) =>
         TopologicalSort.Layers(snapshot.Nodes, snapshot.Connections)
@@ -319,6 +304,10 @@ public sealed class EvaluationSession : IAsyncDisposable
                 x.Entry.ThreadId, x.Entry.OutputBytes))
             .ToList();
 
+    /// <summary>
+    /// Returns the session's own thumbnail for an output, recreating it only when the
+    /// cache entry changed. Same stamp idea as in the cache: equal stamp = same image.
+    /// </summary>
     private Mat GetThumbnail(OutputRef key, PortType type, Mat source, long stamp)
     {
         if (_thumbnails.TryGetValue(key, out CachedThumbnail? cached))

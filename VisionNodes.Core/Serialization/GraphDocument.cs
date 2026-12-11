@@ -4,13 +4,11 @@ namespace VisionNodes.Core.Serialization;
 
 /// <summary>
 /// On-disk (JSON) representation of a graph. Pure data, no behaviour.
-/// Ported from SmartExchanger (Models/GraphDocument.cs).
 /// </summary>
 /// <remarks>
 /// Deliberately separate from the runtime graph model: the file format can stay
 /// stable (and be migrated by <see cref="FormatVersion"/>) while the model evolves.
-/// The same document is used for saving projects, running pipelines from the CLI
-/// and (later) snapshot-based undo/redo.
+/// The same document is used for saving projects, batch runs, copy / paste and the editor's undo history.
 /// </remarks>
 public sealed class GraphDocument
 {
@@ -24,8 +22,7 @@ public sealed class GraphDocument
 
     /// <summary>
     /// Editor annotations: frames that group nodes visually and carry a comment. Not part of the graph -
-    /// a batch run or the CLI ignores them. Missing in older files: the default (empty) list is kept, so
-    /// adding this did not need a new FormatVersion.
+    /// a batch run ignores them. Missing in older files: the default (empty) list.
     /// </summary>
     public List<FrameDocument> Frames { get; init; } = new();
 }
@@ -35,8 +32,8 @@ public sealed class GraphDocument
 /// <see cref="Kind"/>, a comment note (Info, Todo, Warning...). Both are pure editor data: the graph never reads them.
 /// </summary>
 /// <remarks>
-/// A record: copies are made with "with { X = ... }", which keeps every other field - also the ones added later
-/// (a copy that lists the fields one by one silently dropped a new one).
+/// A record: make copies with "with { X = ... }", which keeps every other field - a copy that lists the fields one
+/// by one drops any field added later.
 /// </remarks>
 public sealed record FrameDocument
 {
@@ -60,7 +57,7 @@ public sealed record FrameDocument
 
     /// <summary>
     /// A comment instead of a frame: its kind's NAME ("Info", "Warning"...), interpreted by the editor (an unknown name
-    /// is shown as Info). Null = a frame - left out of the file, so frames look exactly as before.
+    /// is shown as Info). Null = a frame, and then left out of the file.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
@@ -83,15 +80,15 @@ public sealed class NodeDocument
     public double Y { get; init; }
 
     /// <summary>
-    /// Switched off by the user (Node.IsBypassed). Left out of the file when false, so projects without
-    /// bypassed nodes look exactly as before - and older files simply read as "not bypassed".
+    /// Switched off by the user (Node.IsBypassed). Left out of the file when false; a missing value reads as
+    /// "not bypassed".
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Bypassed { get; init; }
 
     /// <summary>
-    /// The output the editor previews (Node.PreviewOutputId). Left out when it is the default (the first image output),
-    /// so older files and most nodes look exactly as before.
+    /// The output the editor previews (Node.PreviewOutputId). Left out when it is the default (the first image
+    /// output).
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Preview { get; init; }

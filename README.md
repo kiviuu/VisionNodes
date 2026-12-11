@@ -329,6 +329,8 @@ with the packages above; without it they are skipped.
 * Batch runs are a producer - consumer pipeline (`Parallel.ForEachAsync`, bounded `Channel`s), with native memory
   (`Mat`) disposed deterministically.
 
+The parts, how data flows through them and the design decisions behind them: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Repository overview
 
 ```text

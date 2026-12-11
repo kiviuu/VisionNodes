@@ -49,9 +49,8 @@ public sealed class NodeDescriptor
 
     /// <summary>Creates a new node with default parameters and a fresh id.</summary>
     /// <remarks>
-    /// Activator.CreateInstance calls the public parameterless constructor through reflection.
-    /// If that constructor throws, the exception arrives wrapped in TargetInvocationException;
-    /// that only happens for a bug in the node class, so it is not unwrapped here.
+    /// A constructor that throws arrives wrapped in TargetInvocationException; that only happens for a bug in the
+    /// node class, so it is not unwrapped here.
     /// </remarks>
     public Node Create() => (Node)Activator.CreateInstance(NodeType)!;
 

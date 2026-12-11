@@ -36,10 +36,6 @@ public sealed record PortDefinition(string Id, string DisplayName, PortType Type
     /// Empty = fixed type. The current type of a following output is known only inside a graph
     /// (<see cref="Graph.GetOutputType"/>), because it depends on the connections.
     /// </para>
-    /// <para>
-    /// "init" = can be set only in an object initializer (<c>new PortDefinition(...) { TypeSources = ... }</c>),
-    /// after that the port is immutable like the rest of the record.
-    /// </para>
     /// </remarks>
     public IReadOnlyList<string> TypeSources { get; init; } = [];
 

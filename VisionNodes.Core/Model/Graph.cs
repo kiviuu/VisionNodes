@@ -14,9 +14,8 @@ namespace VisionNodes.Core.Model;
 /// (Outputs may fan out to any number of inputs.)
 /// </para>
 /// <para>
-/// Not thread-safe: the graph is edited from the UI thread only. Evaluation (later step)
-/// will work on a read-only snapshot, so a background computation never sees a graph
-/// that is being modified at the same time.
+/// Not thread-safe: the graph is edited from one thread (the UI thread). Evaluation works on an immutable
+/// <see cref="GraphSnapshot"/>, so a background computation never sees a graph that is being modified.
 /// </para>
 /// <para>
 /// Two kinds of errors, two mechanisms:
@@ -429,7 +428,6 @@ public sealed class Graph
             {
                 return true;
             }
-            // HashSet.Add returns false if already present: one call = check + mark.
             if (!visited.Add(current))
             {
                 continue;

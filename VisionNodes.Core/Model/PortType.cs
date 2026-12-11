@@ -29,7 +29,7 @@ public enum PortType
 
     /// <summary>
     /// Measurements of many objects: one row per object, one column per feature (MeasurementTable).
-    /// Added at the END on purpose: existing values keep their numbers.
+    /// New values go at the end, so existing values keep their numbers.
     /// </summary>
     Table
 }

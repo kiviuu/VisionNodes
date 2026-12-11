@@ -17,13 +17,11 @@ public static class PortTypeExtensions
     /// A more specific type may go where a more general one is expected (a mask can be
     /// blurred like any image), but never the other way round: an arbitrary gray image
     /// is NOT a valid mask, it has to go through a threshold node first.
-    /// This is the same rule as passing a derived class where a base class is expected
-    /// (Liskov substitution principle).
+    /// The same rule as passing a derived class where a base class is expected.
     /// Labels and Number are separate worlds and only connect to themselves.
     /// </remarks>
     public static bool CanConnectTo(this PortType source, PortType target) => (source, target) switch
     {
-        // Tuple pattern: one readable table instead of nested if/else.
         _ when source == target => true,
         (PortType.GrayImage, PortType.Image) => true,
         (PortType.BinaryMask, PortType.Image) => true,

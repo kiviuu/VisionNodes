@@ -80,7 +80,7 @@ public sealed class DatasetNode : Node
         AddOutput(CountPort, "Objects", PortType.Number);
     }
 
-    /// <summary>The id of the input for class <paramref name="index"/>: "objects" (the first, as before), "objects2"...</summary>
+    /// <summary>The id of the input for class <paramref name="index"/>: "objects" (the first), "objects2"...</summary>
     public static string ObjectsPortOf(int index) => index == 0 ? ObjectsPort : $"{ObjectsPort}{index + 1}";
 
     /// <summary>The class names from the "Classes" text: separated by commas, trimmed, empty ones left out.</summary>

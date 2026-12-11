@@ -14,7 +14,7 @@ public enum NodeStatus
 
     /// <summary>
     /// Switched off by the user (Node.IsBypassed): not computed, its outputs pass the input data on unchanged.
-    /// Added at the END on purpose: existing values keep their numbers.
+    /// New values go at the end, so existing values keep their numbers.
     /// </summary>
     Bypassed
 }

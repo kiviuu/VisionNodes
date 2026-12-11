@@ -623,10 +623,10 @@ public sealed class BatchPlan
         return null;
     }
 
-    /// <summary>"{name}_mask" for "C:\in\cell.tif" (item 3 of 24) -> "cell_mask"; {index} -> "03", {ext} -> "tif".</summary>
     /// <summary>
-    /// The output file name (without extension) for an item. For a video frame {name} is the video's name with the
-    /// frame number ("clip_0120"), so the default pattern gives every frame its own file; {frame} is the number alone.
+    /// The output file name (without extension) for an item: "{name}_mask" for "C:\in\cell.tif" (item 3 of 24) ->
+    /// "cell_mask"; {index} -> "03", {ext} -> "tif". For a video frame {name} is the video's name with the frame
+    /// number ("clip_0120"), so the default pattern gives every frame its own file; {frame} is the number alone.
     /// </summary>
     public static string FormatName(string pattern, string sourcePath, int index, int digits, int? frame = null,
         int frameDigits = 1)

@@ -1,9 +1,7 @@
 namespace VisionNodes.Core.History;
 
 /// <summary>
-/// Bounded undo/redo stacks.
-/// Ported from SmartExchanger (History/UndoRedoManager.cs) with small fixes:
-/// capacity must be at least 1 and trimming logic is shared.
+/// Bounded undo/redo stacks: past the capacity the oldest action is dropped.
 /// </summary>
 /// <remarks>
 /// Not thread-safe on purpose: history is an editor concern and is only touched
@@ -26,7 +24,7 @@ public sealed class UndoRedoManager
 
     public UndoRedoManager(int capacity)
     {
-        // SmartExchanger accepted 0, which silently discarded every recorded action.
+        // 0 would silently discard every recorded action.
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         _capacity = capacity;
     }

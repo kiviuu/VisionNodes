@@ -37,14 +37,12 @@ public sealed class ParameterDescriptor
     /// Empty for other types.
     /// </summary>
     /// <remarks>
-    /// Why an attribute and not the XML comments (/// summary) above the members? XML comments exist only
-    /// for the compiler and the IDE; they are not in the compiled program, so the UI cannot show them.
-    /// An attribute is stored in the assembly and can be read through reflection - like [Param] and [Node].
+    /// An attribute, not the XML comment above the member: XML comments are not in the compiled program, so the UI
+    /// could not show them.
     /// </remarks>
     public IReadOnlyList<ChoiceDescriptor> Choices { get; }
 
     private static IReadOnlyList<ChoiceDescriptor> ReadChoices(Type enumType) =>
-        // GetFields(Public | Static): enum members are public static fields of the enum type.
         enumType.GetFields(BindingFlags.Public | BindingFlags.Static)
             .Select(field => new ChoiceDescriptor(
                 field.GetValue(null)!,
@@ -83,7 +81,6 @@ public sealed class ParameterDescriptor
     public object? DefaultValue { get; }
 
     /// <summary>True when <paramref name="node"/> still has the default value of this parameter.</summary>
-    // object.Equals compares boxed values by value: 1.5 equals 1.5, MorphologyOperation.Open equals Open.
     public bool IsDefault(Node node) => Equals(GetValue(node), DefaultValue);
 
     public bool IsNumeric => ValueType == typeof(double) || ValueType == typeof(int);

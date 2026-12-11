@@ -31,14 +31,12 @@ public enum PickShape
 /// </summary>
 /// <remarks>
 /// <para>
-/// Only metadata, like [Param]: the node still has ordinary parameters, saved and evaluated exactly as
-/// before, and a CLI run never looks at this attribute. The editor reads it through the registry
-/// (NodeDescriptor.Pick).
+/// Only metadata, like [Param]: the parameters are ordinary parameters, saved and evaluated like any other, and a
+/// run without UI never looks at this attribute. The editor reads it through the registry (NodeDescriptor.Pick).
 /// </para>
 /// <para>
-/// nameof(...) instead of string literals: renaming the property renames the argument too (or the code
-/// stops compiling) - a typo cannot silently break the link. The registry still checks the names, because
-/// nameof only guarantees that SOME member of that name exists, not that it is a [Param] of the right type.
+/// Pass the names with nameof(...). The registry still checks them: nameof only guarantees that SOME member of
+/// that name exists, not that it is a [Param] of the right type.
 /// </para>
 /// <para>
 /// One constructor per shape: the shape follows from the arguments, so an invalid combination ("a point

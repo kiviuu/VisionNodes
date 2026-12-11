@@ -141,7 +141,7 @@ public static class GraphEvaluator
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     bool wasComputed = EvaluateNode(snapshot, node, cache, runStarted, cancellationToken);
-                    // Interlocked: two nodes finishing at once must not lose a count ("count++" is read + write).
+                    // Two nodes may finish at once.
                     Interlocked.Increment(ref wasComputed ? ref computed : ref reused);
                 }
                 finally
@@ -151,9 +151,8 @@ public static class GraphEvaluator
             }, cancellationToken);
         }
 
-        // Waits for EVERY task (WhenAll completes only when all of them have), then rethrows: the cancellation
-        // as OperationCanceledException, like the sequential loop. GetResult instead of .Wait(): it throws the
-        // exception itself, not wrapped in an AggregateException.
+        // Waits for EVERY task, then rethrows the first exception unwrapped (a cancellation as
+        // OperationCanceledException, like the sequential loop).
         Task.WhenAll(done.Values).GetAwaiter().GetResult();
         return new EvaluationStats(computed, reused);
     }
@@ -239,8 +238,6 @@ public static class GraphEvaluator
         var outputs = new NodeOutputs(node, inputs);
 
         // 2. Run the node. Any exception (except our cancellation) becomes a Failed outcome.
-        // Stopwatch.GetTimestamp + GetElapsedTime: the high-resolution timer without allocating a
-        // Stopwatch object per node.
         long started = Stopwatch.GetTimestamp();
         string? error;
         try
@@ -267,8 +264,6 @@ public static class GraphEvaluator
         }
         return Finished(NodeStatus.Succeeded, outputs.Note, outputs.Values, duration);
 
-        // Local function: captures node, bindings and cache from the enclosing method,
-        // so the three exits above stay one-liners.
         CacheEntry Finished(NodeStatus status, string? message, IReadOnlyDictionary<string, object>? values = null,
             TimeSpan duration = default) => new()
         {
