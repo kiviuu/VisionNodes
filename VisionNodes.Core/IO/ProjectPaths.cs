@@ -2,7 +2,6 @@ namespace VisionNodes.Core.IO;
 
 /// <summary>
 /// Converts file paths stored inside project files (images, source/output folders).
-/// Ported from SmartExchanger (NodeStateSerializer.ConvertTexturePathForSave / ResolveTexturePath).
 /// </summary>
 /// <remarks>
 /// Paths are stored relative to the project file when possible, so a project folder

@@ -10,12 +10,11 @@ namespace VisionNodes.Core.Nodes.Analysis;
 /// Takes a MASK (not labels): everything it needs - per-object area and contour length - OpenCV
 /// computes from a mask directly (connectedComponentsWithStats + findContours/arcLength). Measuring a
 /// label map would need custom per-pixel code, because OpenCV has no "statistics per given label".
-/// Label maps from watershed can still be measured later: their objects are separated by boundary
-/// lines, so "labels &gt; 0" gives a mask with the same objects.
+/// Label maps from watershed can still be measured: their objects are separated by boundary lines, so
+/// "labels &gt; 0" gives a mask with the same objects.
 /// </para>
 /// <para>
-/// Only summary numbers for now. Per-object values (a table: one row per object) need a new port
-/// type; that will come with the batch pipeline, which should write them to CSV.
+/// Summary numbers only; one row per object is <see cref="ObjectFeaturesNode"/>'s table.
 /// </para>
 /// </remarks>
 [Node("analysis.measure-objects", "Measure objects", Category = "Analysis",

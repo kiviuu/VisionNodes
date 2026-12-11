@@ -90,7 +90,7 @@ public sealed record YoloTrainingOptions
 
     public TrainingDevice Device { get; init; } = TrainingDevice.Automatic;
 
-    // ---- advanced: Ultralytics' defaults, so that leaving them alone trains exactly as before ----
+    // ---- advanced: Ultralytics' defaults, so that leaving them alone trains as Ultralytics would ----
 
     public TrainingOptimizer Optimizer { get; init; } = TrainingOptimizer.Automatic;
 

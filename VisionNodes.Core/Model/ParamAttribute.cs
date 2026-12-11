@@ -73,8 +73,7 @@ public sealed class ParamAttribute : Attribute
 
     public string DisplayName { get; }
 
-    // Attribute arguments must be compile-time constants (numbers, strings, enums, typeof(...)).
-    // double.NegativeInfinity is a const, so "no limit" can be the default.
+    // Infinite = no limit.
     public double Min { get; set; } = double.NegativeInfinity;
 
     public double Max { get; set; } = double.PositiveInfinity;

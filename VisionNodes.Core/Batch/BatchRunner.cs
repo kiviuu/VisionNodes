@@ -160,7 +160,6 @@ public static class BatchRunner
         return new BatchSummary(plan.Items.Count, completed, cancelled, stopwatch.Elapsed, failures);
     }
 
-    /// <summary>One image: runs on a worker (thread-pool) thread. Errors become a failed result.</summary>
     /// <summary>
     /// A video: producer - consumers. ONE reader decodes the video in order (Grab for the frames in between,
     /// Retrieve only for the wanted ones) and puts the frames into a small bounded channel; the workers take them
@@ -310,6 +309,7 @@ public static class BatchRunner
         }
     }
 
+    /// <summary>One image: runs on a worker (thread-pool) thread. Errors become a failed result.</summary>
     private static BatchItemResult Process(BatchPlan plan, BatchItem item, VideoFrame? frame,
         ConcurrentBag<EvaluationCache> caches, BatchOptions options, CancellationToken token)
     {

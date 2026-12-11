@@ -2,7 +2,6 @@ namespace VisionNodes.Core.History;
 
 /// <summary>
 /// A single reversible editor operation.
-/// Ported from SmartExchanger (History/IUndoableAction.cs).
 /// </summary>
 public interface IUndoableAction
 {

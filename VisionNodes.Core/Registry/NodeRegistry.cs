@@ -5,8 +5,7 @@ namespace VisionNodes.Core.Registry;
 
 /// <summary>
 /// Catalogue of available node types, built by reflection from [Node] / [Param] attributes.
-/// Replaces SmartExchanger's NodeType enum + NodeTypeIds + NodeFactory switches:
-/// adding a node is now ONE new class with an attribute, nothing else to update.
+/// Adding a node is ONE new class with an attribute - no enum, factory or switch to update.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,7 +20,7 @@ namespace VisionNodes.Core.Registry;
 /// </para>
 /// <para>
 /// Note: discovering types by reflection does not work with IL trimming / Native AOT without
-/// extra annotations. VisionNodes is not trimmed, so this is fine for now.
+/// extra annotations; VisionNodes is published untrimmed.
 /// </para>
 /// </remarks>
 public sealed class NodeRegistry

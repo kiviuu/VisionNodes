@@ -8,15 +8,12 @@ namespace VisionNodes.Core.Evaluation;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is the "execution state" kept apart from the graph definition. One graph can have
-/// many caches: the editor keeps one for its whole lifetime, the batch pipeline creates
-/// one per processed image (per worker thread).
+/// Kept apart from the graph definition, so one graph can have many caches: the editor keeps one for its whole
+/// lifetime, a batch run one per worker.
 /// </para>
 /// <para>
-/// Owns every output Mat. A Mat is a small managed object pointing to a large NATIVE buffer
-/// (a 12 Mpx RGB image is ~36 MB). The garbage collector sees only the small object and has
-/// no reason to hurry, so in batch mode memory runs out long before it collects.
-/// Deterministic Dispose is the only reliable way: always dispose the cache (or use <c>using</c>).
+/// Owns every output Mat, and only Dispose frees their native buffers (the garbage collector sees just the small
+/// managed objects): always dispose the cache.
 /// </para>
 /// <para>
 /// Not thread-safe: only one evaluation may use a cache at a time. Mats returned by
@@ -64,8 +61,8 @@ public sealed class EvaluationCache : IDisposable
     }
 
     /// <summary>
-    /// Unique, ever-growing id for a freshly computed entry. Interlocked: "read, add 1, write back" as ONE step,
-    /// so two nodes finishing at the same moment never get the same stamp.
+    /// Unique, ever-growing id for a freshly computed entry; two nodes finishing at the same moment never get the
+    /// same stamp.
     /// </summary>
     internal long NextStamp() => Interlocked.Increment(ref _lastStamp);
 
@@ -107,7 +104,6 @@ public sealed class EvaluationCache : IDisposable
     {
         lock (_gate)
         {
-            // ToList: we cannot remove from a Dictionary while enumerating it.
             foreach (Guid nodeId in _entries.Keys.Where(id => !nodeIds.Contains(id)).ToList())
             {
                 _entries[nodeId].DisposeOutputs();
@@ -153,7 +149,6 @@ public sealed class EvaluationCache : IDisposable
 internal readonly record struct InputBinding(string PortId, Guid SourceNodeId, string SourcePortId, long SourceStamp);
 
 /// <summary>Result of one computation of one node, plus what it was computed FROM.</summary>
-// A record (not a plain class): "entry with { Started = ... }" makes a copy with a few values changed.
 internal sealed record CacheEntry
 {
     public required long NodeVersion { get; init; }

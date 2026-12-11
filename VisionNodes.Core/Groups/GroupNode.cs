@@ -32,8 +32,8 @@ public sealed record ExposedParameter(Guid NodeId, string Parameter);
 /// wires OUTSIDE stay valid (Graph checks that).
 /// </para>
 /// <para>
-/// Compared with SmartExchanger: there a "group" was only a visual frame. Here it is a real subgraph, which
-/// is what makes it reusable (templates, copy and paste) and lets it hide its inner workings.
+/// A real subgraph, not just a visual frame: that is what makes it reusable (templates, copy and paste) and lets it
+/// hide its inner workings.
 /// </para>
 /// </remarks>
 [Node(TypeId, "Group", Category = "Groups", Hidden = true,

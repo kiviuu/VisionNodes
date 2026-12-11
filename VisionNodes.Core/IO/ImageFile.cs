@@ -20,7 +20,7 @@ public enum DeepImageConversion
     Divide
 }
 
-/// <summary>Reading and writing image files - used by "Load image", the editor's export and (later) batch.</summary>
+/// <summary>Reading and writing image files - for "Load image", the editor's export and batch runs.</summary>
 /// <remarks>
 /// Why not Cv2.ImRead / Cv2.ImWrite? On Windows OpenCV opens files with narrow (ANSI) paths, so a path
 /// with Polish letters ("C:\Zdjęcia\próbka.png") silently fails. Here .NET does the file I/O (full

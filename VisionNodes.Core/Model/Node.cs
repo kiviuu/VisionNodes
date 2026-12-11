@@ -7,10 +7,8 @@ namespace VisionNodes.Core.Model;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Unlike SmartExchanger's <c>BaseNodeViewModel</c>, this class knows nothing about the UI:
-/// no <c>INotifyPropertyChanged</c>, no position on the canvas, no title. The App project
-/// wraps a node in a NodeViewModel that adds those things. That separation is what lets
-/// the same node run inside the CLI / batch pipeline.
+/// Knows nothing about the UI: no <c>INotifyPropertyChanged</c>, no position on the canvas, no title - the App wraps
+/// a node in a NodeViewModel that adds those. The same node therefore runs in the editor, in batch runs and without UI.
 /// </para>
 /// <para>
 /// Ports are declared once, in the derived class constructor, and never change afterwards.
@@ -20,12 +18,9 @@ namespace VisionNodes.Core.Model;
 /// </remarks>
 public abstract class Node
 {
-    // Private mutable lists + public read-only views: derived classes add ports only
-    // through AddInput/AddOutput (which validate), outside code can only read them.
-    // COPY-ON-WRITE: a change never edits a list, it replaces it with a new one. A snapshot (MemberwiseClone,
-    // see CreateSnapshot) keeps the old list, so a background evaluation never sees ports change under it.
-    // Only a group's ports change after construction (the user adds and removes them); for every other node
-    // the lists are built in the constructor and stay as they are.
+    // Copy-on-write: derived classes add ports only through AddInput / AddOutput (which validate), and every change
+    // replaces the list instead of editing it. A snapshot (CreateSnapshot) keeps the old list, so a background
+    // evaluation never sees ports change under it. Only groups change their ports after construction.
     private List<PortDefinition> _inputs = new();
     private List<PortDefinition> _outputs = new();
 
@@ -124,13 +119,13 @@ public abstract class Node
             input.Type == output.Type || (input.Type.IsImageChain() && output.Type.IsImageChain()));
     }
 
-    /// <summary>A copy with another bypass state and the SAME version - for "what if" type checks only.</summary>
     /// <summary>
     /// Switches the bypass WITHOUT a new parameter version: only for a short "what if" check that is undone
     /// right away (Graph.TrySetBypassed inside a group). A real change goes through <see cref="IsBypassed"/>.
     /// </summary>
     internal void SetBypassedQuietly(bool bypassed) => _isBypassed = bypassed;
 
+    /// <summary>A copy with another bypass state and the SAME version - for "what if" type checks only.</summary>
     internal Node WithBypass(bool bypassed)
     {
         var copy = (Node)MemberwiseClone();
@@ -144,14 +139,12 @@ public abstract class Node
     /// private double _sigma = 1.0;
     /// public double Sigma { get => _sigma; set => SetParameter(ref _sigma, value); }
     /// </code>
-    /// Same idea as ObservableObject.SetProperty from CommunityToolkit.Mvvm, but instead of
-    /// raising PropertyChanged (a UI concept) it bumps <see cref="Version"/>.
+    /// A change bumps <see cref="Version"/>; there is no PropertyChanged - a node knows no UI.
     /// </summary>
     /// <returns>True if the value changed.</returns>
     protected bool SetParameter<T>(ref T field, T value)
     {
-        // Setting the same value again (e.g. a slider snapping back) must not trigger
-        // a recomputation. EqualityComparer<T>.Default handles value types without boxing.
+        // Setting the same value again (e.g. a slider snapping back) must not trigger a recomputation.
         if (EqualityComparer<T>.Default.Equals(field, value))
         {
             return false;
@@ -166,11 +159,9 @@ public abstract class Node
     /// works on the copy while the UI keeps editing the original.
     /// </summary>
     /// <remarks>
-    /// MemberwiseClone makes a SHALLOW copy: value-type fields and strings are effectively
-    /// copied, reference-type fields are shared. That is safe here because port lists are
-    /// never modified after the constructor. Parameters must therefore be values or immutable
-    /// objects; a mutable array parameter (e.g. a custom kernel) would be shared between
-    /// the UI and the background thread and would need a deep copy.
+    /// A shallow copy: reference-type fields are shared with the original. Port lists are safe (they are replaced,
+    /// never edited), so parameters must be values or immutable objects - a mutable array parameter would be shared
+    /// between the UI and the background evaluation and would need a deep copy here.
     /// </remarks>
     internal Node CreateSnapshot() => (Node)MemberwiseClone();
 
@@ -187,7 +178,7 @@ public abstract class Node
     /// <summary>
     /// Changes the declared type of an existing output. ONLY for a group's input connection point while the
     /// group is being built - before anybody else has seen the node (see Grouping): its ports are otherwise
-    /// as immutable as any other node's. "private protected" = derived classes in THIS assembly only.
+    /// as immutable as any other node's.
     /// </summary>
     private protected void ChangeOutputType(string portId, PortType type) =>
         UpdateOutputs(p => string.Equals(p.Id, portId, StringComparison.Ordinal) ? p with { Type = type } : p);
@@ -228,7 +219,7 @@ public abstract class Node
     /// Computes the node's outputs from its inputs. Called by the evaluator only.
     /// </summary>
     /// <remarks>
-    /// Contract (the same one SmartExchanger's Render had, adapted to Mat):
+    /// Contract:
     /// <list type="bullet">
     /// <item>input Mats are borrowed: never Dispose, modify or output them (Clone if needed),</item>
     /// <item>every declared output must be set, preferably via <see cref="NodeOutputs.CreateImage"/>,</item>
@@ -237,8 +228,7 @@ public abstract class Node
     /// on several images at once (batch), so all per-run data must stay in local variables,</item>
     /// <item>long loops (own algorithms) should call cancellationToken.ThrowIfCancellationRequested().</item>
     /// </list>
-    /// <c>protected internal</c>: visible to derived classes (to override) and to Core (the evaluator),
-    /// but not to the App, which must never run a node directly.
+    /// Only the evaluator calls it; the App never runs a node directly.
     /// </remarks>
     protected internal abstract void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken);
 
@@ -299,7 +289,6 @@ public abstract class Node
     /// The most general type <paramref name="output"/> can ever have, whatever is connected - e.g. for the
     /// palette, which shows node types without any connections. Gaussian blur: Image.
     /// </summary>
-    // Aggregate = "fold": start with output.Type and widen it with every followed input's type in turn.
     public PortType GetWidestType(PortDefinition output) =>
         output.TypeSources.Aggregate(output.Type, (type, inputId) => type.Widen(FindInput(inputId)!.Type));
 

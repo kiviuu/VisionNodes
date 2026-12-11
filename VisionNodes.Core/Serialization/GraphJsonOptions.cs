@@ -5,7 +5,6 @@ namespace VisionNodes.Core.Serialization;
 
 /// <summary>
 /// Shared <see cref="JsonSerializerOptions"/> for graph files and node states.
-/// Ported from SmartExchanger (Options/GraphJsonOptions.cs).
 /// </summary>
 public static class GraphJsonOptions
 {
@@ -26,8 +25,7 @@ public static class GraphJsonOptions
         // survive reordering of enum members.
         options.Converters.Add(new JsonStringEnumConverter());
 
-        // New vs SmartExchanger: freeze the shared instance so no caller can mutate
-        // it at runtime (it is public now, used by Core, App and the future CLI).
+        // Frozen: the instance is shared and public, so no caller may change it.
         options.MakeReadOnly(populateMissingResolver: true);
 
         return options;

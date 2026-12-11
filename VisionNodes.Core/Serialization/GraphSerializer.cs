@@ -28,8 +28,7 @@ public sealed record GraphLoadResult(
 /// </summary>
 /// <remarks>
 /// Generic thanks to <see cref="NodeRegistry"/>: node state = all [Param] properties, so there is
-/// no per-node-type code here (SmartExchanger's NodeStateSerializer needed a switch case
-/// for every node, in both directions).
+/// no per-node-type code here.
 /// </remarks>
 public static class GraphSerializer
 {

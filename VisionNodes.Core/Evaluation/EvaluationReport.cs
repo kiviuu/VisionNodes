@@ -56,7 +56,6 @@ public sealed class EvaluationReport : IDisposable
     /// <summary>Wall-clock time of the graph evaluation itself (without thumbnails and copies).</summary>
     public TimeSpan Elapsed { get; }
 
-    /// <summary>How long the node took when it was last computed; null if it did not run (see EvaluationCache.GetDuration).</summary>
     /// <summary>
     /// The profile of this run: one entry per node of the (expanded) graph, in the order they ran - nodes
     /// computed now and nodes whose cached result was reused.
@@ -82,6 +81,7 @@ public sealed class EvaluationReport : IDisposable
     private OutputRef Real(OutputRef output) => Aliases.GetValueOrDefault(output, output);
 
     /// <summary>For a group: the time of all nodes inside it together.</summary>
+    /// <summary>How long the node took when it was last computed; null if it did not run (see EvaluationCache.GetDuration).</summary>
     public TimeSpan? GetDuration(Guid nodeId)
     {
         if (GroupMembers.TryGetValue(nodeId, out IReadOnlyList<Guid>? members))
@@ -113,7 +113,6 @@ public sealed class EvaluationReport : IDisposable
     public Mat? TakeFullResolution(OutputRef output)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        // Remove(key, out value): take it out of the dictionary and get it in one step.
         return _fullResolution.Remove(Real(output), out Mat? image) ? image : null;
     }
 
