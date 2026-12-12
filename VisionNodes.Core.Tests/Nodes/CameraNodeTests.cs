@@ -62,7 +62,7 @@ public sealed class CameraNodeTests : IDisposable
     }
 
     [Fact]
-    public void Feed_WithBackground_GivesEachPictureItsMovingObjects()
+    public async Task Feed_WithBackground_GivesEachPictureItsMovingObjects()
     {
         // The source opens only after the request is in, so the model sees the clip from its first frame (a file is
         // read in a blink; a real camera would not be that fast).
@@ -77,7 +77,7 @@ public sealed class CameraNodeTests : IDisposable
         Thread.Sleep(200); // the request has set what it wants before the first frame arrives
         opened.Set();
 
-        using CameraPicture picture = request.Result;
+        using CameraPicture picture = await request;
         Assert.NotNull(picture.Moving);
         Assert.NotNull(picture.Background);
         Assert.Equal(picture.Image.Size(), picture.Moving!.Size());

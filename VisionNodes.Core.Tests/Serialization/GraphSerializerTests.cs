@@ -114,7 +114,7 @@ public sealed class GraphSerializerTests : IDisposable
 
         Assert.Equal(comment, result.Frames[0]); // a record: every field, the kind and the time included
         Assert.Equal((null, null), (result.Frames[1].Kind, result.Frames[1].Created));
-        // A frame writes neither: files with frames only look exactly as before.
+        // A frame writes neither: files with frames only have no such keys.
         string json = await File.ReadAllTextAsync(projectFile);
         Assert.Equal(1, json.Split("\"kind\"").Length - 1);
         Assert.Equal(1, json.Split("\"created\"").Length - 1);
@@ -192,7 +192,7 @@ public sealed class GraphSerializerTests : IDisposable
 
         Assert.Equal("c2", loaded.FindNode(chosen.Id)!.PreviewOutputId);
         Assert.Null(loaded.FindNode(plain.Id)!.PreviewOutputId);
-        // Only the node with a choice writes it: files of other nodes look exactly as before.
+        // Only the node with a choice writes it.
         Assert.Equal(1, json.Split("\"preview\"").Length - 1);
     }
 

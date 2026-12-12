@@ -99,7 +99,7 @@ public class GraphTests
         var b = _graph.AddNode(new ImageFilterNode());
         _graph.Connect(a.Id, "out", b.Id, "in");
 
-        // A new, equal record (not the stored instance) is enough.
+        // A new, equal connection (not the stored instance) is enough.
         Assert.True(_graph.Disconnect(new Connection(a.Id, "out", b.Id, "in")));
         Assert.False(_graph.Disconnect(new Connection(a.Id, "out", b.Id, "in")));
     }

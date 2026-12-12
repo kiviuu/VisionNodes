@@ -80,8 +80,8 @@ public class BypassTests
     [Fact]
     public void Connecting_IntoABypassedNode_ChecksThePassedType()
     {
-        // Grayscale bypassed with nothing connected -> Otsu is fine for now; connecting colour into it later
-        // would send colour into Otsu: rejected like any other widening wire.
+        // Grayscale bypassed with nothing connected -> Otsu is fine; connecting colour into it then would send
+        // colour into Otsu: rejected like any other widening wire.
         var graph = new Graph();
         var source = graph.AddNode(new ImageSourceNode());
         var gray = graph.AddNode(new GrayscaleNode());

@@ -18,7 +18,7 @@ public sealed class TemplatesTests : IDisposable
 {
     private static readonly NodeRegistry Registry = NodeRegistry.CreateDefault();
 
-    // A fresh, empty folder per test class instance (xUnit creates one instance per test).
+    // A fresh, empty folder per test.
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "vn-templates-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()

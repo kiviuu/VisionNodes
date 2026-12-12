@@ -5,7 +5,7 @@ using VisionNodes.Core.Tests.Model;
 
 namespace VisionNodes.Core.Tests.Evaluation;
 
-// IAsyncLifetime = async setup/teardown in xUnit (needed because the session disposes asynchronously).
+// IAsyncLifetime: the session disposes asynchronously.
 public sealed class EvaluationSessionTests : IAsyncLifetime
 {
     // Safety net: an async test that deadlocks should fail, not hang the whole test run.
@@ -63,7 +63,7 @@ public sealed class EvaluationSessionTests : IAsyncLifetime
 
     /// <summary>
     /// Signals that it started, then blocks until released or cancelled.
-    /// The events are shared with snapshot copies because MemberwiseClone copies references.
+    /// The events are shared with the snapshot copies (a snapshot copy is shallow).
     /// </summary>
     private sealed class BlockingNode : Node
     {
