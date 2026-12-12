@@ -89,12 +89,7 @@ public sealed partial class BatchViewModel : ViewModelBase
 
     public bool HasFailures => Failures.Count > 0;
 
-    /// <summary>
-    /// [RelayCommand] on an async method taking a CancellationToken generates RunCommand (an
-    /// AsyncRelayCommand) that passes a fresh token to every run. IncludeCancelCommand = true also
-    /// generates RunCancelCommand, which cancels that token - the Cancel button binds to it.
-    /// While the method runs, RunCommand.IsRunning is true and RunCommand cannot execute again.
-    /// </summary>
+    /// <summary>Runs the batch; the Cancel button binds to the generated RunCancelCommand.</summary>
     [RelayCommand(CanExecute = nameof(CanStart), IncludeCancelCommand = true)]
     private async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -103,9 +98,7 @@ public sealed partial class BatchViewModel : ViewModelBase
         ResultText = "";
         ProgressText = "Starting...";
 
-        // Progress<T> remembers the SynchronizationContext of the thread that CREATES it (here the UI
-        // thread) and posts every Report there. The runner reports from a thread-pool thread, but this
-        // lambda always runs on the UI thread, where touching bound properties is allowed.
+        // Created on the UI thread, so every report arrives there - bound properties may be set.
         var progress = new Progress<BatchProgress>(p =>
         {
             Completed = p.Completed;

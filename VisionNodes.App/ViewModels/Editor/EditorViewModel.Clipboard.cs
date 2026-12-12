@@ -19,8 +19,7 @@ public partial class EditorViewModel
     /// <summary>
     /// The copied fragment as JSON (a GraphDocument with absolute paths). A string, not live nodes:
     /// editing the originals after copying does not change what will be pasted.
-    /// In-memory only (SmartExchanger used the system clipboard, which also allows pasting into another
-    /// running instance - not needed here, and much simpler without).
+    /// In-memory only: pasting into another running instance is not needed, and much simpler without.
     /// </summary>
     private string? _clipboard;
 

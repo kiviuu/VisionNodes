@@ -17,8 +17,7 @@ using VisionNodes.Core.Nodes.Scripting;
 using VisionNodes.Core.Nodes.Utility;
 using VisionNodes.Core.Registry;
 using VisionNodes.Core.Scripting;
-// Both Avalonia and OpenCvSharp define "Point". Importing the whole OpenCvSharp namespace would make
-// every "Point" ambiguous (error CS0104), so only the one OpenCV type used here is imported, as an alias.
+// Only Mat: OpenCvSharp's Point, Size, Rect would clash with Avalonia's.
 using Mat = OpenCvSharp.Mat;
 
 namespace VisionNodes.App.ViewModels.Editor;
@@ -28,8 +27,7 @@ namespace VisionNodes.App.ViewModels.Editor;
 /// needs (position, selection, connectors, thumbnail, status, parameter editors).
 /// </summary>
 /// <remarks>
-/// This is the split promised in Core: Node is UI-free, the ViewModel holds UI state.
-/// SmartExchanger mixed both into BaseNodeViewModel. Nothing here depends on Nodify, so the
+/// Node is UI-free, the ViewModel holds UI state. Nothing here depends on Nodify, so the
 /// canvas library can be replaced (e.g. by an own canvas) without touching this class.
 /// </remarks>
 public partial class NodeViewModel : CanvasItemViewModel, IDisposable
@@ -297,8 +295,6 @@ public partial class NodeViewModel : CanvasItemViewModel, IDisposable
     /// <summary>Nodes are drawn above frames (FrameViewModel uses 0).</summary>
     public override int ZIndex => 1;
 
-    // [ObservableProperty] on a PARTIAL property: the CommunityToolkit source generator writes
-    // the other half of the property (backing field + setter raising PropertyChanged).
     [ObservableProperty]
     public partial Bitmap? Thumbnail { get; set; }
 

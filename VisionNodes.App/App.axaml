@@ -14,16 +14,15 @@
     </Application.DataTemplates>
 
     <!--
-      Application-wide resources: visible to EVERY window and control. A {StaticResource Key} lookup
-      walks up from the control through its parents and ends here, so the editor (connectors, wires)
-      and the palette (dots) share ONE definition of the port colours.
+      Application-wide resources: the editor (connectors, wires) and the palette (dots) share ONE definition of
+      the port colours.
     -->
     <Application.Resources>
       <ResourceDictionary>
         <!--
           High contrast (View > Theme): a custom variant that INHERITS Dark (ThemeService.HighContrast). Its colours are
           NOT written here: HighContrastTheme derives all of them from Dark's when the theme is first chosen (the Fluent
-          theme gives every control its own ~900 brushes, so overriding a few colour tokens here changed nothing).
+          theme gives every control its own ~900 brushes, so overriding a few colour tokens here would change nothing).
           A brush put in this dictionary wins over the derived one - the place for a single deliberate exception.
         -->
         <ResourceDictionary.ThemeDictionaries>
@@ -71,8 +70,7 @@
     <Application.Styles>
         <Fluent2Theme />
         <!--
-          Look of the Nodify controls (editor, nodes, connectors, wires). "avares://" = a resource
-          compiled INTO an assembly (here Nodify.Avalonia.dll), not a file on disk.
+          Look of the Nodify controls (editor, nodes, connectors, wires).
         -->
         <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
         <!-- The code editor (AvaloniaEdit) of the Python node's editor window: its look for the Fluent theme. -->

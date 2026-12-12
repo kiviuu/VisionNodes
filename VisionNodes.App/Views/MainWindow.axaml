@@ -11,10 +11,7 @@
         Title="{Binding WindowTitle}"
         Width="1400" Height="850">
 
-    <!--
-      Layout:  menu / palette | node editor | preview + parameters of the selected node / status bar.
-      x:DataType: every {Binding} below is compiled against MainViewModel (compile-time checked).
-    -->
+    <!-- Layout: menu / palette | node editor | preview + parameters of the selected node / status bar. -->
 
     <Window.Styles>
         <Style Selector="TextBlock.header">
@@ -55,18 +52,15 @@
     <DockPanel>
 
         <!--
-          Menu bar. "_" before a letter = access key (Alt+F opens File). InputGesture only DISPLAYS the
-          shortcut next to the item; the shortcut itself is the KeyBinding above.
+          Menu bar. InputGesture only DISPLAYS the shortcut next to the item; the shortcut itself is the KeyBinding above.
         -->
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="_File">
                 <MenuItem Header="_New project" Command="{Binding NewProjectCommand}" InputGesture="Ctrl+N" />
                 <MenuItem Header="_Open project..." Command="{Binding OpenProjectCommand}" InputGesture="Ctrl+O" />
                 <!--
-                  A submenu built from data (MainViewModel.RecentProjects). ItemContainerTheme is the look of
-                  the MenuItems GENERATED for the items - and only of those. A plain <Style Selector="MenuItem">
-                  here would also hit "Open recent" itself and every other MenuItem around it.
-                  BasedOn: start from the theme's normal MenuItem and only add the bindings.
+                  A submenu built from data (MainViewModel.RecentProjects). ItemContainerTheme styles only the GENERATED
+                  MenuItems - a MenuItem style here would also hit "Open recent" itself and every MenuItem around it.
                 -->
                 <MenuItem Header="Open _recent" ItemsSource="{Binding RecentProjects}" IsEnabled="{Binding HasRecentProjects}">
                     <MenuItem.ItemContainerTheme>
@@ -124,8 +118,8 @@
             </MenuItem>
             <MenuItem Header="_Templates">
                 <!--
-                  Built from data like "Open recent": EditorViewModel.TemplateMenu - built-in templates, a separator
-                  (an item whose Header is "-" is drawn as one), then the user's own. The description is the tooltip.
+                  Built from data like "Open recent": EditorViewModel.TemplateMenu - built-in templates, a separator (an item
+                  whose Header is "-"), then the user's own. The description is the tooltip.
                 -->
                 <MenuItem Header="_Insert" ItemsSource="{Binding Editor.TemplateMenu}">
                     <MenuItem.ItemContainerTheme>
@@ -186,10 +180,6 @@
             </DockPanel>
         </Border>
 
-        <!--
-          GridSplitter columns (Auto) let the user drag the borders between panels.
-          A splitter resizes the columns on both sides of it.
-        -->
         <!-- x:Name: the code-behind widens the palette column when an expanded category does not fit. -->
         <Grid x:Name="LayoutGrid" ColumnDefinitions="220,Auto,*,Auto,360">
 
@@ -209,10 +199,6 @@
                 <TreeView x:Name="PaletteTree" ItemsSource="{Binding Palette}" SelectedItem="{Binding SelectedPaletteItem}"
                           DoubleTapped="OnPaletteDoubleTapped">
                     <TreeView.DataTemplates>
-                        <!--
-                          TreeDataTemplate = a DataTemplate that also says where the CHILDREN are
-                          (ItemsSource). TreeView builds the expandable levels from it.
-                        -->
                         <TreeDataTemplate DataType="vm:PaletteCategoryViewModel" ItemsSource="{Binding Items}">
                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                         </TreeDataTemplate>
@@ -278,12 +264,9 @@
             <GridSplitter Grid.Column="3" Width="4" ResizeDirection="Columns" Background="#20808080" />
 
             <!--
-              Preview (top) and parameters (bottom) of the selected node.
-              Both rows are STAR-sized ("3*" and "2*" = 3 : 2 of the free height), so on a big screen the
-              preview grows with the window instead of staying at a fixed pixel height. The GridSplitter
-              between them changes that ratio; MinHeight keeps both usable.
-              A GridSplitter resizes exactly the two rows next to it - so nothing else may sit between
-              the preview row and the splitter (the pixel-info line lives INSIDE the preview row).
+              Preview (top) and parameters (bottom) of the selected node, 3 : 2 of the free height, so on a big screen the
+              preview grows with the window. The GridSplitter resizes exactly the two rows next to it - so nothing else may sit
+              between the preview row and the splitter (the pixel-info line lives INSIDE the preview row).
             -->
             <!--
               The right column has two TABS at its bottom edge, like the side panels of Visual Studio: the preview
@@ -343,9 +326,7 @@
                 <!-- The preview row: the viewer fills it, the info line is docked at its bottom. -->
                 <DockPanel Grid.Row="1">
                     <!--
-                      Pixel value on the left, image size / type and zoom on the right.
-                      "#PreviewViewer.ZoomPercent" binds to a property of the NAMED element (x:Name below)
-                      instead of the DataContext - the zoom is not in any ViewModel.
+                      Pixel value on the left, image size / type and zoom on the right (the zoom is the viewer's own, in no ViewModel).
                     -->
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
                         <TextBlock DockPanel.Dock="Right" Opacity="0.7" FontSize="12"
@@ -357,9 +338,8 @@
                     <Border Background="#18808080" CornerRadius="4">
                         <Grid>
                             <!--
-                              Our own control (Controls/ImageViewer.cs). Mode=OneWayToSource: data flows from the
-                              CONTROL to the ViewModel - the viewer knows which pixel is under the mouse, the
-                              ViewModel looks up its value in the full-resolution image.
+                              Our own control (Controls/ImageViewer.cs). The viewer knows which pixel is under the mouse, the ViewModel looks
+                              up its value in the full-resolution image.
                             -->
                             <!--
                               Picking (Pick toggle): PickMode says what the left button does, Markers are the node's
@@ -378,7 +358,7 @@
                                                   IsVisible="{Binding !Editor.IsTableShown}" />
                             <!--
                               A node with a table (Object features, detections): the table takes the place of the
-                              image (see EditorViewModel.IsTableShown). The familiar pitfall: IsVisible on the OUTER
+                              image (see EditorViewModel.IsTableShown). IsVisible on the OUTER
                               element, because on the element whose DataContext is switched every other binding
                               would already look at the table.
                             -->
@@ -391,20 +371,19 @@
 
                 <!--
                   Visible (the same colour as the column splitters) and 6 px tall: only the splitter itself
-                  can be grabbed, not its margin - a 4 px transparent strip was hard to find.
+                  can be grabbed, not its margin - a thin transparent strip is hard to find.
                 -->
                 <GridSplitter Grid.Row="2" Height="6" Margin="0,4" ResizeDirection="Rows" Background="#20808080" />
 
                 <!--
-                  Same pitfall as before: IsVisible on the OUTER element (DataContext = MainViewModel),
-                  DataContext switched to the selected node only on the inner panel.
+                  IsVisible on the OUTER element (DataContext = MainViewModel), DataContext switched to the
+                  selected node only on the inner panel - on that element the binding would look at the node.
                 -->
                 <Grid Grid.Row="3"
                       IsVisible="{Binding Editor.SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
                     <views:ParameterPanel DataContext="{Binding Editor.SelectedNode}" />
                     <!--
-                      Two children in one Grid cell are drawn on top of each other (later = on top): the "?"
-                      sits over the panel's top-right corner, next to the node's title.
+                      The "?" over the panel's top-right corner, next to the node's title (two children in one cell overlap).
                     -->
                     <Button Content="?" Command="{Binding ShowHelpCommand}" ToolTip.Tip="Help for this node (F1)"
                             HorizontalAlignment="Right" VerticalAlignment="Top" Padding="10,2" />

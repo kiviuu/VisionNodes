@@ -53,10 +53,7 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Margin" Value="0,8,0,0" />
         </Style>
-        <!--
-          A style with x:DataType: the setter's Binding is evaluated against each ListBoxItem's DataContext
-          (its HelpTopicViewModel). A disabled ListBoxItem cannot be selected - exactly right for headers.
-        -->
+        <!-- Headers are disabled ListBoxItems: they cannot be selected. -->
         <Style Selector="ListBox.topics ListBoxItem" x:DataType="vm:HelpTopicViewModel">
             <Setter Property="IsEnabled" Value="{Binding !IsHeader}" />
             <Setter Property="Padding" Value="12,4" />
@@ -75,10 +72,7 @@
 
         <GridSplitter Grid.Column="1" Width="4" ResizeDirection="Columns" Background="#20808080" />
 
-        <!--
-          ContentControl + ContentTemplate: "show this object (the selected topic) with this template".
-          Switching the topic swaps the whole page. Inside the template x:DataType is HelpTopicViewModel.
-        -->
+        <!-- The selected topic, shown with this template: switching the topic swaps the whole page. -->
         <ScrollViewer Grid.Column="2">
             <ContentControl Content="{Binding SelectedTopic}" Margin="28,20" MaxWidth="780" HorizontalAlignment="Left">
                 <ContentControl.ContentTemplate>

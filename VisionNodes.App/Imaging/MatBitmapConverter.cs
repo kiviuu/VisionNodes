@@ -136,7 +136,6 @@ public static class MatBitmapConverter
     /// <summary>Copies an 8-bit BGRA Mat into a new bitmap.</summary>
     private static WriteableBitmap CreateBitmap(Mat bgra, AlphaFormat alphaFormat)
     {
-        // WriteableBitmap = a bitmap whose pixel memory we may fill ourselves.
         // 96 DPI is the "logical pixel = physical pixel" default.
         var bitmap = new WriteableBitmap(
             new PixelSize(bgra.Width, bgra.Height),

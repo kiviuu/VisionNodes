@@ -7,13 +7,7 @@
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
 
-    <!--
-      A modal dialog is an ordinary Window:
-      - SizeToContent: the window takes the size of its content (no fixed Width/Height),
-      - CenterOwner: opens centred on the window passed to ShowDialog,
-      - the result is given back with Close(value) in code-behind.
-      No ViewModel: the dialog has no state worth binding, three buttons are enough.
-    -->
+    <!-- No ViewModel: the dialog has no state worth binding; the code-behind closes it with the answer. -->
 
     <StackPanel Margin="20" Spacing="16" MaxWidth="420">
         <TextBlock x:Name="MessageText" TextWrapping="Wrap" />

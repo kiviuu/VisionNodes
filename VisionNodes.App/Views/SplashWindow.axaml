@@ -1,11 +1,11 @@
 <!--
   The splash screen: shown while the main window is being built (the node registry, OpenCV's native library, the
-  templates...). Modelled on SmartExchanger's SplashWindow (WPF) - what changes in Avalonia:
-  - WindowDecorations="None" instead of WindowStyle="None" (no title bar, no frame),
-  - TransparencyLevelHint="Transparent" + Background="Transparent" instead of AllowsTransparency: the window itself is
-    see-through, so the rounded panel's corners and its shadow show the desktop behind them,
-  - BoxShadow on the Border instead of a DropShadowEffect; the shadow needs room, hence the 16 px margin around the
-    panel (the window is 32 px larger than the 480 x 270 panel).
+  templates...):
+  - WindowDecorations="None": no title bar, no frame,
+  - TransparencyLevelHint="Transparent" + Background="Transparent": the window itself is see-through, so the rounded
+    panel's corners and its shadow show the desktop behind them,
+  - the Border's BoxShadow needs room, hence the 16 px margin around the panel (the window is 32 px larger than the
+    480 x 270 panel).
   On a Linux desktop without a compositor the window cannot be transparent: the corners are then filled - harmless.
 -->
 <Window xmlns="https://github.com/avaloniaui"
@@ -36,7 +36,7 @@
                        Source="/Assets/Branding/visionnodes-logo.png"
                        RenderOptions.BitmapInterpolationMode="HighQuality" />
 
-                <!-- x:Static: the texts are constants of AppInfo - no ViewModel needed for a window that shows facts. -->
+                <!-- The texts are constants of AppInfo - no ViewModel for a window that shows facts. -->
                 <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="{x:Static app:AppInfo.Name}" Foreground="White" FontSize="27" FontWeight="SemiBold"
                                HorizontalAlignment="Center" />

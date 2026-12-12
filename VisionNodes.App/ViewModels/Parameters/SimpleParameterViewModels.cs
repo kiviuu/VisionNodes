@@ -87,7 +87,6 @@ public sealed partial class PathParameterViewModel(Node node, ParameterDescripto
 
     public bool IsFolder => Descriptor.Kind == ParamKind.FolderPath;
 
-    // Generates BrowseCommand (an AsyncRelayCommand) - see [RelayCommand] in MainViewModel.
     [RelayCommand]
     private async Task BrowseAsync()
     {

@@ -14,8 +14,8 @@ namespace VisionNodes.App.ViewModels.Parameters;
 
 /// <summary>
 /// A Python node's ports as a list (ParamKind.Ports): a row per input and output - name, type, optional - with
-/// + Input / + Output. Stored as before, as ONE text (the Signature), so projects, saved nodes and the export do not
-/// change; the list only writes that text.
+/// + Input / + Output. Stored as ONE text (the Signature), which projects, saved nodes and the export read; the list
+/// only writes that text.
 /// </summary>
 /// <remarks>
 /// <para>
