@@ -4,8 +4,7 @@ namespace VisionNodes.Core.Tests.Model;
 
 public class PortTypeExtensionsTests
 {
-    // [Theory] + [InlineData] = one test method run once per data row.
-    // Here it doubles as a readable compatibility table.
+    // The compatibility table, one row per pair.
     [Theory]
     [InlineData(PortType.Image, PortType.Image, true)]
     [InlineData(PortType.GrayImage, PortType.Image, true)]

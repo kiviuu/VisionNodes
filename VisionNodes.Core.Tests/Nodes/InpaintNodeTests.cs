@@ -10,13 +10,12 @@ public class InpaintNodeTests
     /// <summary>A smooth picture: brightness 40 + x, the same in every row - easy to continue across a gap.</summary>
     private static Mat Gradient(int width = 160, int height = 120)
     {
-        var image = new Mat(height, width, MatType.CV_8UC1);
+        using var row = new Mat(1, width, MatType.CV_8UC1);
         for (int x = 0; x < width; x++)
         {
-            using Mat column = image.Col(x); // a header on the image's pixels: writes through
-            column.SetTo(Scalar.All(40 + x));
+            row.Set(0, x, (byte)(40 + x));
         }
-        return image;
+        return Cv2.Repeat(row, height, 1);
     }
 
     /// <summary>A horizontal scratch, rows 58..61, from x = 20 to 139.</summary>

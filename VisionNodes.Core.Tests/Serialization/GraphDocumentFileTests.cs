@@ -3,8 +3,7 @@ using VisionNodes.Core.Serialization;
 
 namespace VisionNodes.Core.Tests.Serialization;
 
-// IDisposable on a test class = per-test setup/teardown in xUnit
-// (a fresh instance is created for every [Fact]).
+// A temporary folder per test, removed in Dispose.
 public sealed class GraphDocumentFileTests : IDisposable
 {
     private readonly string _directory =

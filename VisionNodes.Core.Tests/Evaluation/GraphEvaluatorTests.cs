@@ -26,9 +26,8 @@ public class GraphEvaluatorTests
     /// <summary>Registers an output Mat, then throws: the Mat must still be released.</summary>
     /// <remarks>
     /// The evaluator runs a SNAPSHOT copy of the node, so writing to a property of the node
-    /// would change the copy, not the instance the test holds. A shared list works because
-    /// MemberwiseClone copies the reference: original and copy point to the same list.
-    /// (A nice demo of shallow copy - and why nodes must not keep per-run state in fields.)
+    /// would change the copy, not the instance the test holds. A shared list works: the copy is shallow, so
+    /// original and copy point to the same list.
     /// </remarks>
     private sealed class ThrowAfterCreateNode : Node
     {
