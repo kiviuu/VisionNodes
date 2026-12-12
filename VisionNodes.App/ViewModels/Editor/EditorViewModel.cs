@@ -435,8 +435,7 @@ public partial class EditorViewModel : ViewModelBase
     /// region) and Ctrl (remove the clicked region); for a single point or a box every pick replaces.
     /// </summary>
     /// <remarks>
-    /// [RelayCommand] on a method with a parameter generates a RelayCommand&lt;ImagePick&gt;. For a struct
-    /// parameter its CanExecute(null) is false, so a binding glitch that passes nothing cannot write zeros.
+    /// A struct parameter: CanExecute(null) is false, so a binding glitch that passes nothing cannot write zeros.
     /// </remarks>
     [RelayCommand]
     private void PickOnPreview(ImagePick picked)
@@ -605,7 +604,6 @@ public partial class EditorViewModel : ViewModelBase
         NodeViewModel viewModel = CreateNodeViewModel(node, location);
         CanvasItems.Add(viewModel);
 
-        // Select ONLY the new node.
         SelectedItems.Clear();
         SelectedItems.Add(viewModel);
 
@@ -1026,8 +1024,8 @@ public partial class EditorViewModel : ViewModelBase
         if (SelectionBounds is { } bounds && SelectedNodes.Any())
         {
             frame.Location = new Point(bounds.X - Padding, bounds.Y - Padding - Header);
-            // The size is the WHOLE frame, header included (GroupingNode.ActualSize), so the header height
-            // must be added here too - without it the bottom edge ended up a header's height too high.
+            // The size is the WHOLE frame, header included (GroupingNode.ActualSize), so it includes the header
+            // height too.
             frame.Size = new Size(bounds.Width + 2 * Padding, bounds.Height + 2 * Padding + Header);
             frame.Title = "Stage";
         }

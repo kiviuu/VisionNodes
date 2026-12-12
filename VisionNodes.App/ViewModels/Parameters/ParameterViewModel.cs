@@ -107,7 +107,6 @@ public abstract partial class ParameterViewModel : ViewModelBase
 
     /// <summary>
     /// The reset button. Goes through SetValue like any edit, so it re-evaluates the graph and can be undone.
-    /// [RelayCommand] needs the class to be partial: the generator adds ResetCommand to it.
     /// </summary>
     [RelayCommand]
     private void Reset()

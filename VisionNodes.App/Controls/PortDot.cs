@@ -12,16 +12,8 @@ namespace VisionNodes.App.Controls;
 /// "the colour of an output must appear in the circle of the input".
 /// </summary>
 /// <remarks>
-/// <para>
-/// A custom control that draws itself. Instead of composing other controls in XAML, it overrides
-/// <see cref="Render"/> and paints with a <see cref="DrawingContext"/> - the lowest level of Avalonia
-/// drawing (lines, ellipses, geometries). Right tool for small graphics that do not need interaction.
-/// </para>
-/// <para>
-/// Its inputs are <see cref="AvaloniaProperty">Avalonia properties</see> (StyledProperty), not plain
-/// C# properties: only those can be targets of bindings and styles. <c>AffectsRender</c> tells Avalonia
-/// to repaint the control whenever one of them changes.
-/// </para>
+/// Draws itself (<see cref="Render"/>): a small graphic without interaction does not need composed controls.
+/// Every property repaints it when it changes (AffectsRender).
 /// </remarks>
 public sealed class PortDot : Control
 {

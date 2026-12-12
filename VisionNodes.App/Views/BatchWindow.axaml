@@ -9,8 +9,8 @@
         ShowInTaskbar="False">
 
     <!--
-      Unlike SaveChangesDialog this window HAS a ViewModel: it has real state (progress, results)
-      and commands with CanExecute / cancellation, which bindings handle better than code-behind.
+      Unlike SaveChangesDialog this window HAS a ViewModel: real state (progress, results) and commands with
+      CanExecute / cancellation.
     -->
 
     <StackPanel Margin="20" Spacing="12">
@@ -32,10 +32,7 @@
 
         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanStart}">
             <TextBlock Text="Images at the same time:" VerticalAlignment="Center" />
-            <!--
-              IsEnabled="{Binding !RunCommand.IsRunning}": the generated AsyncRelayCommand exposes IsRunning,
-              so the setting is locked while a run is in progress.
-            -->
+            <!-- Locked while a run is in progress. -->
             <NumericUpDown Value="{Binding Parallelism}" Minimum="1" Maximum="{Binding MaxParallelism}"
                            Increment="1" FormatString="0" MinWidth="110"
                            IsEnabled="{Binding !RunCommand.IsRunning}" />

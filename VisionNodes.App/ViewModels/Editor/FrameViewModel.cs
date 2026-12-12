@@ -16,7 +16,7 @@ public enum FrameColor
     Yellow,
     Red,
     Purple,
-    // Added later - at the END, so nothing else changes (projects store the colour by name anyway).
+    // New colours go at the end (projects store the colour by name anyway).
     Orange
 }
 

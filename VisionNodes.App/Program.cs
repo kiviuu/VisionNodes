@@ -21,7 +21,7 @@ sealed class Program
         catch (Exception ex)
         {
             AppLog.Error("The application stopped with an error", ex);
-            throw; // the process still ends with the error, as before
+            throw; // logged, but the process still ends with the error
         }
     }
 

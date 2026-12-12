@@ -16,7 +16,7 @@ public partial class AboutWindow : Window
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
 
-    /// <summary>"async void": an event handler, the accepted exception - so the failure is caught here.</summary>
+    /// <summary>An async event handler: nothing may escape it, so the failure is caught here.</summary>
     private async void OnOpenWebsite(object? sender, RoutedEventArgs e)
     {
         try

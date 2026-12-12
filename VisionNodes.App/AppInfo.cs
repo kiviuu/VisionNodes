@@ -5,8 +5,7 @@ namespace VisionNodes.App;
 
 /// <summary>What the application says about itself: the splash screen (and later an About box) read it from here.</summary>
 /// <remarks>
-/// SmartExchanger kept these in appsettings.json (IOptions). VisionNodes has no configuration file yet, so they are
-/// constants - one place to change them. The version comes from the assembly (the csproj's Version, 1.0.0 by default).
+/// Constants - one place to change them. The version comes from the assembly (the csproj's Version, 1.0.0 by default).
 /// </remarks>
 public static class AppInfo
 {

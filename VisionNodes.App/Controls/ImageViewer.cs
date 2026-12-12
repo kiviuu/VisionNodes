@@ -107,15 +107,6 @@ public sealed class ImageViewer : Control
         AvaloniaProperty.Register<ImageViewer, IReadOnlyList<PixelRect>?>(nameof(Markers));
 
     /// <summary>
-    /// Run with an <see cref="ImagePick"/> when the user releases the button: the picked region, and what to do
-    /// with it (replace / add / remove, from the keys held).
-    /// </summary>
-    /// <remarks>
-    /// An ICommand property, the same pattern as Button.Command: the control does not know what a pick
-    /// MEANS, it only reports it. The ViewModel binds its own command here and decides the rest (which
-    /// parameters, the undo step, re-evaluation). A plain C# event would need code-behind to forward it.
-    /// </remarks>
-    /// <summary>
     /// Viewers with the same link share their zoom and position (side-by-side comparison). Null = on its own.
     /// </summary>
     public static readonly StyledProperty<ImageViewLink?> LinkProperty =
@@ -128,6 +119,14 @@ public sealed class ImageViewer : Control
     public static readonly StyledProperty<double?> WipeFractionProperty =
         AvaloniaProperty.Register<ImageViewer, double?>(nameof(WipeFraction));
 
+    /// <summary>
+    /// Run with an <see cref="ImagePick"/> when the user releases the button: the picked region, and what to do
+    /// with it (replace / add / remove, from the keys held).
+    /// </summary>
+    /// <remarks>
+    /// A command, like Button.Command: the control does not know what a pick MEANS, it only reports it. The
+    /// ViewModel binds its own command here and decides the rest (which parameters, the undo step, re-evaluation).
+    /// </remarks>
     public static readonly StyledProperty<ICommand?> PickCommandProperty =
         AvaloniaProperty.Register<ImageViewer, ICommand?>(nameof(PickCommand));
 
@@ -143,9 +142,8 @@ public sealed class ImageViewer : Control
     /// Image coordinates of the pixel under the mouse, null when the mouse is not over the image.
     /// </summary>
     /// <remarks>
-    /// A DirectProperty: an Avalonia property backed by a normal C# field (no styling, no value priorities).
-    /// Right for values the control computes itself. It is read-only (no setter), so XAML can only bind it
-    /// with Mode=OneWayToSource: the CONTROL writes, the ViewModel receives.
+    /// Computed by the control and read-only: bind it with Mode=OneWayToSource (the control writes, the ViewModel
+    /// receives).
     /// </remarks>
     public static readonly DirectProperty<ImageViewer, PixelPoint?> HoveredPixelProperty =
         AvaloniaProperty.RegisterDirect<ImageViewer, PixelPoint?>(nameof(HoveredPixel), viewer => viewer.HoveredPixel);

@@ -26,18 +26,17 @@ public partial class App : Application
         AvaloniaXamlLoader.Load(this);
     }
 
-    /// <summary>The splash screen stays at least this long - like SmartExchanger's (SplashMinimumDisplayMilliseconds).</summary>
+    /// <summary>The splash screen stays at least this long, so it does not just flash on a fast start.</summary>
     private static readonly TimeSpan SplashMinimum = TimeSpan.FromMilliseconds(1500);
 
     // Called once Avalonia is ready: the place to create the main window.
     public override void OnFrameworkInitializationCompleted()
     {
-        // "Lifetime" = how the app lives on this platform. Desktop: classic windows, the app ends
-        // when the main window closes. (Mobile/browser have a single view instead.)
+        // Desktop: classic windows; the app ends when the main window closes.
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // An exception in UI code (an event handler, a binding, a dispatcher job) that nothing caught. It is only
-            // logged: whether the app survives it stays Avalonia's decision, as before (Handled is not set).
+            // logged: whether the app survives it stays Avalonia's decision (Handled is not set).
             Dispatcher.UIThread.UnhandledException += (_, e) => AppLog.Error("Unhandled exception on the UI thread", e.Exception);
             // The stored theme first: every window, the splash included, opens in it.
             // One settings file, shared: the theme and the limits each keep their own section in it.

@@ -36,7 +36,6 @@ public static class InlineMarkup
         TextProperty.Changed.AddClassHandler<TextBlock>(OnTextChanged);
     }
 
-    // XAML needs these two static accessors to set and read an attached property.
     public static string? GetText(TextBlock element) => element.GetValue(TextProperty);
 
     public static void SetText(TextBlock element, string? value) => element.SetValue(TextProperty, value);

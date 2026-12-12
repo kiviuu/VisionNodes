@@ -13,7 +13,6 @@ public partial class ParameterPanel : UserControl
 {
     public ParameterPanel()
     {
-        // Generated from ParameterPanel.axaml by Avalonia's source generator: builds the controls.
         InitializeComponent();
         // Tunnel: the key reaches this handler BEFORE the TextBox - which would otherwise use Tab to move the focus.
         AddHandler(KeyDownEvent, OnCodeKeyDown, RoutingStrategies.Tunnel);

@@ -114,7 +114,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Starts the drag once the mouse moved a few pixels with the button down. Starting it already on
     /// the press would swallow ordinary clicks and break double-click (the OS drag loop takes over).
-    /// "async void": an event handler, the accepted exception - so everything is inside try/catch.
+    /// An async event handler: nothing may escape it, so everything is inside try/catch.
     /// </summary>
     private async void OnPalettePointerMoved(object? sender, PointerEventArgs e)
     {
@@ -205,14 +205,9 @@ public partial class MainWindow : Window
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The Closing event must decide synchronously (e.Cancel), but the question is an async dialog.
-    /// The usual trick: cancel this close, ask, and if the answer allows it, call Close() again -
-    /// with a flag so the second attempt is not asked about again.
-    /// </para>
-    /// <para>
-    /// "async void" is normally a bad idea (nobody can await it, exceptions crash the app), but an
-    /// override/event handler that must return void is the one accepted place for it. That is why
-    /// everything inside is wrapped in try/catch.
+    /// The Closing event must decide synchronously (e.Cancel), but the question is an async dialog: cancel this
+    /// close, ask, and if the answer allows it, call Close() again - with a flag so the second attempt is not asked
+    /// about again. Async void, so everything inside is wrapped in try/catch.
     /// </para>
     /// </remarks>
     protected override async void OnClosing(WindowClosingEventArgs e)

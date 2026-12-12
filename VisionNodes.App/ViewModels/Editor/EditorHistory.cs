@@ -14,7 +14,6 @@ namespace VisionNodes.App.ViewModels.Editor;
 /// Every edit is undone the same way - "go back to the previous snapshot" - so there is nothing to get
 /// wrong per edit, and new kinds of edits are undoable for free. The cost is memory: a graph document
 /// is a few kB of JSON, so even 100 steps are negligible next to one image.
-/// SmartExchanger did the same (EditorHistorySnapshot).
 /// </para>
 /// <para>
 /// Snapshots are JSON STRINGS: immutable, cheap to compare ("did anything change?" = string equality)

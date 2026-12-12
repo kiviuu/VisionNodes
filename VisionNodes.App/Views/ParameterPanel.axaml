@@ -6,22 +6,13 @@
              x:Class="VisionNodes.App.Views.ParameterPanel"
              x:DataType="editor:NodeViewModel">
 
-    <!--
-      A UserControl is a reusable piece of UI made of other controls, with its own .axaml and
-      code-behind - like a small window without a frame. MainWindow places it and gives it a
-      DataContext (the selected step); everything inside binds to PipelineStepViewModel.
-    -->
+    <!-- The parameters of the selected node; MainWindow gives it its DataContext. -->
 
     <UserControl.DataTemplates>
         <!--
-          DataTemplates WITHOUT a key, matched BY TYPE: whenever this control (or anything inside it)
-          has to display an object, Avalonia walks up the tree looking for the first template whose
-          DataType fits the object. So the ItemsControl below needs no ItemTemplate at all: a
-          NumberParameterViewModel gets the slider template, a BoolParameterViewModel the checkbox...
-          Search order: nearest control first, Application.DataTemplates (where ViewLocator lives) last.
-          That is why these templates win over the ViewLocator, even though the parameter ViewModels
-          derive from ViewModelBase, which ViewLocator would also accept.
-          DataType also serves as x:DataType for the compiled bindings inside the template.
+          Editors matched BY TYPE (no keys): the ItemsControl below needs no ItemTemplate - a NumberParameterViewModel
+          gets the slider, a BoolParameterViewModel the checkbox... The nearest templates win over the ViewLocator, which
+          would also accept the parameter ViewModels.
         -->
 
         <DataTemplate DataType="p:NumberParameterViewModel">
@@ -29,13 +20,9 @@
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
                 <Grid ColumnDefinitions="*,Auto">
                     <!--
-                      Mode=TwoWay: moving the slider writes into Value. (RangeBase.Value is two-way by
-                      default anyway; writing it out makes the intent obvious.)
-                      IsSnapToTickEnabled + TickFrequency: whole numbers for int parameters, or the
-                      parameter's own Step (0, 5, 10...).
-                      Value LAST: the bindings are applied in this order. A snapping slider that got its
-                      value while it still had the default range 0..100 snapped 150 to 100 - and wrote
-                      that back to the parameter (selecting a node changed it).
+                      IsSnapToTickEnabled + TickFrequency: whole numbers for int parameters, or the parameter's own Step (0, 5, 10...).
+                      Value LAST: the bindings are applied in this order, and a snapping slider that gets its value while it still has
+                      the default range 0..100 snaps 150 to 100 - and writes that back to the parameter.
                     -->
                     <Slider Minimum="{Binding SliderMinimum}" Maximum="{Binding SliderMaximum}"
                             IsSnapToTickEnabled="{Binding SnapToTicks}" TickFrequency="{Binding TickFrequency}"
@@ -59,10 +46,8 @@
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
                 <!--
-                  The items are ChoiceDescriptor records now, not bare enum values, so the ComboBox needs an
-                  ItemTemplate to show the Name (otherwise it would print the record's ToString()).
-                  The same template draws the closed box (the selected item) and every row of the drop-down;
-                  each row explains itself in a tooltip.
+                  The items are ChoiceDescriptor records, so the ComboBox needs an ItemTemplate to show the Name. The same template
+                  draws the closed box (the selected item) and every row of the drop-down; each row explains itself in a tooltip.
                 -->
                 <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption, Mode=TwoWay}"
                           HorizontalAlignment="Stretch">
@@ -231,10 +216,8 @@
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Description}" />
                 <!--
-                  LostFocus: write the text when the user leaves the box, not after every keystroke.
-                  For a kernel that also means a half-typed matrix never turns the node red.
-                  Classes.kernel="{Binding IsKernel}" adds the style class "kernel" while IsKernel is true;
-                  the style below then makes the box multi-line with a fixed-width font.
+                  LostFocus: write the text when the user leaves the box, not after every keystroke - a half-typed matrix never turns
+                  the node red. Classes.kernel makes the box multi-line with a fixed-width font (style below).
                 -->
                 <TextBox Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                          Classes.kernel="{Binding IsKernel}" />
@@ -288,14 +271,10 @@
             <TextBlock Classes="header" Text="{Binding Title}" />
             <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Opacity="0.7" />
 
-            <!-- "!" in a binding path negates a bool: visible when the step has NO parameters. -->
+            <!-- Visible when the step has NO parameters. -->
             <TextBlock Text="This step has no parameters." Opacity="0.7"
                        IsVisible="{Binding !HasParameters}" />
 
-            <!--
-              ItemsControl = the most basic list: shows items, no selection, no scrolling of its own.
-              ItemsPanel decides HOW items are laid out (here: a vertical StackPanel with spacing).
-            -->
             <ItemsControl ItemsSource="{Binding Parameters}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -311,16 +290,14 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="p:ParameterViewModel">
                         <!--
-                          The reset column has a FIXED width, not Auto. With Auto it was 0 wide while the button
-                          was hidden and button-wide when it appeared - so the moment a value changed, its editor
-                          jumped to the left and no longer lined up with the others. A fixed column keeps the
+                          The reset column has a FIXED width, not Auto: an Auto column is 0 wide while the button
+                          is hidden, so the editor would jump the moment a value changes. A fixed column keeps the
                           space reserved whether the button is visible or not.
                         -->
                         <!--
-                          Background="Transparent": a Grid with no background is "not there" for the mouse between its
-                          children, so a right click on the gap would miss the menu. Transparent is hit-testable.
-                          The menu items come from the ViewModel (show on / remove from a group); the code-behind
-                          rebuilds them when the menu opens and cancels an empty menu.
+                          Background="Transparent": a Grid without background lets the mouse through between its children, so a right click
+                          on the gap would miss the menu. The menu items come from the ViewModel (show on / remove from a group); the
+                          code-behind rebuilds them when the menu opens and cancels an empty menu.
                         -->
                         <Grid ColumnDefinitions="*,32" Background="Transparent">
                             <Grid.ContextMenu>

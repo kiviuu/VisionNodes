@@ -23,7 +23,7 @@ public sealed class WireBrushConverter : IMultiValueConverter
 
     public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
     {
-        // List pattern: exactly four values of these types, otherwise "no value" (keep the theme default).
+        // Exactly four values of these types, otherwise "no value" (keep the theme default).
         if (values is not [string sourceType, string inputType, Point from, Point to])
         {
             return AvaloniaProperty.UnsetValue;

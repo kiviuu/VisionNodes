@@ -92,10 +92,6 @@
         <!-- Background grid that pans and zooms with the canvas (ViewportTransform comes from the editor). -->
         <DrawingBrush x:Key="GridBrush" TileMode="Tile" DestinationRect="0 0 20 20"
                       Transform="{Binding ViewportTransform, ElementName=Editor}">
-            <!--
-              Property element syntax: <DrawingBrush.Drawing> says explicitly which property gets the
-              child. Writing the child directly works only for a control's "content property".
-            -->
             <DrawingBrush.Drawing>
                 <GeometryDrawing Geometry="M0,0 L0,1 0.05,1 0.05,0.05 1,0.05 1,0 Z" Brush="#26808080" />
             </DrawingBrush.Drawing>
@@ -103,8 +99,7 @@
 
         <!--
           A wire: from the anchor of its output connector to the anchor of its input connector.
-          Stroke comes from a MultiBinding: several bound values combined by one converter into one
-          brush - the data's colour, fading into the input's colour when they differ (mask -> Image).
+          Stroke: the data's colour, fading into the input's colour when they differ (mask -> Image).
         -->
         <DataTemplate x:Key="ConnectionTemplate" DataType="editor:ConnectionViewModel">
             <connections:Connection Source="{Binding Source.Anchor}" Target="{Binding Target.Anchor}">
@@ -132,10 +127,9 @@
         </DataTemplate>
 
         <!--
-          ItemContainer = Nodify's wrapper around every canvas item (dragging, selection). A ControlTheme
-          restyles a control type; BasedOn keeps Nodify's default look. x:DataType is the common base of
-          nodes and frames, so the same theme serves both. SELECTION is not bound per item - it goes
-          through SelectedItems on the editor. ZIndex: frames (0) stay under the nodes (1).
+          Nodify's ItemContainer around every canvas item (dragging, selection), Nodify's look kept. One theme
+          for nodes and frames (their common base type). SELECTION is not bound per item - it goes through
+          SelectedItems on the editor. ZIndex: frames (0) stay under the nodes (1).
         -->
         <ControlTheme x:Key="NodeContainerTheme" x:DataType="editor:CanvasItemViewModel"
                       TargetType="nodify:ItemContainer"
@@ -239,9 +233,8 @@
         </Style>
 
         <!--
-          BorderBrush by port type. The circle itself is our PortDot now, but Nodify's template still
-          uses BorderBrush for the hover highlight behind the port name. "[Tag=BinaryMask]" is a
-          PROPERTY selector: it matches controls whose Tag currently equals "BinaryMask".
+          BorderBrush by port type (the Tag holds it). The circle is our PortDot, but Nodify's template uses
+          BorderBrush for the hover highlight behind the port name.
         -->
         <Style Selector="nodes|NodeInput[Tag=Image], nodes|NodeOutput[Tag=Image]">
             <Setter Property="BorderBrush" Value="{StaticResource PortImageBrush}" />
@@ -259,7 +252,6 @@
             <Setter Property="BorderBrush" Value="{StaticResource PortNumberBrush}" />
         </Style>
 
-        <!-- ":disabled" is a pseudo-class Avalonia sets on controls with IsEnabled = false. -->
         <Style Selector="nodes|NodeInput:disabled, nodes|NodeOutput:disabled">
             <Setter Property="Opacity" Value="0.25" />
         </Style>
@@ -352,7 +344,7 @@
         <Style Selector="Path.eye">
             <!--
               An eye: the almond outline and the iris, both drawn as lines. Not stretched, and 1 px inside its 14 x 10
-              box: a stretched shape is fitted WITHOUT its line width, so the line stuck out and was cut off.
+              box: a stretched shape is fitted WITHOUT its line width, so the line would stick out and be cut off.
             -->
             <Setter Property="Data" Value="M 1,5 C 3.5,1 10.5,1 13,5 C 10.5,9 3.5,9 1,5 Z M 7,3 A 2,2 0 1 1 6.99,3 Z" />
             <Setter Property="Stroke" Value="#8B949E" />
@@ -378,8 +370,8 @@
     </UserControl.Styles>
 
     <!--
-      A Panel stacks its children on top of each other. The canvas fills it; the Popup takes no room at all
-      (a Popup draws its content in a separate layer above the window), it only needs a place in the tree.
+      The canvas fills the Panel; the Popup takes no room (it draws in its own layer), it only needs a place in
+      the tree.
     -->
     <Panel>
     <nodify:NodifyEditor x:Name="Editor"
@@ -540,8 +532,8 @@
 
                     <!--
                       TextElement.Foreground: the body's text in Nodify's BODY colour. Nodify's Node sets its Foreground
-                      to the HEADER's (white on the dark header, in every theme), and the body inherits it - white on
-                      Light's pale body was hardly readable. Node.ForegroundBrush is black in Light, white in Dark.
+                      to the HEADER's (white on the dark header, in every theme), and the body would inherit it - white on
+                      Light's pale body. Node.ForegroundBrush is black in Light, white in Dark.
                     -->
                     <StackPanel Width="150" Spacing="4" TextElement.Foreground="{DynamicResource Node.ForegroundBrush}">
                         <Image Source="{Binding Thumbnail}" MaxHeight="120" Stretch="Uniform"
@@ -689,7 +681,6 @@
            Opened="OnQuickAddOpened"
            Closed="OnQuickAddClosed">
         <Popup.PlacementRect>
-            <!-- MultiBinding: several values -> one, by the converter. "#Editor.Bounds" = property of a named element. -->
             <MultiBinding Converter="{x:Static controls:PopupInsideConverter.Instance}">
                 <Binding Path="QuickAdd.Anchor" />
                 <Binding Path="#Editor.Bounds" />
@@ -707,7 +698,6 @@
             <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Text="{Binding QuickAdd.Header}" FontSize="12" Opacity="0.75"
                            Margin="2,0,2,6" TextTrimming="CharacterEllipsis" />
-                <!-- Text binds on every key stroke (Avalonia's default for TextBox.Text): the list follows as you type. -->
                 <TextBox x:Name="QuickAddSearch" DockPanel.Dock="Top" Text="{Binding QuickAdd.Query}"
                          PlaceholderText="Name, initials (cc) or category..." />
                 <TextBlock DockPanel.Dock="Bottom" Text="Up / Down choose  -  Enter adds  -  Esc closes" FontSize="11"
@@ -720,7 +710,6 @@
                   A click adds the node (Tapped in code-behind); the highlighted row follows the arrow keys,
                   and ListBox scrolls it into view by itself (AutoScrollToSelectedItem).
                 -->
-                <!-- The last child of a DockPanel takes the remaining height: the list scrolls within the box's MaxHeight. -->
                 <ListBox x:Name="QuickAddList" Margin="0,6,0,0"
                          ItemsSource="{Binding QuickAdd.Results}"
                          SelectedItem="{Binding QuickAdd.Selected, Mode=TwoWay}"
