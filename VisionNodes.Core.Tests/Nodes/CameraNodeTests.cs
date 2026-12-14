@@ -73,8 +73,17 @@ public sealed class CameraNodeTests : IDisposable
             return new VideoCapture(_video);
         }, TimeSpan.FromSeconds(5));
         var settings = new BackgroundSettings(BackgroundMethod.Mog2, 50, 0, ShadowHandling.Ignored);
-        Task<CameraPicture> request = Task.Run(() => feed.GetPicture(TimeSpan.FromSeconds(10), settings, CancellationToken.None));
-        Thread.Sleep(200); // the request has set what it wants before the first frame arrives
+        // The request on a thread of its own (a busy thread pool may start a queued task only much later), and the
+        // source opened only once the request is being made: otherwise the short clip may be read to its end before
+        // the request says it wants a model, and the picture comes without one.
+        using var calling = new ManualResetEventSlim();
+        Task<CameraPicture> request = Task.Factory.StartNew(() =>
+        {
+            calling.Set();
+            return feed.GetPicture(TimeSpan.FromSeconds(10), settings, CancellationToken.None);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Assert.True(calling.Wait(TimeSpan.FromSeconds(10)));
+        await Task.Delay(100); // the few instructions from the signal into GetPicture
         opened.Set();
 
         using CameraPicture picture = await request;
