@@ -20,7 +20,7 @@ This is the layer in between.
 12. [Export to Python](#12-export-to-python)
 13. [Python nodes and their isolation](#13-python-nodes-and-their-isolation)
 14. [Settings, autosave, templates, help](#14-settings-autosave-templates-help)
-15. [Tests](#15-tests)
+15. [Tests and releases](#15-tests-and-releases)
 16. [Decisions in short](#16-decisions-in-short)
 
 ---
@@ -324,12 +324,19 @@ is the user's own; the app finds interpreters by reading files, never by running
 - **Help**: one Markdown page per node, compiled into Core; a contract test checks that every node has one and that
   its first heading is the node's display name.
 
-## 15. Tests
+## 15. Tests and releases
 
 `VisionNodes.Core.Tests` (xUnit) covers the model rules, every node, the evaluator and cache, batch runs, data sets,
 project files, the Python export (golden tests, need `VISIONNODES_PYTHON`) and the Python isolation. Contract tests
 walk the registry: every parameter bumps the version, every node has help and an emitter, table producers declare
 their columns, and so on. CI runs on Windows, Linux and macOS (Apple Silicon and Intel).
+
+Releases are built by `.github/workflows/release.yml` on a tag `v<version>`, each package on its own platform by a
+script in `installer/` (runnable by hand too): an Inno Setup installer on Windows, an ad hoc signed app bundle in a
+`.dmg` on macOS, a `.tar.gz` on Linux. The app is published self-contained, neither trimmed (nodes, parameters and
+help are found by reflection) nor single-file (OpenCV is a native library next to the executable); the version
+comes from the tag (`-p:Version`). The workflow creates a draft release with the packages, their checksums and the
+notes from `docs/release-notes/`; publishing it stays a manual step.
 
 ## 16. Decisions in short
 
@@ -349,3 +356,4 @@ their columns, and so on. CI runs on Windows, Linux and macOS (Apple Silicon and
 | OpenCV first, own code only where OpenCV has nothing | fewer bugs, and the Python export can use the same calls |
 | Golden tests against real Python | the exported script is proven to compute what the app does |
 | Layered isolation for user Python code | opening a shared project must never be enough to run code |
+| Self-contained, untrimmed packages; a draft release from a tag | nothing to install first; reflection keeps working; a person publishes |

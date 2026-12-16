@@ -1,0 +1,136 @@
+# Release packages: the Windows installer, macOS disk images (Apple Silicon and Intel) and the Linux archive, each
+# built on its own platform by the scripts in installer/.
+#
+# - A tag "v1.2.3" (or "v1.2.3-beta.1") builds them and creates a DRAFT release with the packages, SHA256SUMS.txt
+#   and the notes from docs/release-notes/v1.2.3.md. Nothing is public until the draft is published by hand.
+# - A pull request that changes the packaging builds the packages too (no release), so a broken script shows up
+#   before it is merged; they can be downloaded from the run's page for a try.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["installer/**", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            rid: win-x64
+          - name: Linux x64
+            os: ubuntu-24.04
+            rid: linux-x64
+          - name: macOS arm64 (Apple Silicon)
+            os: macos-latest
+            rid: osx-arm64
+          - name: macOS x64 (Intel)
+            os: macos-15-intel
+            rid: osx-x64
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      # The tag without its "v"; a build that is not a release gets a version that cannot be mistaken for one.
+      - name: Version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Version: $version"
+
+      - name: Install Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Build the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./installer/windows/Build-Installer.ps1 -Version $env:VERSION
+
+      - name: Build the archive (Linux)
+        if: runner.os == 'Linux'
+        run: bash installer/linux/build-tarball.sh "$VERSION"
+
+      - name: Build the disk image (macOS)
+        if: runner.os == 'macOS'
+        run: bash installer/macos/build-dmg.sh "$VERSION" "${{ matrix.rid }}"
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.rid }}
+          path: artifacts/packages/*
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    # Only this job may write: it creates the release and uploads the packages to it.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Collect the packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: packages
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: packages
+        run: |
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # The notes are written for every release beforehand; without them there is no release.
+      - name: Find the release notes
+        run: |
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          test -f "$notes" || { echo "Missing $notes" >&2; exit 1; }
+          echo "NOTES=$notes" >> "$GITHUB_ENV"
+          echo "TITLE=VisionNodes ${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Create the draft release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ env.TITLE }}
+          body_path: ${{ env.NOTES }}
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: packages/*
+          fail_on_unmatched_files: true
