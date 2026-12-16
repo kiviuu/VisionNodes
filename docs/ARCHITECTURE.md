@@ -333,7 +333,7 @@ their columns, and so on. CI runs on Windows, Linux and macOS (Apple Silicon and
 
 Releases are built by `.github/workflows/release.yml` on a tag `v<version>`, each package on its own platform by a
 script in `installer/` (runnable by hand too): an Inno Setup installer on Windows, an ad hoc signed app bundle in a
-`.dmg` on macOS, a `.tar.gz` on Linux. The app is published self-contained, neither trimmed (nodes, parameters and
+`.dmg` on macOS, an AppImage on Linux. The app is published self-contained, neither trimmed (nodes, parameters and
 help are found by reflection) nor single-file (OpenCV is a native library next to the executable); the version
 comes from the tag (`-p:Version`). The workflow creates a draft release with the packages, their checksums and the
 notes from `docs/release-notes/`; publishing it stays a manual step.

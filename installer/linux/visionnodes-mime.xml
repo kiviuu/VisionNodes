@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The project file type, for desktops that integrate the AppImage (AppImageLauncher, Gear Lever...). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-visionnodes-project">
+    <comment>VisionNodes project</comment>
+    <glob pattern="*.vnproj"/>
+  </mime-type>
+</mime-info>

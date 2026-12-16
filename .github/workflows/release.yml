@@ -1,4 +1,4 @@
-# Release packages: the Windows installer, macOS disk images (Apple Silicon and Intel) and the Linux archive, each
+# Release packages: the Windows installer, macOS disk images (Apple Silicon and Intel) and the Linux AppImage, each
 # built on its own platform by the scripts in installer/.
 #
 # - A tag "v1.2.3" (or "v1.2.3-beta.1") builds them and creates a DRAFT release with the packages, SHA256SUMS.txt
@@ -76,9 +76,9 @@ jobs:
         shell: pwsh
         run: ./installer/windows/Build-Installer.ps1 -Version $env:VERSION
 
-      - name: Build the archive (Linux)
+      - name: Build the AppImage (Linux)
         if: runner.os == 'Linux'
-        run: bash installer/linux/build-tarball.sh "$VERSION"
+        run: bash installer/linux/build-appimage.sh "$VERSION"
 
       - name: Build the disk image (macOS)
         if: runner.os == 'macOS'

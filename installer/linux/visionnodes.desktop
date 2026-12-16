@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VisionNodes
+Comment=Node-based image processing and analysis
+Exec=VisionNodes.App %f
+Icon=visionnodes
+Terminal=false
+Categories=Graphics;Science;ImageProcessing;
+MimeType=application/x-visionnodes-project;
