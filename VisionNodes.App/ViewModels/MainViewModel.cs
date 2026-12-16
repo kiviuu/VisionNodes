@@ -246,6 +246,25 @@ public partial class MainViewModel : ViewModelBase
         await OpenProjectFileAsync(path);
     }
 
+    /// <summary>
+    /// The project given on the command line (also what a double-click on a .vnproj passes, once the installer
+    /// registers the file type). Called after the recovery question: recovered, unsaved work is not replaced without
+    /// the usual "Save changes?".
+    /// </summary>
+    public async Task OpenFromCommandLineAsync(string path)
+    {
+        path = Path.GetFullPath(path); // relative to the folder the app was started in
+        if (!File.Exists(path))
+        {
+            Editor.StatusText = $"{Path.GetFileName(path)} does not exist ({path}).";
+            return;
+        }
+        if (await ConfirmDiscardChangesAsync())
+        {
+            await OpenProjectFileAsync(path);
+        }
+    }
+
     [RelayCommand]
     private void ClearRecent()
     {

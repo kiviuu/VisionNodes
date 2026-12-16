@@ -89,6 +89,7 @@ public partial class App : Application
             {
                 await OfferRecoveryAsync(autosave, main);
             }
+            await OpenStartupProjectAsync(desktop.Args, main);
         }
         catch (Exception ex)
         {
@@ -171,6 +172,27 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.Error("Offering the autosave backups failed", ex);
+        }
+    }
+
+    /// <summary>
+    /// "VisionNodes.App project.vnproj": the first argument is the project to open. Its own try/catch for the same
+    /// reason as the recovery: a bad argument is logged, it does not end the app.
+    /// </summary>
+    private static async Task OpenStartupProjectAsync(string[]? args, MainViewModel main)
+    {
+        if (args is not [string path, ..] || string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+        try
+        {
+            await main.OpenFromCommandLineAsync(path);
+        }
+        catch (Exception ex)
+        {
+            main.Editor.StatusText = $"Cannot open {path}: {ex.Message}";
+            AppLog.Error($"Opening the project from the command line failed: {path}", ex);
         }
     }
 

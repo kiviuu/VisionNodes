@@ -104,6 +104,7 @@ The list below is what already works in the app. It is kept up to date with ever
 
 * [x] Projects saved as JSON (`.vnproj`), with paths relative to the project file
 * [x] Recent projects
+* [x] A project given on the command line opens at the start (`VisionNodes.App project.vnproj`)
 * [x] Autosave of unsaved changes (a backup copy every 30 s by default) and recovery after an unexpected end
 * [x] Projects that read files from other computers (`\\server\share`) ask before they are opened (Windows would sign in there automatically) - or open without those files
 * [x] Built-in templates (sharpening, saliency, fire candidates, object measurement, denoising comparison, hair removal from skin photos, a skin lesion's outline by active contours)
@@ -303,6 +304,8 @@ dotnet build
 dotnet test
 dotnet run --project VisionNodes.App
 ```
+
+To open a project right away, pass it after `--`: `dotnet run --project VisionNodes.App -- examples/nuclei/nuclei.vnproj`.
 
 The golden tests of the Python export run only when the environment variable `VISIONNODES_PYTHON` points to a Python
 with the packages above; without it they are skipped.
