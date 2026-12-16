@@ -66,6 +66,7 @@ public partial class SweepWindow : Window
         Table.Columns.Add(new TableViewColumn
         {
             Header = "",
+            Width = new GridLength(72),
             CellTemplate = new FuncDataTemplate<SweepRowViewModel>((row, _) => new Button
             {
                 Content = "Apply",
@@ -92,11 +93,17 @@ public partial class SweepWindow : Window
                 ToolTip.SetTip(header, viewModel.ColumnTips[i]);
             }
             _headers.Add(header);
+            // A fixed width, not the default star: a graph easily gives 40+ numbers, and star columns share the
+            // window's width - every header and value would be cut to "...". Auto does not help either (TableView
+            // does not size a column to its content). So: wide enough for the header with its sort arrow, or for
+            // a number of ~10 characters, and the table scrolls sideways.
+            int characters = Math.Max(viewModel.Columns[i].Length + 2, 10);
             Table.Columns.Add(new TableViewColumn
             {
                 Header = header,
                 Binding = new Binding($"Cells[{i}]"), // by index: resolved at runtime (see TablePreview)
-                HorizontalContentAlignment = HorizontalAlignment.Right
+                HorizontalContentAlignment = HorizontalAlignment.Right,
+                Width = new GridLength(Math.Clamp(characters * 7.5 + 20, 80, 260))
             });
         }
     }
