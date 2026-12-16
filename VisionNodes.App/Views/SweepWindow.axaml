@@ -40,9 +40,15 @@
             <Button Content="Close" Click="OnClose" IsCancel="True" />
         </StackPanel>
 
-        <!-- The result: columns built in the code-behind (they depend on the graph), Apply in the first one. -->
+        <!--
+          The result: columns built in the code-behind (they depend on the graph), Apply in the first one.
+          Sideways scrolling is the outer ScrollViewer's: TableView keeps its column headers outside its own
+          scroller, so scrolling it would move the values under headers that stay put.
+        -->
         <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Margin="0,12,0,0" IsVisible="{Binding HasResult}">
-            <TableView x:Name="Table" ItemsSource="{Binding Rows}" CanUserResizeColumns="True" />
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <TableView x:Name="Table" ItemsSource="{Binding Rows}" CanUserResizeColumns="True" />
+            </ScrollViewer>
         </Border>
     </DockPanel>
 

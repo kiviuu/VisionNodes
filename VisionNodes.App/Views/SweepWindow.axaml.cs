@@ -66,6 +66,7 @@ public partial class SweepWindow : Window
         Table.Columns.Add(new TableViewColumn
         {
             Header = "",
+            Width = new GridLength(72),
             CellTemplate = new FuncDataTemplate<SweepRowViewModel>((row, _) => new Button
             {
                 Content = "Apply",
@@ -96,7 +97,8 @@ public partial class SweepWindow : Window
             {
                 Header = header,
                 Binding = new Binding($"Cells[{i}]"), // by index: resolved at runtime (see TablePreview)
-                HorizontalContentAlignment = HorizontalAlignment.Right
+                HorizontalContentAlignment = HorizontalAlignment.Right,
+                Width = TablePreview.ColumnWidth(viewModel.Columns[i]) // a graph easily gives 40+ numbers
             });
         }
     }

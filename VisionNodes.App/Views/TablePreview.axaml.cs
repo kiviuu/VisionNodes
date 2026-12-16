@@ -67,9 +67,22 @@ public partial class TablePreview : UserControl
                 // XAML bindings are compiled; this one is resolved by reflection at runtime, which is
                 // what a path built from a number needs.
                 Binding = new Binding($"Cells[{i}]"),
-                HorizontalContentAlignment = HorizontalAlignment.Right // numbers line up by their last digit
+                HorizontalContentAlignment = HorizontalAlignment.Right, // numbers line up by their last digit
+                Width = ColumnWidth(viewModel.Columns[i])
             });
         }
+    }
+
+    /// <summary>
+    /// The width of a column of numbers: enough for the header with its sort arrow, or for a number of ~10
+    /// characters. A fixed width, not TableView's default star: star columns share the visible width, so a wide
+    /// table cuts every header and value to "..."; Auto does not size a column to its content either. The table
+    /// scrolls sideways instead (see the XAML). Also used by the sweep window.
+    /// </summary>
+    internal static GridLength ColumnWidth(string header)
+    {
+        int characters = Math.Max(header.Length + 2, 10);
+        return new GridLength(Math.Clamp(characters * 7.5 + 20, 80, 260));
     }
 
     /// <summary>Sorting changed: only the arrows in the headers change; the columns (and their widths) stay.</summary>

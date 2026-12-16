@@ -80,6 +80,8 @@
                 <MenuItem Header="_Export image..." Command="{Binding Editor.ExportImageCommand}" InputGesture="Ctrl+E" />
                 <MenuItem Header="Export to _Python..." Command="{Binding Editor.ExportPythonCommand}" InputGesture="Ctrl+Shift+E"
                           ToolTip.Tip="The selected nodes - or the whole graph - as a Python script (OpenCV + numpy)" />
+                <Separator />
+                <MenuItem Header="E_xit" Click="OnExit" />
             </MenuItem>
             <MenuItem Header="_Edit">
                 <!-- The headers come from the history: "Undo Add Gaussian blur". -->

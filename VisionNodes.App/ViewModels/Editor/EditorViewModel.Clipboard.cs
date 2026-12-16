@@ -52,7 +52,7 @@ public partial class EditorViewModel
         _clipboard = CaptureFragment(nodes, frames);
         PasteCommand.NotifyCanExecuteChanged();
         PasteAtMenuLocationCommand.NotifyCanExecuteChanged();
-        StatusText = $"Copied {Describe(nodes.Count, frames.Count)}.";
+        StatusText = $"Copied {Describe(nodes.Count, frames)}.";
     }
 
     /// <summary>Copy, then delete exactly what was copied (also the nodes inside a selected frame) - one undo step.</summary>
@@ -64,8 +64,21 @@ public partial class EditorViewModel
         Edit("Cut", () => DeleteItems(nodes, frames));
     }
 
-    private static string Describe(int nodes, int frames) =>
-        frames == 0 ? $"{nodes} node(s)" : $"{nodes} node(s) and {frames} frame(s)";
+    /// <summary>"2 node(s), 1 frame(s) and 1 comment(s)" - only the kinds that are there (nodes always).</summary>
+    private static string Describe(int nodes, IReadOnlyCollection<FrameViewModel> frames)
+    {
+        int comments = frames.Count(f => f is CommentViewModel);
+        List<string> parts = [$"{nodes} node(s)"];
+        if (frames.Count > comments)
+        {
+            parts.Add($"{frames.Count - comments} frame(s)");
+        }
+        if (comments > 0)
+        {
+            parts.Add($"{comments} comment(s)");
+        }
+        return parts.Count == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1];
+    }
 
     private bool CanPaste() => _clipboard is not null;
 
@@ -225,7 +238,7 @@ public partial class EditorViewModel
         {
             SelectedItems.Add(item);
         }
-        StatusText = $"Pasted {Describe(pasted.Count, pastedFrames.Count)}.";
+        StatusText = $"Pasted {Describe(pasted.Count, pastedFrames)}.";
         RequestRefresh();
     }
 }

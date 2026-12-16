@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -42,6 +43,13 @@ public partial class EditorView : UserControl
         // already shows where the wire fits. It is a STATIC (global) property of PendingConnection, not one
         // per wire - which is why it cannot be set in the wire's XAML.
         PendingConnection.HotKeysDisplayMode = HotKeysDisplayMode.None;
+
+        // A minimap item that moves must re-lay out the minimap. Nodify invalidates the item's Parent, which in
+        // Avalonia is the logical parent (the Minimap itself), not the MinimapPanel that places the items - the
+        // panel keeps its valid measure and the item stays where it was until the whole list is rebuilt (undo,
+        // open). The visual parent is the panel.
+        MinimapItem.LocationProperty.Changed.AddClassHandler<MinimapItem>(
+            (item, _) => (item.GetVisualParent() as Layoutable)?.InvalidateMeasure());
     }
 
     // The frame whose context menu is open (the menu's Click handlers act on it).
@@ -511,6 +519,13 @@ public partial class EditorView : UserControl
             // press would leave Nodify's drag of the node half-done.
             e.Handled = true;
             Dispatcher.UIThread.Post(() => editor.EditPythonCodeCommand.Execute(python));
+        }
+        else if (ItemAt(point) is CommentViewModel comment)
+        {
+            // A comment is an ordinary canvas item, not a GroupingNode: like a node, the first click captures the
+            // mouse, so DoubleTapped (frames) never comes. Its dialog, posted like the code editor above.
+            e.Handled = true;
+            Dispatcher.UIThread.Post(() => _ = EditFrameAsync(comment));
         }
     }
 

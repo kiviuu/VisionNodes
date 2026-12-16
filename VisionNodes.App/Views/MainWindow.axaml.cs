@@ -161,6 +161,9 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>File > Exit: the same as closing the window - unsaved changes are asked about in OnClosing.</summary>
+    private void OnExit(object? sender, RoutedEventArgs e) => Close();
+
     /// <summary>Help > Open log folder: the file manager at the log files, to attach one to a bug report.</summary>
     private async void OnOpenLogFolder(object? sender, RoutedEventArgs e)
     {
