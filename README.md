@@ -123,7 +123,7 @@ Download the package for your system from the [latest release](https://github.co
 | Windows 10 / 11 (64-bit) | `VisionNodes-<version>-win-x64-setup.exe` | Run the installer - for the current user, no administrator rights; `.vnproj` files then open with a double-click. |
 | macOS, Apple Silicon | `VisionNodes-<version>-osx-arm64.dmg` | Drag VisionNodes to Applications. |
 | macOS, Intel | `VisionNodes-<version>-osx-x64.dmg` | Run `brew install libavif`, then drag VisionNodes to Applications. |
-| Linux (64-bit) | `VisionNodes-<version>-linux-x64.tar.gz` | Unpack and start `./VisionNodes.App`; `./create-desktop-entry.sh` adds it to the application menu. |
+| Linux (64-bit) | `VisionNodes-<version>-x86_64.AppImage` | Make it executable (`chmod +x`) and start it. AppImageLauncher or Gear Lever add it to the application menu. |
 
 The packages contain everything the app needs (no separate .NET runtime). They are not digitally signed yet:
 Windows SmartScreen may warn about an unknown publisher (**More info > Run anyway**), and macOS blocks the first
@@ -203,7 +203,7 @@ dotnet run --project VisionNodes.App
 To open a project right away, pass it after `--`: `dotnet run --project VisionNodes.App -- examples/nuclei/nuclei.vnproj`.
 
 The release packages are built by the scripts in [`installer/`](installer) (Inno Setup on Windows, a `.dmg` on macOS,
-a `.tar.gz` on Linux). Pushing a tag `v<version>` runs them on every platform and creates a draft release with the
+an AppImage on Linux). Pushing a tag `v<version>` runs them on every platform and creates a draft release with the
 notes from `docs/release-notes/v<version>.md`.
 
 The golden tests of the Python export run only when the environment variable `VISIONNODES_PYTHON` points to a Python
@@ -256,7 +256,7 @@ VisionNodes/
 │   └── Templates/            Built-in and user templates
 ├── VisionNodes.Core.Tests/   Tests of the engine, nodes, batch runs and Python export
 ├── docs/                     Architecture, the full feature list, release notes
-├── installer/                Release packages: Windows installer, macOS disk image, Linux archive
+├── installer/                Release packages: Windows installer, macOS disk image, Linux AppImage
 └── examples/                 Example projects with their data (see each folder's README)
 ```
 

@@ -163,7 +163,8 @@ problems - their help pages say which.
 * Windows installer: for the current user without administrator rights (or for all users), Start menu entry,
   optional desktop icon, `.vnproj` files opened with a double-click, uninstaller
 * macOS disk images for Apple Silicon and Intel: an app bundle with its icon, dragged to Applications
-* Linux archive with a script that adds VisionNodes (and the `.vnproj` file type) to the application menu
+* Linux AppImage: one file to start, with its menu entry, icon and the `.vnproj` file type inside for the tools that
+  integrate AppImages into the desktop
 * Self-contained: no separate .NET runtime; the license and all third-party notices included
 
 ## Quality
