@@ -7,9 +7,13 @@
     <!--
       TableView (new in Avalonia 12): a read-only table with columns and virtualized rows. The columns depend
       on the data (with or without Hu moments), so they are created in the code-behind, one per table column.
+      Sideways scrolling is the outer ScrollViewer's: TableView keeps its column headers outside its own
+      scroller, so scrolling it would move the values under headers that stay put.
     -->
     <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="{Binding Summary}" Opacity="0.7" FontSize="12" Margin="0,0,0,4" />
-        <TableView x:Name="Table" ItemsSource="{Binding Rows}" CanUserResizeColumns="True" />
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <TableView x:Name="Table" ItemsSource="{Binding Rows}" CanUserResizeColumns="True" />
+        </ScrollViewer>
     </DockPanel>
 </UserControl>
