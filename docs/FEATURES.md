@@ -158,6 +158,14 @@ problems - their help pages say which.
   </tr>
 </table>
 
+## Packages
+
+* Windows installer: for the current user without administrator rights (or for all users), Start menu entry,
+  optional desktop icon, `.vnproj` files opened with a double-click, uninstaller
+* macOS disk images for Apple Silicon and Intel: an app bundle with its icon, dragged to Applications
+* Linux archive with a script that adds VisionNodes (and the `.vnproj` file type) to the application menu
+* Self-contained: no separate .NET runtime; the license and all third-party notices included
+
 ## Quality
 
 * 2000+ automated tests of the engine and the nodes (xUnit)
