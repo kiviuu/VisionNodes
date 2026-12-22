@@ -446,6 +446,7 @@ public partial class EditorView : UserControl
         {
             Editor.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyUpEvent, Key = key, Source = Editor });
         }
+        (DataContext as EditorViewModel)?.CheckFiles();
     }
 
     // Distinct: some keys have two names with the same value (e.g. Enter = Return).

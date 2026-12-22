@@ -9,7 +9,7 @@ namespace VisionNodes.Core.Nodes.Analysis;
 
 [Node("analysis.yolo-classifier", "YOLO classifier", Category = "Analysis", Experimental = true,
     Description = "Says what the whole picture shows with a YOLO classification model (an ONNX file - e.g. one trained on a data set made here): a class and a confidence.")]
-public sealed class YoloClassifierNode : Node, ITableProducer, IModelFileNode
+public sealed class YoloClassifierNode : Node, ITableProducer, IModelFileNode, IFileSource
 {
     public const string ImagePort = "image";
     public const string OutputPort = "out";
@@ -38,6 +38,8 @@ public sealed class YoloClassifierNode : Node, ITableProducer, IModelFileNode
     private string? _modelPath;
 
     public IReadOnlyList<string> GetTableColumns(string outputPortId) => Columns;
+
+    public string? GetFileStamp() => FileStamp.Of(ModelPath);
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {

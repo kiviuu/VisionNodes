@@ -1,6 +1,9 @@
 using OpenCvSharp;
 using VisionNodes.Core.Evaluation;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Model;
+using VisionNodes.Core.Nodes.IO;
+using VisionNodes.Core.Registry;
 using VisionNodes.Core.Tests.Model;
 
 namespace VisionNodes.Core.Tests.Evaluation;
@@ -62,6 +65,58 @@ public sealed class IncrementalEvaluationTests : IDisposable
         Link(source, a);
         Link(a, b);
         return (source, a, b);
+    }
+
+    /// <summary>The image saved again by another program: no parameter changed, yet the result must.</summary>
+    [Fact]
+    public void AFileChangedOnDisk_IsReadAgain_AnUnchangedOneIsNot()
+    {
+        string folder = Directory.CreateTempSubdirectory("visionnodes-files-").FullName;
+        try
+        {
+            string file = Path.Combine(folder, "a.png");
+            void Save(int size)
+            {
+                using var image = new Mat(size, size, MatType.CV_8UC1, Scalar.All(7));
+                ImageFile.Save(image, file);
+            }
+            Save(10);
+            var load = _graph.AddNode(new LoadImageNode { FilePath = file });
+            var preview = _graph.AddNode(new ImageFolderNode { Folder = folder });
+            var add = _graph.AddNode(new AddConstantNode());
+            Link(load, add);
+
+            Assert.Equal(new EvaluationStats(3, 0), Run());
+            Assert.Equal(new EvaluationStats(0, 3), Run());
+
+            Save(20);
+            Assert.Equal(new EvaluationStats(3, 0), Run());
+            Assert.Equal(20, _cache.GetImage(add.Id, "out")!.Rows);
+
+            File.Delete(file);
+            Run();
+            Assert.Equal(NodeStatus.Failed, _cache.GetOutcome(load.Id)!.Status);
+            Assert.Equal(NodeStatus.Failed, _cache.GetOutcome(preview.Id)!.Status);
+            Assert.Equal(new EvaluationStats(0, 3), Run()); // still missing: not tried again and again
+
+            Save(30); // it is back: the error goes away by itself
+            Run();
+            Assert.Equal(30, _cache.GetImage(preview.Id, "out")!.Rows);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EveryNodeWithAFileParameter_TellsWhenTheFileChanged()
+    {
+        List<NodeDescriptor> readers = NodeRegistry.CreateDefault().Nodes
+            .Where(d => d.Parameters.Any(p => p.Kind == ParamKind.FilePath)).ToList();
+
+        Assert.Contains(readers, d => d.NodeType == typeof(LoadImageNode)); // the search itself finds them
+        Assert.Empty(readers.Where(d => !typeof(IFileSource).IsAssignableFrom(d.NodeType)).Select(d => d.TypeId));
     }
 
     [Fact]

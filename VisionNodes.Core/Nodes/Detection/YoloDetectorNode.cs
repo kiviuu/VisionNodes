@@ -9,7 +9,7 @@ namespace VisionNodes.Core.Nodes.Detection;
 
 [Node("detection.yolo", "YOLO detector", Category = "Detection", Experimental = true,
     Description = "Finds objects with a YOLO model (an ONNX file - e.g. one trained on a data set made here): a box, a class and a confidence for each.")]
-public sealed class YoloDetectorNode : Node, ITableProducer, IModelFileNode
+public sealed class YoloDetectorNode : Node, ITableProducer, IModelFileNode, IFileSource
 {
     public const string ImagePort = "image";
     public const string OutputPort = "out";
@@ -50,6 +50,8 @@ public sealed class YoloDetectorNode : Node, ITableProducer, IModelFileNode
     private string? _classes;
 
     public IReadOnlyList<string> GetTableColumns(string outputPortId) => Columns;
+
+    public string? GetFileStamp() => FileStamp.Of(ModelPath);
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {

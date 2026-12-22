@@ -27,6 +27,7 @@ problems - their help pages say which.
 * Automatic layout of the selection or the whole graph (Ctrl+L)
 * Pick on the image: parameters with a position (crop, perspective corners, region growing seeds, the GrabCut, active contour and level set boxes) set by clicking the preview
 * Drop images, videos and folders from the file manager onto the canvas
+* Images, videos and models changed by another program are read again when you come back to the window
 * Compare window: two images side by side, with a wipe slider or as a difference map
 * Reset button for every changed parameter
 * Built-in help page for every node (F1) and a getting started guide; red, yellow and green boxes for risks, warnings and tips

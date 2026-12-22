@@ -22,7 +22,7 @@ namespace VisionNodes.Core.Nodes.IO;
 /// </remarks>
 [Node("io.image-folder", "Image folder", Category = "Input/Output",
     Description = "All images of a folder: a batch run processes each of them, the editor previews one.")]
-public sealed class ImageFolderNode : Node
+public sealed class ImageFolderNode : Node, IFileSource
 {
     public const string OutputPort = "out";
 
@@ -104,6 +104,8 @@ public sealed class ImageFolderNode : Node
 
         return files.Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    public string? GetFileStamp() => FileStamp.Of(BatchFile ?? PreviewFile());
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
