@@ -178,7 +178,7 @@ public sealed class DatasetTests : IDisposable
         Assert.Contains("\"img00\": {\"excluded\": False, \"edits\": [(0, (2, 4, 10, 8), True, None, None)], \"added\": [(1, (-3, 0, 5, 5))]},", result.Code);
         Assert.Contains("\"img01\": {\"excluded\": True, \"edits\": [], \"added\": []},", result.Code);
         Assert.DoesNotContain("\"img02\"", result.Code);
-        Assert.Contains("corrections=corrections)", result.Code);
+        Assert.Contains("corrections=corrections", result.Code);
         Assert.DoesNotContain(result.Notes, n => n.Message.Contains("corrections", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -312,6 +312,61 @@ public sealed class DatasetTests : IDisposable
         Assert.Equal(train, Coco("train")["images"]!.AsArray().Select(i => i!["file_name"]!.GetValue<string>()).Order());
         Assert.Equal(val, Coco("val")["images"]!.AsArray().Select(i => i!["file_name"]!.GetValue<string>()).Order());
         Assert.Equal(2 * val.Length, Coco("val")["annotations"]!.AsArray().Count);
+    }
+
+    /// <summary>
+    /// The folder of an existing data set as the source, and the same data set as the target: the run would delete the
+    /// originals (another format or split counts as "left by an earlier run") - it must not start.
+    /// </summary>
+    [Theory]
+    [InlineData(DatasetFormat.Yolo, "images/train")]
+    [InlineData(DatasetFormat.Yolo, "images/val")]
+    [InlineData(DatasetFormat.Coco, "images/train")]
+    [InlineData(DatasetFormat.Classification, "train/fire")]
+    [InlineData(DatasetFormat.Classification, "val/smoke")] // not one of the run's classes: cleaned all the same
+    public void SourceImagesInsideTheDataSet_AreRefused(DatasetFormat format, string folder)
+    {
+        string inside = Path.Combine([DatasetFolder, .. folder.Split('/')]);
+        Directory.CreateDirectory(Path.GetDirectoryName(inside)!);
+        Directory.Move(_images, inside);
+        Graph graph = Pipeline(d => d.Format = format); // images as .jpg, the sources are .png
+        graph.Nodes.OfType<ImageFolderNode>().Single().Folder = inside;
+
+        Assert.Null(BatchPlan.TryCreate(graph.CreateSnapshot(), out string? error));
+        Assert.Contains("source images are inside the data set", error);
+    }
+
+    [Fact]
+    public async Task SourceImagesInAnotherFolderOfTheDataSet_AreKept()
+    {
+        string raw = Path.Combine(DatasetFolder, "images", "raw");
+        Directory.CreateDirectory(Path.GetDirectoryName(raw)!);
+        Directory.Move(_images, raw);
+        Graph graph = Pipeline(_ => { });
+        graph.Nodes.OfType<ImageFolderNode>().Single().Folder = raw;
+
+        await Run(graph);
+
+        Assert.Equal(ImageCount, Directory.GetFiles(raw, "*.png").Length);
+        Assert.Equal(ImageCount, Files("images", "train").Length + Files("images", "val").Length);
+    }
+
+    [PythonFact]
+    public void ExportedScript_RefusesSourceImagesInsideTheDataSet()
+    {
+        Graph graph = Pipeline(_ => { });
+        string script = Path.Combine(_folder, "pipeline.py");
+        File.WriteAllText(script, PythonExporter.Export(graph, graph, [], NodeRegistry.CreateDefault()).Code);
+        string inside = Path.Combine(DatasetFolder, "images", "train");
+        Directory.CreateDirectory(Path.GetDirectoryName(inside)!);
+        Directory.Move(_images, inside);
+
+        (int exit, string printed) = PythonEnvironment.Run(PythonEnvironment.Executable!,
+            [script, inside, "--dataset", DatasetFolder, "-o", Path.Combine(_folder, "python-out")], TimeSpan.FromMinutes(1));
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("source images are inside the data set", printed);
+        Assert.Equal(ImageCount, Directory.GetFiles(inside, "*.png").Length);
     }
 
     [Fact]

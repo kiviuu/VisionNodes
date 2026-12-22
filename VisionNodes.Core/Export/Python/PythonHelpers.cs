@@ -1931,7 +1931,8 @@ internal static class PythonHelpers
                 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp")
 
                 def __init__(self, folder, coco, polygons, classes, extension, copies, augment, seed, classification=False,
-                             background=None, corrections=None):
+                             background=None, corrections=None, source=None):
+                    self._refuse_source_inside(Path(folder), source, classification)
                     self.folder, self.coco, self.polygons, self.classes = Path(folder), coco, polygons, classes
                     self.extension, self.copies, self.augment, self.seed = extension, copies, augment, seed
                     self.classification, self.background = classification, background
@@ -1951,6 +1952,18 @@ internal static class PythonHelpers
                         for split in self.SPLITS:
                             path = self._coco_path(split)
                             self.existing[split] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+                def _refuse_source_inside(self, folder, source, classification):
+                    """Source images inside the data set's image folders would be replaced or deleted by the run."""
+                    if source is None:
+                        return
+                    images = Path(source).resolve()
+                    images = images if images.is_dir() else images.parent
+                    split_folder = images.parent if classification else images
+                    root = folder.resolve() if classification else folder.resolve() / "images"
+                    if any(os.path.normcase(split_folder) == os.path.normcase(root / split) for split in self.SPLITS):
+                        raise SystemExit(f"The source images are inside the data set ('{images}'), where the run replaces and "
+                                         "deletes files of the same names. Use another folder for --dataset.")
 
                 def _coco_path(self, split):
                     return self.folder / "annotations" / f"instances_{split}.json"
@@ -2087,7 +2100,7 @@ internal static class PythonHelpers
                             "categories": [{"id": i + 1, "name": n, "supercategory": "none"} for i, n in enumerate(self.classes)]}
             """", ["_dataset_objects", "_dataset_preview", "_augment", "_copy_seed", "_yolo_number", "_write_image",
                 "_apply_corrections"],
-            ["import json", "import re", "from pathlib import Path"]);
+            ["import json", "import os", "import re", "from pathlib import Path"]);
 
         // ---- files (the command line part) ----
 

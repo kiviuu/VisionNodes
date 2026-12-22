@@ -759,7 +759,7 @@ public static class PythonExporter
             code.Line("measurements = []");
             if (dataset is not null)
             {
-                WriteDatasetSetup(code, dataset);
+                WriteDatasetSetup(code, dataset, batch);
             }
             VideoFormat? videoResult = outputNode is null ? null : ResultFormats.ToVideoFormat(outputNode.Format);
             if (videoResult is { } videoFormat)
@@ -906,7 +906,7 @@ public static class PythonExporter
         /// The data set writer of the command line: the same split as the app (its random generator ported 1:1), the
         /// same files; augmented copies are produced the same way but marked "may differ" (see the note).
         /// </summary>
-        private void WriteDatasetSetup(CodeWriter code, DatasetNode dataset)
+        private void WriteDatasetSetup(CodeWriter code, DatasetNode dataset, Parameter? batch)
         {
             _parts.UseHelper("_plan_split");
             _parts.UseHelper("_DatasetWriter");
@@ -961,7 +961,7 @@ public static class PythonExporter
                       (dataset.Format == DatasetFormat.Classification
                           ? $", classification=True, background={String(DatasetNode.BackgroundOf(dataset.BackgroundClass))}"
                           : "") +
-                      correctionsArgument + ")");
+                      correctionsArgument + (batch is null ? "" : $", source=args.{batch.Name}") + ")");
         }
 
         /// <summary>

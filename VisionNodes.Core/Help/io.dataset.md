@@ -58,6 +58,7 @@ folder/val/fire/...                 folder/val/background/...
 
 ## Batch run
 - Several runs into the same folder add to the data set - e.g. one run per video. An image of the same name is replaced, also when it moves to the other split (it is never left in both); COCO files are merged.
+- The source images must not lie in the data set's own image folders (images/train, images/val; for classification the class folders): the run replaces files there, so it refuses to start. To label an existing data set again, write to another folder.
 - The batch window shows how many images go to train and val before the run starts.
 - A bypassed Dataset node is switched off: the run then only writes the Output node's results.
 - Leave the Output node's **Batch: folder** empty to write ONLY the data set (no second copy of every image as a result); measurements.csv then goes into the data set's folder.
