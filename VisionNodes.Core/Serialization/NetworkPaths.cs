@@ -35,15 +35,21 @@ public static class NetworkPaths
     /// <summary>
     /// A path that Windows would open over the network or as a device: \\server\share, //server/share,
     /// \\?\UNC\server\share, \\.\pipe\... - anything starting with two separators, except the extended forms of a LOCAL
-    /// drive (\\?\C:\..., \\.\C:\...).
+    /// drive (\\?\C:\..., \\.\C:\...). The same for \??\, the prefix Windows itself turns \\?\ into: .NET passes it on
+    /// unchanged, so \??\UNC\server\share reaches the server although it starts with one backslash only.
     /// </summary>
     public static bool IsNetworkPath(string? path)
     {
-        if (path is null || path.Length < 2 || !IsSeparator(path[0]) || !IsSeparator(path[1]))
+        if (path is null)
         {
             return false;
         }
-        // \\?\C:\photos or \\.\C:\photos: a local drive in the long-path / device syntax.
+        bool native = path.StartsWith(@"\??\", StringComparison.Ordinal);
+        if (!native && (path.Length < 2 || !IsSeparator(path[0]) || !IsSeparator(path[1])))
+        {
+            return false;
+        }
+        // \\?\C:\photos, \\.\C:\photos or \??\C:\photos: a local drive in the long-path / device syntax.
         return !(path.Length >= 6 && path[2] is '?' or '.' && IsSeparator(path[3]) && char.IsAsciiLetter(path[4]) && path[5] == ':');
     }
 
@@ -55,11 +61,11 @@ public static class NetworkPaths
             return null;
         }
         string[] parts = path!.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 3 && parts[0] is "?" or "." && string.Equals(parts[1], "UNC", StringComparison.OrdinalIgnoreCase))
+        if (parts.Length >= 3 && parts[0] is "?" or "." or "??" && string.Equals(parts[1], "UNC", StringComparison.OrdinalIgnoreCase))
         {
             return parts[2];
         }
-        return parts.Length >= 1 && parts[0] is not ("?" or ".") ? parts[0] : null;
+        return parts.Length >= 1 && parts[0] is not ("?" or "." or "??") ? parts[0] : null;
     }
 
     /// <summary>

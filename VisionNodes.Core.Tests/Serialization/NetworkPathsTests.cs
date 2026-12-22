@@ -19,6 +19,9 @@ public sealed class NetworkPathsTests
     [InlineData(@"\\.\pipe\something", true)]
     [InlineData(@"\\?\C:\photos\x.png", false)] // a local drive in the long-path syntax
     [InlineData(@"\\.\D:\photos", false)]
+    [InlineData(@"\??\UNC\server\share\x.png", true)] // one backslash, but Windows connects to the server
+    [InlineData(@"\??\GLOBALROOT\Device\Mup\server\share\x.png", true)]
+    [InlineData(@"\??\C:\photos\x.png", false)]
     [InlineData(@"C:\photos\x.png", false)]
     [InlineData("photos/x.png", false)]
     [InlineData(@"\photos", false)]
@@ -28,6 +31,8 @@ public sealed class NetworkPathsTests
     [Theory]
     [InlineData(@"\\server\share\x.png", "server")]
     [InlineData(@"\\?\UNC\fileserver\share\x.png", "fileserver")]
+    [InlineData(@"\??\UNC\fileserver\share\x.png", "fileserver")]
+    [InlineData(@"\??\GLOBALROOT\Device\x.png", null)]
     [InlineData(@"C:\x.png", null)]
     public void HostOf(string path, string? expected) => Assert.Equal(expected, NetworkPaths.HostOf(path));
 
