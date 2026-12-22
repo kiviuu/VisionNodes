@@ -401,7 +401,33 @@ internal sealed class DatasetWriter
         "val: images/val\n" +
         "names:\n" +
         // YAML single quotes: a ' inside is written twice.
-        string.Concat(classes.Select((name, i) => $"  {i}: '{name.Replace("'", "''", StringComparison.Ordinal)}'\n"));
+        string.Concat(classes.Select((name, i) => $"  {i}: {Quoted(name)}\n"));
+
+    /// <summary>
+    /// The data.yaml a training is given: the same, for a data set in another folder (<paramref name="folder"/>, a full path).
+    /// </summary>
+    internal static string DataYaml(IReadOnlyList<string> classes, string folder) => $"path: {Quoted(folder)}\n" + DataYaml(classes);
+
+    private static string Quoted(string text) => $"'{text.Replace("'", "''", StringComparison.Ordinal)}'";
+
+    /// <summary>
+    /// The class names of a data.yaml written by <see cref="DataYaml(IReadOnlyList{string})"/>; null when its "names"
+    /// are in another form (a data set from elsewhere). Everything else in the file is ignored.
+    /// </summary>
+    internal static IReadOnlyList<string>? ReadClasses(string yaml)
+    {
+        var names = new List<string>();
+        foreach (string line in yaml.Split('\n').Select(l => l.TrimEnd()).SkipWhile(l => l != "names:").Skip(1).TakeWhile(l => l.StartsWith(' ')))
+        {
+            string prefix = $"  {names.Count}: '";
+            if (!line.StartsWith(prefix, StringComparison.Ordinal) || line.Length == prefix.Length || line[^1] != '\'')
+            {
+                return null;
+            }
+            names.Add(line[prefix.Length..^1].Replace("''", "'", StringComparison.Ordinal));
+        }
+        return names.Count > 0 ? names : null;
+    }
 
     /// <summary>
     /// A COCO file: the entries of earlier runs that this run did not replace, then this run's items with new ids.
