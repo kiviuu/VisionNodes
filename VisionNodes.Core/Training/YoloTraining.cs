@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using VisionNodes.Core.Batch;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Scripting;
 
@@ -636,6 +637,7 @@ public static class YoloTraining
     /// Runs the interpreter and hands every line it prints - standard output and error - to <paramref name="line"/>.
     /// Lines end at \n or \r: progress bars redraw one line with \r. Cancelling ends Python and its child processes.
     /// </summary>
+    /// <param name="workingFolder">Null: <see cref="Programs.NeutralFolder"/>.</param>
     private static async Task<int> RunPythonAsync(PythonInterpreter python, IReadOnlyList<string> arguments, string? workingFolder,
         IReadOnlyDictionary<string, string>? environment, Action<string> line, CancellationToken cancellationToken)
     {
@@ -649,10 +651,7 @@ public static class YoloTraining
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        if (workingFolder is not null)
-        {
-            start.WorkingDirectory = workingFolder;
-        }
+        start.WorkingDirectory = workingFolder ?? Programs.NeutralFolder;
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);

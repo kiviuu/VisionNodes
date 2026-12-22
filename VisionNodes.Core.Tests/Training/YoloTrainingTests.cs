@@ -1,3 +1,4 @@
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Scripting;
 using VisionNodes.Core.Tests.Export;
@@ -303,6 +304,19 @@ public sealed class YoloTrainingTests : IDisposable
         File.WriteAllText(Path.Combine(dataset, "data.yaml"), yaml);
 
         Assert.Contains("not written by a Dataset node", YoloTraining.CheckFolder(dataset));
+    }
+
+    /// <summary>"python -c" and "python -m" import from the working folder: it must not be the app's current one.</summary>
+    [PythonFact]
+    public async Task TheCheckAndPip_RunInANeutralFolder()
+    {
+        Dictionary<string, string> environment = FakeUltralytics();
+        File.WriteAllText(Path.Combine(_folder, "fake-packages", "ultralytics", "__init__.py"), "import os\n__version__ = os.getcwd()\n");
+
+        UltralyticsCheck check = await YoloTraining.CheckUltralyticsAsync(Python(), CancellationToken.None, environment);
+
+        Assert.Equal(Programs.NeutralFolder, check.Version, ignoreCase: true);
+        Assert.Equal(Programs.NeutralFolder, PythonPackages.PipStart(Python(), ["-m", "pip", "--version"]).WorkingDirectory);
     }
 
     [PythonFact]

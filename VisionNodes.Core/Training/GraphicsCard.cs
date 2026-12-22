@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using VisionNodes.Core.IO;
 
 namespace VisionNodes.Core.Training;
 
@@ -128,8 +129,18 @@ public static partial class GraphicsCard
 
     private static async Task<string?> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
-        var start = new ProcessStartInfo("nvidia-smi")
+        // The driver puts it into System32 (older ones into NVSMI); on Linux it is in PATH.
+        string? program = OperatingSystem.IsWindows()
+            ? Programs.Find("nvidia-smi", Environment.SystemDirectory,
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NVIDIA Corporation", "NVSMI"))
+            : Programs.Find("nvidia-smi");
+        if (program is null)
         {
+            return null; // no NVIDIA driver
+        }
+        var start = new ProcessStartInfo(program)
+        {
+            WorkingDirectory = Programs.NeutralFolder,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -157,7 +168,7 @@ public static partial class GraphicsCard
         }
         catch (Win32Exception)
         {
-            return null; // no nvidia-smi: no NVIDIA driver
+            return null; // it cannot be started: as if there were no NVIDIA driver
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
