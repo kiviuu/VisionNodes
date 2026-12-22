@@ -437,6 +437,18 @@ public sealed class PythonWorkerTests : IDisposable
     }
 
     [PythonNodeFact]
+    public void AProgramThatEndsAtOnce_IsReported_NotAsABrokenPipe()
+    {
+        string program = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "whoami.exe")
+            : new[] { "/bin/true", "/usr/bin/true" }.First(File.Exists);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            PythonWorker.Start(new PythonInterpreter(program, program, [], "3", null, null), new PythonWorkerOptions { UseSandbox = false }));
+
+        Assert.Contains("stopped unexpectedly", error.Message);
+    }
+
+    [PythonNodeFact]
     public void AHardCrash_IsReported_AndTheWorkerIsDropped()
     {
         // Its own worker with a generous time limit: on Windows an aborting process may be held for a few seconds by

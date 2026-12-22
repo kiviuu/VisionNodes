@@ -17,7 +17,7 @@ A Python node runs Python code - your own, or code that came with a project, a t
 
 ## The system sandbox on your system
 - **Windows, by default - Low Integrity Level**: Windows refuses writes to your files, your registry and other programs. Reading your files and the network are blocked only by the guard above.
-- **Windows, recommended - AppContainer**: the sandbox of Store apps and browser tabs. No network at all, and no access to your files - only to what is shared with it. For this, VisionNodes adds one read-only permission for its own sandbox identity (not for all apps) to the folders of the chosen Python. You allow it in Tools > Python nodes; the same place removes the permission again.
+- **Windows, recommended - AppContainer**: the sandbox of Store apps and browser tabs. No network at all, and no access to your files - only to what is shared with it. For this, VisionNodes adds one read-only permission for its own sandbox identity (not for all apps) to the folders of the chosen Python. You allow it in Tools > Python nodes; the same place removes the permission again. A new virtual environment of an allowed Python has to be allowed as well: until then its nodes do not run, and say so.
 - **Linux - bubblewrap** (the sandbox of Flatpak): no network, the system read-only, your home folder and every temporary folder replaced by empty ones. Install the package bubblewrap; some distributions also have to allow unprivileged user namespaces. Without it, Python nodes run with a warning and only the layers above protect.
 - **macOS - sandbox-exec**: no network, no new processes, writes only into the temporary folder, nothing read from your home folder or external drives except the Python installation.
 

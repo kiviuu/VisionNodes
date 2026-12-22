@@ -158,6 +158,10 @@ public sealed class PythonWorker : IDisposable
         CancellationToken cancellationToken = default)
     {
         options ??= new PythonWorkerOptions();
+        if (OperatingSystem.IsWindows() && options.UseSandbox && WindowsAppContainer.IsPartlyGranted(interpreter))
+        {
+            throw new InvalidOperationException(PartlyGranted);
+        }
         string work = Path.Combine(Path.GetTempPath(), "VisionNodes", "python", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
 
@@ -221,11 +225,14 @@ public sealed class PythonWorker : IDisposable
         try
         {
             byte[] script = Encoding.UTF8.GetBytes(PythonWorkerScript.Code);
-            Span<byte> length = stackalloc byte[4];
+            byte[] length = new byte[4];
             BinaryPrimitives.WriteUInt32LittleEndian(length, (uint)script.Length);
-            worker._input.Write(length);
-            worker._input.Write(script);
-            worker._input.Flush();
+            worker.Write(() =>
+            {
+                worker._input.Write(length);
+                worker._input.Write(script);
+                worker._input.Flush();
+            });
             JsonObject ready = worker.ReadHeader(options.StartTimeout, cancellationToken, out _);
             worker.PythonVersion = ready["python"]?.GetValue<string>() ?? "";
             worker.NumpyVersion = ready["numpy"]?.GetValue<string>();
@@ -258,6 +265,11 @@ public sealed class PythonWorker : IDisposable
         return (kind, warning);
     }
 
+    /// <summary>No worker starts then (<see cref="WindowsAppContainer.IsPartlyGranted"/>): never without a sandbox instead.</summary>
+    private const string PartlyGranted =
+        "The AppContainer sandbox is allowed for a part of this Python's folders only (a new virtual environment of an allowed " +
+        "Python, for example), and Python nodes cannot run like that. Open Tools > Python nodes and press Allow the AppContainer.";
+
     /// <summary>
     /// The strongest system sandbox a worker of this interpreter gets here - and, when it is weaker than possible, why
     /// (for the warning in the app). Changes nothing: the settings window shows it before any worker runs.
@@ -273,6 +285,10 @@ public sealed class PythonWorker : IDisposable
             if (WindowsAppContainer.IsGranted(interpreter))
             {
                 return (PythonSandboxKind.AppContainer, null);
+            }
+            if (WindowsAppContainer.IsPartlyGranted(interpreter))
+            {
+                return (PythonSandboxKind.None, PartlyGranted);
             }
             return (PythonSandboxKind.LowIntegrity,
                 "Windows blocks writes to your files, but not reading them or the network (only the Python guard does): " +
@@ -367,7 +383,7 @@ public sealed class PythonWorker : IDisposable
         using var watch = new Timer(_ => CheckWorkDirectory(), null, 500, 500);
         try
         {
-            Send(request, arrays);
+            Write(() => Send(request, arrays));
             JsonObject response = ReadHeader(timeout ?? _options.Timeout, cancellationToken, out int blobCount);
             string printed = response["printed"]?.GetValue<string>() ?? "";
             if (response["ok"]?.GetValue<bool>() != true)
@@ -455,22 +471,20 @@ public sealed class PythonWorker : IDisposable
         }
     }
 
-    private void Send(JsonObject header, IReadOnlyList<Mat> arrays)
+    /// <summary>Writes to the worker; when it is gone, says so instead of "the pipe has been ended".</summary>
+    private void Write(Action write)
     {
-        byte[] json = Encoding.UTF8.GetBytes(header.ToJsonString());
-        Span<byte> length = stackalloc byte[8];
-        BinaryPrimitives.WriteUInt32LittleEndian(length, (uint)json.Length);
-        _input.Write(length[..4]);
-        _input.Write(json);
-        foreach (Mat mat in arrays)
+        try
         {
-            Mat source = mat.IsContinuous() ? mat : mat.Clone();
-            try
-            {
-                ReadOnlySpan<byte> bytes = source.AsSpan<byte>();
-                BinaryPrimitives.WriteUInt64LittleEndian(length, (ulong)bytes.Length);
-                _input.Write(length);
-                _input.Write(bytes);
+            write();
+        }
+        catch (IOException ex)
+        {
+            _broken = true;
+            throw new InvalidOperationException(_killReason ?? $"The Python worker stopped unexpectedly.{StderrTail()}", ex);
+        }
+    }
+
     /// <summary>A number for the protocol: NaN and the infinities as text - JSON has none, Python's float() reads these.</summary>
     private static JsonNode NumberToJson(double value) => double.IsFinite(value)
         ? JsonValue.Create(value)
@@ -492,6 +506,22 @@ public sealed class PythonWorker : IDisposable
             : null;
     }
 
+    private void Send(JsonObject header, IReadOnlyList<Mat> arrays)
+    {
+        byte[] json = Encoding.UTF8.GetBytes(header.ToJsonString());
+        Span<byte> length = stackalloc byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(length, (uint)json.Length);
+        _input.Write(length[..4]);
+        _input.Write(json);
+        foreach (Mat mat in arrays)
+        {
+            Mat source = mat.IsContinuous() ? mat : mat.Clone();
+            try
+            {
+                ReadOnlySpan<byte> bytes = source.AsSpan<byte>();
+                BinaryPrimitives.WriteUInt64LittleEndian(length, (ulong)bytes.Length);
+                _input.Write(length);
+                _input.Write(bytes);
             }
             finally
             {

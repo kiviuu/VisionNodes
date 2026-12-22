@@ -48,6 +48,14 @@ public static class WindowsAppContainer
     public static bool IsGranted(PythonInterpreter interpreter) =>
         FoldersOf(interpreter).All(folder => HasRule(folder, FileSystemRights.ReadAndExecute));
 
+    /// <summary>
+    /// Some of the interpreter's folders have the sandbox's entry, others do not - typically a new venv of a Python that
+    /// was allowed before. Such an interpreter runs in NEITHER sandbox: the AppContainer cannot read the folders without
+    /// the entry, and Windows refuses a Low Integrity process every file whose permissions name an AppContainer.
+    /// </summary>
+    public static bool IsPartlyGranted(PythonInterpreter interpreter) =>
+        !IsGranted(interpreter) && FoldersOf(interpreter).Any(folder => HasRule(folder, FileSystemRights.ReadAndExecute));
+
     /// <summary>Adds the read-only entry for the sandbox to the interpreter's folders (inherited by everything inside).</summary>
     /// <exception cref="UnauthorizedAccessException">The user may not change the permissions of a folder (e.g. installed for all users).</exception>
     public static void Grant(PythonInterpreter interpreter)

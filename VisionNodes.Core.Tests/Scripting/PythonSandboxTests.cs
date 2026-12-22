@@ -190,6 +190,27 @@ public sealed class PythonSandboxTests : IDisposable
         }
     }
 
+    /// <summary>A new venv of an allowed Python: neither sandbox can run it, so the app says what to do.</summary>
+    [PythonNodeFact]
+    public void Windows_APartlyGrantedPython_IsRefusedWithAdvice_UntilTheRestIsAllowed()
+    {
+        if (!OperatingSystem.IsWindows() || CopiedPython.Value is not { } python)
+        {
+            return;
+        }
+        PythonInterpreter venv = python with { ExtraSitePackages = [.. python.ExtraSitePackages, _userFolder] };
+        Assert.False(WindowsAppContainer.IsPartlyGranted(python));
+        Assert.True(WindowsAppContainer.IsPartlyGranted(venv));
+
+        var error = Assert.Throws<InvalidOperationException>(() => PythonWorker.Start(venv));
+        Assert.Contains("Allow the AppContainer", error.Message);
+        Assert.Equal((PythonSandboxKind.None, error.Message), PythonWorker.SandboxFor(venv));
+
+        WindowsAppContainer.Grant(venv);
+        using PythonWorker worker = PythonWorker.Start(venv);
+        Assert.Equal(PythonSandboxKind.AppContainer, worker.Sandbox);
+    }
+
     // ---- Linux (bubblewrap) and macOS (sandbox-exec) ----
 
     [PythonNodeFact]
