@@ -12,8 +12,10 @@ namespace VisionNodes.Core.Scripting;
 /// <item>limits (memory via setrlimit where the OS has it), a watchdog that ends the worker when the app is gone;</item>
 /// <item>import numpy (and only it) while everything is still allowed;</item>
 /// <item>install the audit hook (PEP 578). From here on, network, new processes, native libraries outside the Python
-/// installation and writes outside the worker's temp folder raise PermissionError. A hook cannot be removed by Python
-/// code - but this is defense in depth, not a sandbox: native code can get around it (see the help page).</item>
+/// installation and writes outside the worker's temp folder raise PermissionError. A hook cannot be removed, and what
+/// it uses is out of the reach of an ordinary assignment - but it lives in the same interpreter as the node's code:
+/// code written to defeat it (through frames, gc or native code) can. It stops mistakes and careless code; the
+/// boundary is the system sandbox (see the help page).</item>
 /// </list>
 /// <para>
 /// Protocol (both directions): uint32 length + UTF-8 JSON header, then for every array in the header: uint64 length +
@@ -109,7 +111,7 @@ def _node_results(result, names):
 """";
 
     private const string CodeStart = """"
-import io, json, os, struct, sys, threading, time, traceback, contextlib, hashlib, site
+import builtins, io, json, os, struct, sys, threading, time, traceback, contextlib, hashlib, site, types
 
 # ---- 0. nothing inherited from the app: on Linux / macOS close every descriptor but stdin, stdout and stderr ----
 # (a native library of the app may have had a file open while this process was started; on Windows the app passes
@@ -199,126 +201,156 @@ except Exception:
     SKIMAGE = None
 
 # ---- 4. the guard ----
-def _norm(path):
-    return os.path.normcase(os.path.realpath(path))
+def _private_copy(module):
+    """A module's names with its functions rebound to them: replacing the module's functions later does not reach these."""
+    function = type(_private_copy)
+    names = dict(vars(module), os=types.SimpleNamespace(**vars(os)), __builtins__=dict(vars(builtins)))
+    for name, value in vars(module).items():
+        if type(value) is function and value.__globals__ is vars(module):
+            copy = function(value.__code__, names, value.__name__, value.__defaults__, value.__closure__)
+            copy.__kwdefaults__ = value.__kwdefaults__
+            names[name] = copy
+    return names
 
-_LIB_ROOTS = tuple({_norm(p) for p in [sys.prefix, sys.base_prefix, sys.exec_prefix, *site.getsitepackages(), *EXTRA_SITES] if p})
-# Only the folders installed packages live in. On Windows site.getsitepackages() also returns the installation itself
-# (C:\...\Python312, with the standard library and DLLs\sqlite3.dll...): that must not count as "a package's own".
-_SITE_ROOTS = tuple({_norm(p) for p in [*site.getsitepackages(), *EXTRA_SITES]
-                     if p and os.path.basename(os.path.normpath(p)).lower() in ("site-packages", "dist-packages")})
-_WORK = _norm(WORK_DIR)
+def _make_guard():
+    # The node's code runs in the same interpreter: it can assign to this script's globals, to builtins and to the
+    # standard library's modules. So everything the guard uses is a local of this function (or a private copy).
+    any_, getattr_, isinstance_, len_, Exception_ = any, getattr, isinstance, len, Exception
+    bytes_, int_, list_, str_ = bytes, int, list, str
+    fspath, frame_, PathLike, sep = os.fspath, sys._getframe, os.PathLike, os.sep
+    encoding, errors = sys.getfilesystemencoding(), sys.getfilesystemencodeerrors()
+    paths = _private_copy(os.path)
+    realpath, normcase, normpath, basename = paths["realpath"], paths["normcase"], paths["normpath"], paths["basename"]
 
-def _inside(path, roots):
-    try:
-        path = _norm(os.fsdecode(path))
-    except Exception:
+    def text(path):
+        path = fspath(path)
+        return path if isinstance_(path, str_) else path.decode(encoding, errors)
+
+    def norm(path):
+        return normcase(realpath(path))
+
+    LIB_ROOTS = tuple({norm(p) for p in [sys.prefix, sys.base_prefix, sys.exec_prefix, *site.getsitepackages(), *EXTRA_SITES] if p})
+    # Only the folders installed packages live in. On Windows site.getsitepackages() also returns the installation itself
+    # (C:\...\Python312, with the standard library and DLLs\sqlite3.dll...): that must not count as "a package's own".
+    SITE_ROOTS = tuple({norm(p) for p in [*site.getsitepackages(), *EXTRA_SITES]
+                        if p and basename(normpath(p)).lower() in ("site-packages", "dist-packages")})
+    WORK = (norm(WORK_DIR),)
+
+    def inside(path, roots):
+        try:
+            path = norm(text(path))
+        except Exception_:
+            return False
+        for root in roots:
+            if path == root or path.startswith(root.rstrip(sep) + sep):
+                return True
         return False
-    return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
 
-_BLOCKED = ("socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
-            "os.startfile", "os.kill", "os.killpg", "pty.", "_winapi.", "msvcrt.", "webbrowser.",
-            "urllib.", "http.", "ftplib.", "smtplib.", "poplib.", "imaplib.", "nntplib.", "telnetlib.", "sqlite3.")
-_PATH_EVENTS = {"os.remove", "os.rmdir", "os.mkdir", "os.rename", "os.chmod", "os.chown", "os.truncate", "os.utime",
-                "os.link", "os.symlink", "shutil.rmtree", "shutil.copyfile", "shutil.copytree", "shutil.copymode",
-                "shutil.copystat", "shutil.chown", "shutil.make_archive", "shutil.unpack_archive"}
-_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+    BLOCKED = ("socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
+               "os.startfile", "os.kill", "os.killpg", "pty.", "_winapi.", "msvcrt.", "webbrowser.",
+               "urllib.", "http.", "ftplib.", "smtplib.", "poplib.", "imaplib.", "nntplib.", "telnetlib.", "sqlite3.")
+    NETWORK = ("socket.", "urllib.", "http.", "ftplib.", "smtplib.", "poplib.", "imaplib.", "nntplib.", "telnetlib.")
+    PATH_EVENTS = frozenset({"os.remove", "os.rmdir", "os.mkdir", "os.rename", "os.chmod", "os.chown", "os.truncate", "os.utime",
+                             "os.link", "os.symlink", "shutil.rmtree", "shutil.copyfile", "shutil.copytree", "shutil.copymode",
+                             "shutil.copystat", "shutil.chown", "shutil.make_archive", "shutil.unpack_archive"})
+    WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 
-class SecurityBlocked(PermissionError):
-    pass
+    class SecurityBlocked(PermissionError):
+        pass
 
-def _where():
-    # The installed package that did the refused thing - "import pandas" alone does not say that python-dateutil,
-    # deep inside, touched the registry. The nearest frame in site-packages, going up from the refused call: the
-    # standard library in between (ctypes, multiprocessing) only carries it out for that package. Nothing when the
-    # node's own code is reached first: then the traceback already shows the line.
-    # Frames: 0 _where, 1 _deny, 2 a checker (_guard / _registry...), then up to the caller of the audited function.
-    frame = sys._getframe(2)
-    own = _where.__code__.co_filename
-    while frame is not None:
-        name = frame.f_code.co_filename
-        if name == "<node code>":
-            return ""
-        if name != own and _inside(name, _SITE_ROOTS):
-            name = name.replace("\\", "/")
-            name = name.split("site-packages/")[-1] if "site-packages/" in name else os.path.basename(name)
-            return f" (in {name}, line {frame.f_lineno})"
-        frame = frame.f_back
-    return ""
+    def where():
+        # The installed package that did the refused thing - "import pandas" alone does not say that python-dateutil,
+        # deep inside, touched the registry. The nearest frame in site-packages, going up from the refused call: the
+        # standard library in between (ctypes, multiprocessing) only carries it out for that package. Nothing when the
+        # node's own code is reached first: then the traceback already shows the line.
+        # Frames: 0 where, 1 deny, 2 a checker (guard / registry), then up to the caller of the audited function.
+        frame = frame_(2)
+        own = frame.f_code.co_filename
+        while frame is not None:
+            name = frame.f_code.co_filename
+            if name == "<node code>":
+                return ""
+            if name != own and inside(name, SITE_ROOTS):
+                name = name.replace("\\", "/")
+                name = name.split("site-packages/")[-1] if "site-packages/" in name else basename(name)
+                return f" (in {name}, line {frame.f_lineno})"
+            frame = frame.f_back
+        return ""
 
-def _deny(what):
-    raise SecurityBlocked(f"VisionNodes: {what} is not allowed in a Python node{_where()}.")
+    def deny(what):
+        raise SecurityBlocked(f"VisionNodes: {what} is not allowed in a Python node{where()}.")
 
-# The Windows registry: READING the local one is allowed - libraries do it while importing (python-dateutil reads the
-# time zones, so pandas could not be imported at all otherwise). Changing it, another computer's registry, and saving
-# or loading whole hives stay refused. (The system sandbox refuses registry writes too: Low Integrity and AppContainer.)
-_REGISTRY_READ = {"winreg.EnumKey", "winreg.EnumValue", "winreg.QueryInfoKey", "winreg.QueryValue",
-                  "winreg.QueryReflectionKey", "winreg.ExpandEnvironmentStrings", "winreg.OpenKey/result",
-                  "winreg.PyHKEY.Detach"}
-# Rights a key may be opened with: KEY_READ (= KEY_EXECUTE), the 32 / 64-bit views, GENERIC_READ. Anything else
-# (KEY_SET_VALUE, KEY_CREATE_SUB_KEY, DELETE, WRITE_DAC, GENERIC_WRITE, MAXIMUM_ALLOWED...) means "to change it".
-_KEY_READ_ONLY = 0x20019 | 0x0100 | 0x0200 | 0x80000000
+    # The Windows registry: READING the local one is allowed - libraries do it while importing (python-dateutil reads the
+    # time zones, so pandas could not be imported at all otherwise). Changing it, another computer's registry, and saving
+    # or loading whole hives stay refused. (The system sandbox refuses registry writes too: Low Integrity and AppContainer.)
+    REGISTRY_READ = frozenset({"winreg.EnumKey", "winreg.EnumValue", "winreg.QueryInfoKey", "winreg.QueryValue",
+                               "winreg.QueryReflectionKey", "winreg.ExpandEnvironmentStrings", "winreg.OpenKey/result",
+                               "winreg.PyHKEY.Detach"})
+    # Rights a key may be opened with: KEY_READ (= KEY_EXECUTE), the 32 / 64-bit views, GENERIC_READ. Anything else
+    # (KEY_SET_VALUE, KEY_CREATE_SUB_KEY, DELETE, WRITE_DAC, GENERIC_WRITE, MAXIMUM_ALLOWED...) means "to change it".
+    KEY_READ_ONLY = 0x20019 | 0x0100 | 0x0200 | 0x80000000
 
-def _registry(event, args):
-    if event in _REGISTRY_READ:
-        return
-    if event == "winreg.ConnectRegistry":
-        if args and args[0] is None:  # None = this computer; a name = another one, over the network
+    def registry(event, args):
+        if event in REGISTRY_READ:
             return
-        _deny("the registry of another computer")
-    if event == "winreg.OpenKey":
-        access = args[2] if len(args) > 2 else 0x20019
-        if isinstance(access, int) and access & ~_KEY_READ_ONLY == 0:
-            return
-        _deny("opening a registry key to change it")
-    _deny(f"'{event}' (changing the registry)")
+        if event == "winreg.ConnectRegistry":
+            if args and args[0] is None:  # None = this computer; a name = another one, over the network
+                return
+            deny("the registry of another computer")
+        if event == "winreg.OpenKey":
+            access = args[2] if len_(args) > 2 else 0x20019
+            if isinstance_(access, int_) and access & ~KEY_READ_ONLY == 0:
+                return
+            deny("opening a registry key to change it")
+        deny(f"'{event}' (changing the registry)")
 
-def _guard(event, args):
-    if event.startswith("winreg."):
-        _registry(event, args)
-        return
-    if event.startswith(_BLOCKED) or event == "os.system":
-        kind = "network access" if event.startswith(("socket.", "urllib.", "http.", "ftplib.", "smtplib.", "poplib.",
-                                                     "imaplib.", "nntplib.", "telnetlib.")) else f"'{event}'"
-        _deny(kind)
-    if event == "open":
-        path, mode, flags = (list(args) + [None, None, None])[:3]
-        if isinstance(path, int):
+    def guard(event, args):
+        if event.startswith("winreg."):
+            registry(event, args)
             return
-        writing = (isinstance(mode, str) and any(c in mode for c in "wax+")) or (isinstance(flags, int) and flags & _WRITE_FLAGS)
-        if writing and not _inside(path, (_WORK,)):
-            _deny(f"writing '{os.fsdecode(path)}' (only the node's temporary folder may be written)")
-        return
-    if event in _PATH_EVENTS:
-        for value in args:
-            if isinstance(value, (str, bytes, os.PathLike)) and not _inside(value, (_WORK,)):
-                _deny(f"changing '{os.fsdecode(value)}' (only the node's temporary folder may be changed)")
-        return
-    if event == "ctypes.dlopen":
-        name = args[0] if args else None
-        if name is not None and not _inside(name, _LIB_ROOTS):
-            _deny(f"loading the native library '{name}'")
-    if event in ("ctypes.dlsym", "ctypes.dlsym/handle"):
-        # Calls through ctypes raise no audit event at all - only LOOKING UP a function does. A library loaded
-        # before the guard (ctypes keeps windll.kernel32 once something touched it) needs no new dlopen, so the
-        # lookup is where native calls are stopped: only functions of packages' own libraries (site-packages)
-        # may be looked up - never the operating system's, never Python's own C API.
-        library = args[0] if event == "ctypes.dlsym" and args else None
-        name = getattr(library, "_name", None)
-        if not (isinstance(name, str) and _inside(name, _SITE_ROOTS)):
-            _deny("calling native functions through ctypes")
-    if event == "import" and args and str(args[0]).split(".")[0] in ("cffi", "_cffi_backend"):
-        _deny(f"importing '{args[0]}' (native code)")
-    if event == "import" and len(args) > 1 and args[1] is not None and not _inside(args[1], _LIB_ROOTS):
-        # A native module (.pyd / .so) is loaded: only this event carries its file (an ordinary import has None
-        # there). From the installation or a package - fine; from anywhere else it is a native library the code
-        # brought itself (e.g. written into its own folder and loaded with ExtensionFileLoader): native code that
-        # no other check of this guard would ever see.
-        _deny(f"loading the native module '{os.fsdecode(args[1])}'")
+        if event.startswith(BLOCKED):
+            deny("network access" if event.startswith(NETWORK) else f"'{event}'")
+        if event == "open":
+            path, mode, flags = (list_(args) + [None, None, None])[:3]
+            if isinstance_(path, int_):
+                return
+            writing = (isinstance_(mode, str_) and any_(c in mode for c in "wax+")) or (isinstance_(flags, int_) and flags & WRITE_FLAGS)
+            if writing and not inside(path, WORK):
+                deny(f"writing '{text(path)}' (only the node's temporary folder may be written)")
+            return
+        if event in PATH_EVENTS:
+            for value in args:
+                if isinstance_(value, (str_, bytes_, PathLike)) and not inside(value, WORK):
+                    deny(f"changing '{text(value)}' (only the node's temporary folder may be changed)")
+            return
+        if event == "ctypes.dlopen":
+            name = args[0] if args else None
+            if name is not None and not inside(name, LIB_ROOTS):
+                deny(f"loading the native library '{name}'")
+        if event in ("ctypes.dlsym", "ctypes.dlsym/handle"):
+            # Calls through ctypes raise no audit event at all - only LOOKING UP a function does. A library loaded
+            # before the guard (ctypes keeps windll.kernel32 once something touched it) needs no new dlopen, so the
+            # lookup is where native calls are stopped: only functions of packages' own libraries (site-packages)
+            # may be looked up - never the operating system's, never Python's own C API.
+            library = args[0] if event == "ctypes.dlsym" and args else None
+            name = getattr_(library, "_name", None)
+            if not (isinstance_(name, str_) and inside(name, SITE_ROOTS)):
+                deny("calling native functions through ctypes")
+        if event == "import" and args and str_(args[0]).split(".")[0] in ("cffi", "_cffi_backend"):
+            deny(f"importing '{args[0]}' (native code)")
+        if event == "import" and len_(args) > 1 and args[1] is not None and not inside(args[1], LIB_ROOTS):
+            # A native module (.pyd / .so) is loaded: only this event carries its file (an ordinary import has None
+            # there). From the installation or a package - fine; from anywhere else it is a native library the code
+            # brought itself (e.g. written into its own folder and loaded with ExtensionFileLoader): native code that
+            # no other check of this guard would ever see.
+            deny(f"loading the native module '{text(args[1])}'")
+
+    return guard
 
 sys.dont_write_bytecode = True
 if GUARD:
-    sys.addaudithook(_guard)
+    sys.addaudithook(_make_guard())
+del _make_guard, _private_copy
 
 """";
 
