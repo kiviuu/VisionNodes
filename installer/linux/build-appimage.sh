@@ -7,6 +7,9 @@
 #
 # Result: artifacts/packages/VisionNodes-<version>-x86_64.AppImage. Uses appimagetool from $APPIMAGETOOL, or
 # downloads it. The release workflow runs the same script.
+#
+# Both downloads - the tool, and the runtime that becomes the start of every AppImage users run - are fixed releases,
+# checked against the SHA-256 GitHub lists for them. To update one, change its address and its checksum together.
 set -euo pipefail
 
 version="${1:?usage: build-appimage.sh <version>}"
@@ -54,20 +57,30 @@ cp "$root/installer/linux/visionnodes.desktop" "$appdir/usr/share/applications/"
 cp "$root/installer/linux/visionnodes-256.png" "$appdir/usr/share/icons/hicolor/256x256/apps/visionnodes.png"
 cp "$root/installer/linux/visionnodes-mime.xml" "$appdir/usr/share/mime/packages/visionnodes.xml"
 
+# fetch <file> <sha256> <address>: downloads the file unless it is there already; ends the build when it is not the
+# expected one.
+fetch() {
+    mkdir -p "$(dirname "$1")"
+    [[ -f "$1" ]] || { echo "Downloading $3..."; curl -fsSL -o "$1" "$3"; }
+    echo "$2  $1" | sha256sum --check --quiet || { rm -f "$1"; echo "Not the expected file: $3" >&2; exit 1; }
+}
+
+tools="$root/artifacts/tools"
 tool="${APPIMAGETOOL:-}"
 if [[ -z "$tool" ]]; then
-    tool="$root/artifacts/tools/appimagetool-x86_64.AppImage"
-    if [[ ! -x "$tool" ]]; then
-        echo "Downloading appimagetool..."
-        mkdir -p "$(dirname "$tool")"
-        curl -fsSL -o "$tool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-        chmod +x "$tool"
-    fi
+    tool="$tools/appimagetool-1.9.1-x86_64.AppImage"
+    fetch "$tool" ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 \
+        https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+    chmod +x "$tool"
 fi
+runtime="$tools/runtime-20251108-x86_64"
+fetch "$runtime" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d \
+    https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 
 echo "Building the AppImage..."
 # --appimage-extract-and-run: appimagetool is an AppImage itself, and build machines (CI) often have no FUSE.
-ARCH=x86_64 "$tool" --appimage-extract-and-run --no-appstream "$appdir" "$image"
+# --runtime-file: without it the tool downloads the newest runtime itself, unchecked.
+ARCH=x86_64 "$tool" --appimage-extract-and-run --no-appstream --runtime-file "$runtime" "$appdir" "$image"
 
 echo ""
 echo "AppImage: $image ($(du -h "$image" | cut -f1))"
