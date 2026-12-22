@@ -167,13 +167,14 @@ public static class GraphEvaluator
         // Every upstream node already has its up-to-date entry, so its stamp tells whether its result changed.
         InputBinding[] bindings = BindInputs(snapshot, node, cache);
 
+        string? fileStamp = FileStamp.Of(node);
         CacheEntry? existing = cache.GetEntry(node.Id);
-        if (existing is not null && existing.IsValidFor(node.Version, bindings))
+        if (existing is not null && existing.IsValidFor(node.Version, bindings, fileStamp))
         {
             return false;
         }
 
-        CacheEntry entry = Compute(snapshot, node, bindings, cache, runStarted, cancellationToken);
+        CacheEntry entry = Compute(snapshot, node, bindings, cache, runStarted, cancellationToken) with { FileStamp = fileStamp };
         cache.Replace(node.Id, entry);
         return true;
     }

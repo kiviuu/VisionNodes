@@ -128,6 +128,18 @@ public sealed class PythonNodeFactAttribute : FactAttribute
     }
 }
 
+/// <summary>The same for a [Theory].</summary>
+public sealed class PythonNodeTheoryAttribute : TheoryAttribute
+{
+    public PythonNodeTheoryAttribute()
+    {
+        if (PythonEnvironment.NodeSkipReason is { } reason)
+        {
+            Skip = reason;
+        }
+    }
+}
+
 /// <summary>A [Fact] that is skipped (with the reason) when no Python is set up - see PythonEnvironment.</summary>
 public sealed class PythonFactAttribute : FactAttribute
 {

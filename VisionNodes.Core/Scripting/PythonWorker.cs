@@ -158,6 +158,10 @@ public sealed class PythonWorker : IDisposable
         CancellationToken cancellationToken = default)
     {
         options ??= new PythonWorkerOptions();
+        if (OperatingSystem.IsWindows() && options.UseSandbox && WindowsAppContainer.IsPartlyGranted(interpreter))
+        {
+            throw new InvalidOperationException(PartlyGranted);
+        }
         string work = Path.Combine(Path.GetTempPath(), "VisionNodes", "python", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
 
@@ -221,11 +225,14 @@ public sealed class PythonWorker : IDisposable
         try
         {
             byte[] script = Encoding.UTF8.GetBytes(PythonWorkerScript.Code);
-            Span<byte> length = stackalloc byte[4];
+            byte[] length = new byte[4];
             BinaryPrimitives.WriteUInt32LittleEndian(length, (uint)script.Length);
-            worker._input.Write(length);
-            worker._input.Write(script);
-            worker._input.Flush();
+            worker.Write(() =>
+            {
+                worker._input.Write(length);
+                worker._input.Write(script);
+                worker._input.Flush();
+            });
             JsonObject ready = worker.ReadHeader(options.StartTimeout, cancellationToken, out _);
             worker.PythonVersion = ready["python"]?.GetValue<string>() ?? "";
             worker.NumpyVersion = ready["numpy"]?.GetValue<string>();
@@ -258,6 +265,11 @@ public sealed class PythonWorker : IDisposable
         return (kind, warning);
     }
 
+    /// <summary>No worker starts then (<see cref="WindowsAppContainer.IsPartlyGranted"/>): never without a sandbox instead.</summary>
+    private const string PartlyGranted =
+        "The AppContainer sandbox is allowed for a part of this Python's folders only (a new virtual environment of an allowed " +
+        "Python, for example), and Python nodes cannot run like that. Open Tools > Python nodes and press Allow the AppContainer.";
+
     /// <summary>
     /// The strongest system sandbox a worker of this interpreter gets here - and, when it is weaker than possible, why
     /// (for the warning in the app). Changes nothing: the settings window shows it before any worker runs.
@@ -273,6 +285,10 @@ public sealed class PythonWorker : IDisposable
             if (WindowsAppContainer.IsGranted(interpreter))
             {
                 return (PythonSandboxKind.AppContainer, null);
+            }
+            if (WindowsAppContainer.IsPartlyGranted(interpreter))
+            {
+                return (PythonSandboxKind.None, PartlyGranted);
             }
             return (PythonSandboxKind.LowIntegrity,
                 "Windows blocks writes to your files, but not reading them or the network (only the Python guard does): " +
@@ -322,7 +338,7 @@ public sealed class PythonWorker : IDisposable
                     inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "none" });
                     break;
                 case double number:
-                    inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "number", ["value"] = number });
+                    inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "number", ["value"] = NumberToJson(number) });
                     break;
                 case Mat mat:
                     inputSpecs.Add(new JsonObject
@@ -349,7 +365,7 @@ public sealed class PythonWorker : IDisposable
                 string => "str",
                 _ => throw new ArgumentException($"Variable '{name}': unsupported value {value.GetType().Name}.", nameof(variables))
             };
-            variableSpecs.Add(new JsonArray(name, type, JsonValue.Create(value)));
+            variableSpecs.Add(new JsonArray(name, type, value is double number ? NumberToJson(number) : JsonValue.Create(value)));
         }
         var request = new JsonObject
         {
@@ -367,7 +383,7 @@ public sealed class PythonWorker : IDisposable
         using var watch = new Timer(_ => CheckWorkDirectory(), null, 500, 500);
         try
         {
-            Send(request, arrays);
+            Write(() => Send(request, arrays));
             JsonObject response = ReadHeader(timeout ?? _options.Timeout, cancellationToken, out int blobCount);
             string printed = response["printed"]?.GetValue<string>() ?? "";
             if (response["ok"]?.GetValue<bool>() != true)
@@ -455,6 +471,41 @@ public sealed class PythonWorker : IDisposable
         }
     }
 
+    /// <summary>Writes to the worker; when it is gone, says so instead of "the pipe has been ended".</summary>
+    private void Write(Action write)
+    {
+        try
+        {
+            write();
+        }
+        catch (IOException ex)
+        {
+            _broken = true;
+            throw new InvalidOperationException(_killReason ?? $"The Python worker stopped unexpectedly.{StderrTail()}", ex);
+        }
+    }
+
+    /// <summary>A number for the protocol: NaN and the infinities as text - JSON has none, Python's float() reads these.</summary>
+    private static JsonNode NumberToJson(double value) => double.IsFinite(value)
+        ? JsonValue.Create(value)
+        : JsonValue.Create(double.IsNaN(value) ? "nan" : value > 0 ? "inf" : "-inf");
+
+    /// <summary>The same back (the worker writes Python's repr); null for anything else.</summary>
+    private static double? NumberFromJson(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+        {
+            return null;
+        }
+        if (value.TryGetValue(out double number))
+        {
+            return number;
+        }
+        return value.TryGetValue(out string? text)
+            ? text switch { "nan" => double.NaN, "inf" => double.PositiveInfinity, "-inf" => double.NegativeInfinity, _ => null }
+            : null;
+    }
+
     private void Send(JsonObject header, IReadOnlyList<Mat> arrays)
     {
         byte[] json = Encoding.UTF8.GetBytes(header.ToJsonString());
@@ -530,7 +581,7 @@ public sealed class PythonWorker : IDisposable
                         values.Add(null);
                         break;
                     case "number" when outputs[i].Type == PythonPortType.Number:
-                        values.Add(spec["value"]!.GetValue<double>());
+                        values.Add(NumberFromJson(spec["value"]) ?? throw Broken($"a value that is no number for output '{outputs[i].Name}'"));
                         break;
                     case "array" when outputs[i].Type != PythonPortType.Number:
                         values.Add(ReadArray(spec, outputs[i], ref total, cancellationToken));

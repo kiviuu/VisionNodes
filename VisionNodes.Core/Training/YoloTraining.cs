@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using VisionNodes.Core.Batch;
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Scripting;
 
@@ -203,6 +205,11 @@ public sealed record BrokenPackage(string Module, string Package, string Error);
 /// (network) and writes the run's files. What runs is the script below, written by the app - no code from a project.
 /// </para>
 /// <para>
+/// Ultralytics is never given the data set's own data.yaml: that file can hold Python code ("download: ..."), which
+/// Ultralytics runs without asking when the pictures are not where the file says. Only the class names are read from
+/// it; the run gets a data.yaml written here.
+/// </para>
+/// <para>
 /// Progress comes from Ultralytics' callbacks as lines "@@VISIONNODES@@ {json}" on standard output; everything else
 /// is its log. Cancelling ends Python and everything it started (the data loader's worker processes).
 /// </para>
@@ -251,6 +258,10 @@ public static class YoloTraining
         if (!File.Exists(Path.Combine(folder, "data.yaml")))
         {
             return $"No data set in {folder} yet: run the batch (Batch > Run) to write it, then train.";
+        }
+        if (DatasetWriter.ReadClasses(File.ReadAllText(Path.Combine(folder, "data.yaml"))) is null)
+        {
+            return $"The data.yaml in {folder} was not written by a Dataset node: run the batch (Batch > Run) to write the data set, then train.";
         }
         if (!HasImages(Path.Combine(folder, "images", "train")))
         {
@@ -425,10 +436,8 @@ public static class YoloTraining
         {
             ["mode"] = "train",
             ["model"] = options.BaseModel,
-            // Classification takes the folder itself (train/class, val/class); the others its data.yaml.
-            ["data"] = options.Task == YoloTask.Classify
-                ? Path.GetFullPath(options.DatasetFolder)
-                : Path.GetFullPath(Path.Combine(options.DatasetFolder, "data.yaml")),
+            // Classification takes the folder itself (train/class, val/class); for the others RunScriptAsync writes a data.yaml.
+            ["data"] = options.Task == YoloTask.Classify ? Path.GetFullPath(options.DatasetFolder) : null,
             ["epochs"] = options.Epochs,
             ["imgsz"] = options.ImageSize,
             ["batch"] = options.Batch,
@@ -448,7 +457,17 @@ public static class YoloTraining
             ["hsv_h"] = Math.Clamp(options.HueShift, 0, 0.5),
             ["fliplr"] = Math.Clamp(options.FlipLeftRight, 0, 1)
         };
-        return RunScriptAsync(python, config, workingFolder, progress, environment, cancellationToken);
+        string? dataYaml = null;
+        if (options.Task != YoloTask.Classify)
+        {
+            string dataset = Path.GetFullPath(options.DatasetFolder);
+            if (CheckFolder(dataset, options.Task) is { } problem)
+            {
+                return Task.FromResult(new TrainingResult(TrainingOutcome.Failed, null, null, null, problem));
+            }
+            dataYaml = DatasetWriter.DataYaml(DatasetWriter.ReadClasses(File.ReadAllText(Path.Combine(dataset, "data.yaml")))!, dataset);
+        }
+        return RunScriptAsync(python, config, workingFolder, progress, environment, cancellationToken, dataYaml);
     }
 
     /// <summary>Exports weights (e.g. the best of a cancelled run) as ONNX.</summary>
@@ -477,7 +496,8 @@ public static class YoloTraining
     }
 
     private static async Task<TrainingResult> RunScriptAsync(PythonInterpreter python, JsonObject config, string workingFolder,
-        IProgress<TrainingEvent> progress, IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken)
+        IProgress<TrainingEvent> progress, IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken,
+        string? dataYaml = null)
     {
         // The script and its settings in a temporary folder of their own: nothing of the app's lands in the run.
         string folder = Path.Combine(Path.GetTempPath(), "visionnodes-training", Guid.NewGuid().ToString("N"));
@@ -486,6 +506,12 @@ public static class YoloTraining
         string script = Path.Combine(folder, "train_yolo.py");
         string settings = Path.Combine(folder, "settings.json");
         await File.WriteAllTextAsync(script, Script, cancellationToken);
+        if (dataYaml is not null)
+        {
+            string data = Path.Combine(folder, "data.yaml");
+            await File.WriteAllTextAsync(data, dataYaml, cancellationToken);
+            config["data"] = data;
+        }
         await File.WriteAllTextAsync(settings, config.ToJsonString(), cancellationToken);
 
         string? runFolder = null, onnx = null, weights = null, error = null;
@@ -611,6 +637,7 @@ public static class YoloTraining
     /// Runs the interpreter and hands every line it prints - standard output and error - to <paramref name="line"/>.
     /// Lines end at \n or \r: progress bars redraw one line with \r. Cancelling ends Python and its child processes.
     /// </summary>
+    /// <param name="workingFolder">Null: <see cref="Programs.NeutralFolder"/>.</param>
     private static async Task<int> RunPythonAsync(PythonInterpreter python, IReadOnlyList<string> arguments, string? workingFolder,
         IReadOnlyDictionary<string, string>? environment, Action<string> line, CancellationToken cancellationToken)
     {
@@ -624,10 +651,7 @@ public static class YoloTraining
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        if (workingFolder is not null)
-        {
-            start.WorkingDirectory = workingFolder;
-        }
+        start.WorkingDirectory = workingFolder ?? Programs.NeutralFolder;
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);

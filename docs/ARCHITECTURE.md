@@ -157,9 +157,10 @@ groups are already flattened ([7](#7-groups)). A snapshot is immutable, so any n
 locks, and the editor may go on editing the live graph.
 
 **Cache.** `EvaluationCache` is the execution state, kept apart from the definition. One entry per node holds its
-outcome, its output values, and *what it was computed from*: the node's version and, per input, the upstream entry's
-stamp. An entry is reused when the version is the same and every input is wired to the same output holding the same
-result. A parameter change therefore recomputes exactly the node and what lies below it; independent branches keep
+outcome, its output values, and *what it was computed from*: the node's version, per input the upstream entry's stamp
+and, for a node that reads a file (`IFileSource`), that file's size and time. An entry is reused when the version is the
+same, every input is wired to the same output holding the same result, and the file did not change; coming back to the
+window asks for an evaluation, so an image saved in another program shows up by itself. A parameter change therefore recomputes exactly the node and what lies below it; independent branches keep
 their results. Undo rebuilds the graph from a snapshot, and `GraphSerializer.KeepUnchangedVersions` gives every node
 that did not change its old version back, so undo recomputes only what it changed.
 

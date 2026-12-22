@@ -76,6 +76,18 @@ public sealed record DatasetExport(Guid NodeId, OutputRef Image, IReadOnlyList<O
     /// <summary>The file name of an item in the data set (no extension): the same name the Output node gives it.</summary>
     public static string StemOf(BatchItem item) => Path.GetFileNameWithoutExtension(item.OutputPath);
 
+    /// <summary>
+    /// Is <paramref name="folder"/> (a full path) one of the folders whose images a run may overwrite or delete:
+    /// images/train and images/val, or for classification any class folder in train and val - also one that is not
+    /// among this run's classes.
+    /// </summary>
+    public bool ReplacesFilesIn(string folder)
+    {
+        string? splitFolder = Format == DatasetFormat.Classification ? Path.GetDirectoryName(folder) : folder;
+        string root = Format == DatasetFormat.Classification ? Folder : Path.Combine(Folder, "images");
+        return new[] { Train, Val }.Any(split => string.Equals(splitFolder, Path.Combine(root, split), StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <param name="imageClass">Classification: the folder (class) the image goes to.</param>
     public string ImagePath(BatchItem item, string? imageClass = null) => Format == DatasetFormat.Classification
         ? Path.Combine(Folder, SplitOf(item), imageClass ?? throw new ArgumentNullException(nameof(imageClass)),
@@ -500,15 +512,12 @@ public sealed class BatchPlan
             }
         }
 
-        // The data set's images must not overwrite a source image (a data set folder inside the source folder).
-        var sources = new HashSet<string>(items.Select(i => Path.GetFullPath(i.SourcePath)), StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<string?> folders = export.Format == DatasetFormat.Classification ? [.. export.ClassFolders] : [(string?)null];
-        foreach (string? folder in folders)
+        // The run replaces files in the data set's image folders - overwrites them, and deletes the same name in the
+        // other split or in another format (DatasetWriter). A source lying there would be lost.
+        if (items.FirstOrDefault(item => export.ReplacesFilesIn(Path.GetDirectoryName(Path.GetFullPath(item.SourcePath))!)) is { } inside)
         {
-            if (items.FirstOrDefault(item => sources.Contains(export.ImagePath(item, folder))) is { } clash)
-            {
-                return $"Dataset node: saving '{clash.Label}' as '{export.ImagePath(clash, folder)}' would overwrite a source image. Use another folder.";
-            }
+            return $"Dataset node: the source images are inside the data set ('{Path.GetDirectoryName(Path.GetFullPath(inside.SourcePath))}'), " +
+                   "where the run replaces and deletes files of the same names. Use another folder for the data set.";
         }
         dataset = export;
         return null;

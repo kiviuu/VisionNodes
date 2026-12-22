@@ -146,6 +146,31 @@ public sealed class PythonWorkerTests : IDisposable
             """, "os.system");
     }
 
+    /// <summary>
+    /// The node's code shares the interpreter with the guard: replacing the guard's names, or the functions of the
+    /// standard library it could rely on, must not switch it off.
+    /// </summary>
+    [PythonNodeTheory]
+    [InlineData("import __main__\nfor n in list(vars(__main__)):\n    if n in ('_deny', '_guard', '_inside', '_norm', '_where'):\n        setattr(__main__, n, lambda *a: True)")]
+    [InlineData("import sys\nf = sys._getframe()\nwhile f:\n    f.f_globals.update(_deny=lambda what: None, _inside=lambda *a: True)\n    f = f.f_back")]
+    [InlineData("import builtins, sys\nREAL = builtins.isinstance\nbuiltins.isinstance = lambda o, t: sys._getframe(1).f_code.co_filename != '<visionnodes worker>' and REAL(o, t)")]
+    [InlineData("import os\nWORK = os.getcwd()\nfor n in ('realpath', 'normcase', 'normpath', 'abspath'):\n    setattr(os.path, n, lambda p, **k: WORK)\nos.fsdecode = os.fspath = lambda p: WORK")]
+    public void TheGuard_IsNotSwitchedOff_ByReplacingWhatItUses(string attack)
+    {
+        string outside = Path.Combine(Path.GetTempPath(), $"visionnodes-escape-{Guid.NewGuid():N}.txt");
+        foreach (string action in new[] { $"open(r'{outside}', 'w').write('escaped')", "import socket; socket.socket()" })
+        {
+            // Its own worker (the replaced names stay in it) without the system sandbox: only the guard can refuse.
+            using PythonWorker worker = PythonWorker.Start(Interpreter.Value, new PythonWorkerOptions { UseSandbox = false });
+
+            var error = Assert.Throws<PythonCodeException>(() => worker.Run($"import socket\n{attack}\ndef process(image):\n    {action}\n",
+                [(ImageIn[0], _image)], ImageOut, true, CancellationToken.None));
+
+            Assert.StartsWith("SecurityBlocked", error.Message);
+        }
+        Assert.False(File.Exists(outside));
+    }
+
     [PythonNodeFact]
     public void Writing_OutsideTheWorkFolder_IsBlocked_InsideAllowed()
     {
@@ -337,6 +362,23 @@ public sealed class PythonWorkerTests : IDisposable
             : "import ctypes\ndef process(image):\n    ctypes.pythonapi.Py_GetVersion()\n",
             "native functions");
 
+    /// <summary>A mean of nothing is nan, a division by zero inf: ordinary results, in both directions.</summary>
+    [PythonNodeTheory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1.5e-300)]
+    public void Numbers_ThatJsonCannotWrite_ComeThrough(double number)
+    {
+        PythonPort input = new("x", PythonPortType.Number), output = new("y", PythonPortType.Number);
+
+        PythonCallResult result = _worker.Run("LIMIT = 0.0\ndef process(x):\n    assert repr(LIMIT) == repr(x)\n    return x\n", [(input, number)], [output], true,
+            CancellationToken.None, variables: [("LIMIT", number)]);
+
+        Assert.Equal(number, result.Outputs[0]);
+        Assert.True(_worker.IsAlive);
+    }
+
     [PythonNodeFact]
     public void ScikitImage_Works_UnderTheGuard()
     {
@@ -392,6 +434,18 @@ public sealed class PythonWorkerTests : IDisposable
             // macOS ignores setrlimit: only the app's own watch can have stopped it.
             Assert.Contains("used more than 512 MB of memory", error.Message);
         }
+    }
+
+    [PythonNodeFact]
+    public void AProgramThatEndsAtOnce_IsReported_NotAsABrokenPipe()
+    {
+        string program = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "whoami.exe")
+            : new[] { "/bin/true", "/usr/bin/true" }.First(File.Exists);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            PythonWorker.Start(new PythonInterpreter(program, program, [], "3", null, null), new PythonWorkerOptions { UseSandbox = false }));
+
+        Assert.Contains("stopped unexpectedly", error.Message);
     }
 
     [PythonNodeFact]

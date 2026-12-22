@@ -1,3 +1,4 @@
+using VisionNodes.Core.IO;
 using VisionNodes.Core.Nodes.IO;
 using VisionNodes.Core.Scripting;
 using VisionNodes.Core.Tests.Export;
@@ -171,6 +172,8 @@ public sealed class YoloTrainingTests : IDisposable
 
                 def train(self, **arguments):
                     print("Ultralytics (stand-in) training", arguments["data"])
+                    if os.path.isfile(arguments["data"]):
+                        print("yaml", json.dumps(pathlib.Path(arguments["data"]).read_text(encoding="utf-8")))
                     advanced = {k: arguments[k] for k in ("optimizer", "lr0", "cos_lr", "hsv_h", "fliplr") if k in arguments}
                     print("settings", json.dumps(advanced, sort_keys=True))
                     self.trainer = _Trainer(arguments)
@@ -260,8 +263,60 @@ public sealed class YoloTrainingTests : IDisposable
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.StartsWith("  3/3  0G", StringComparison.Ordinal));
         Assert.DoesNotContain(events.All.OfType<TrainingLog>(), l => l.Line.Contains('\u001b') || l.Line.Contains("@@VISIONNODES@@"));
         Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains("opset=12 imgsz=320"));
-        // The settings reached Ultralytics: the data set's data.yaml.
-        Assert.Contains(events.All.OfType<TrainingLog>(), l => l.Line.Contains(Path.Combine(_folder, "dataset", "data.yaml")));
+        Assert.Equal(["path: '" + Path.Combine(_folder, "dataset") + "'", "train: images/train", "val: images/val", "names:", "  0: 'fire'"],
+            YamlGiven(events));
+    }
+
+    /// <summary>The data.yaml the stand-in was given, without comments.</summary>
+    private static string[] YamlGiven(Events events)
+    {
+        string line = Assert.Single(events.All.OfType<TrainingLog>(), l => l.Line.StartsWith("yaml ", StringComparison.Ordinal)).Line;
+        return System.Text.Json.JsonSerializer.Deserialize<string>(line["yaml ".Length..])!
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !l.StartsWith('#')).ToArray();
+    }
+
+    /// <summary>"download" in a data.yaml is Python code that Ultralytics runs: it must not get there.</summary>
+    [PythonFact]
+    public async Task ADataYamlWithCode_GivesOnlyItsClassNames()
+    {
+        YoloTrainingOptions options = Options();
+        File.WriteAllText(Path.Combine(options.DatasetFolder, "data.yaml"),
+            "path: missing\ntrain: images/train\nval: images/val\nnames:\n  0: 'fire'\n  1: 'it''s smoke'\ndownload: print('code')\n");
+        var events = new Events();
+
+        TrainingResult result = await YoloTraining.TrainAsync(Python(), options, Path.Combine(_folder, "work"), events,
+            CancellationToken.None, FakeUltralytics());
+
+        Assert.True(result.Outcome == TrainingOutcome.Succeeded, result.Error);
+        string[] yaml = YamlGiven(events);
+        Assert.Contains("  1: 'it''s smoke'", yaml);
+        Assert.DoesNotContain(yaml, l => l.Contains("download") || l.Contains("missing"));
+    }
+
+    [Theory]
+    [InlineData("names: [fire, smoke]\n")]
+    [InlineData("names:\n  0: fire\n")]
+    [InlineData("names:\n  0: 'fire'\n  2: 'smoke'\n")]
+    [InlineData("names:\ndownload: print('code')\n")]
+    public void ADataYamlFromElsewhere_IsRefused(string yaml)
+    {
+        string dataset = Dataset();
+        File.WriteAllText(Path.Combine(dataset, "data.yaml"), yaml);
+
+        Assert.Contains("not written by a Dataset node", YoloTraining.CheckFolder(dataset));
+    }
+
+    /// <summary>"python -c" and "python -m" import from the working folder: it must not be the app's current one.</summary>
+    [PythonFact]
+    public async Task TheCheckAndPip_RunInANeutralFolder()
+    {
+        Dictionary<string, string> environment = FakeUltralytics();
+        File.WriteAllText(Path.Combine(_folder, "fake-packages", "ultralytics", "__init__.py"), "import os\n__version__ = os.getcwd()\n");
+
+        UltralyticsCheck check = await YoloTraining.CheckUltralyticsAsync(Python(), CancellationToken.None, environment);
+
+        Assert.Equal(Programs.NeutralFolder, check.Version, ignoreCase: true);
+        Assert.Equal(Programs.NeutralFolder, PythonPackages.PipStart(Python(), ["-m", "pip", "--version"]).WorkingDirectory);
     }
 
     [PythonFact]

@@ -104,7 +104,7 @@ public sealed record SourceItem
 /// </remarks>
 [Node("io.ground-truth", "Ground truth", Category = "Input/Output",
     Description = "The true objects of the current image, from a folder of files named like the images - to measure the pipeline.")]
-public sealed class GroundTruthNode : Node
+public sealed class GroundTruthNode : Node, IFileSource
 {
     public const string LabelsPort = "labels";
     public const string MaskPort = "mask";
@@ -227,6 +227,8 @@ public sealed class GroundTruthNode : Node
         .Replace("{name}", Path.GetFileNameWithoutExtension(sourcePath), StringComparison.Ordinal)
         .Replace("{ext}", Path.GetExtension(sourcePath).TrimStart('.'), StringComparison.Ordinal)
         .Replace("{frame}", frame?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", StringComparison.Ordinal);
+
+    public string? GetFileStamp() => Item is { } item ? FileStamp.Of(FindFile(item)) : null;
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {

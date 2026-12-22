@@ -6,7 +6,7 @@ namespace VisionNodes.Core.Nodes.IO;
 
 /// <summary>Reads an image file from disk.</summary>
 [Node("io.load-image", "Load image", Category = "Input/Output", Description = "Reads an image file (PNG, JPEG, BMP, TIFF, ...).")]
-public sealed class LoadImageNode : Node
+public sealed class LoadImageNode : Node, IFileSource
 {
     public const string OutputPort = "out";
 
@@ -32,6 +32,8 @@ public sealed class LoadImageNode : Node
         set => SetParameter(ref _deepImages, value);
     }
     private DeepImageConversion _deepImages = DeepImageConversion.Stretch;
+
+    public string? GetFileStamp() => FileStamp.Of(FilePath);
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {

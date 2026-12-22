@@ -253,7 +253,6 @@ public partial class MainViewModel : ViewModelBase
     /// </summary>
     public async Task OpenFromCommandLineAsync(string path)
     {
-        path = Path.GetFullPath(path); // relative to the folder the app was started in
         if (!File.Exists(path))
         {
             Editor.StatusText = $"{Path.GetFileName(path)} does not exist ({path}).";

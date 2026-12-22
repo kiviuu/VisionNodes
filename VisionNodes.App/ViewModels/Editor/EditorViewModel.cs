@@ -1397,6 +1397,12 @@ public partial class EditorViewModel : ViewModelBase
     /// <summary>Like <see cref="RequestRefresh"/>, for a new camera frame only (thumbnails and profile may wait).</summary>
     private void RequestLiveFrameRefresh() => QueueRefresh(liveFrame: true);
 
+    /// <summary>
+    /// The user is back in the window, perhaps from editing an image in another program: an evaluation, in which only
+    /// nodes whose file changed compute again (<see cref="IFileSource"/>).
+    /// </summary>
+    public void CheckFiles() => RequestRefresh();
+
     private void QueueRefresh(bool liveFrame)
     {
         if (_refreshQueued)

@@ -155,6 +155,10 @@ internal sealed record CacheEntry
 
     public required InputBinding[] Inputs { get; init; }
 
+    /// <summary>The file the node read (<see cref="FileStamp"/>), looked at BEFORE it was read: a change during the
+    /// reading then makes the entry outdated, never a stale one valid.</summary>
+    public string? FileStamp { get; init; }
+
     /// <summary>Changes every time the node is recomputed, so downstream nodes can tell.</summary>
     public required long Stamp { get; init; }
 
@@ -180,10 +184,11 @@ internal sealed record CacheEntry
 
     /// <summary>
     /// The entry is still valid when the node's parameters did not change AND every input is
-    /// connected to the same port AND that port still holds the same result (same stamp).
+    /// connected to the same port AND that port still holds the same result (same stamp) AND the file it read, if any,
+    /// is still the same.
     /// </summary>
-    public bool IsValidFor(long nodeVersion, InputBinding[] inputs) =>
-        NodeVersion == nodeVersion && Inputs.AsSpan().SequenceEqual(inputs);
+    public bool IsValidFor(long nodeVersion, InputBinding[] inputs, string? fileStamp) =>
+        NodeVersion == nodeVersion && Inputs.AsSpan().SequenceEqual(inputs) && FileStamp == fileStamp;
 
     public void DisposeOutputs()
     {

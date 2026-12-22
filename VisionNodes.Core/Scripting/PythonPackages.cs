@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using VisionNodes.Core.IO;
 
 namespace VisionNodes.Core.Scripting;
 
@@ -117,11 +118,12 @@ public static partial class PythonPackages
         return exit != 0 ? exit : await RunPipAsync(python, steps[1], output, cancellationToken);
     }
 
-    private static async Task<int> RunPipAsync(PythonInterpreter python, IReadOnlyList<string> arguments, IProgress<string> output,
-        CancellationToken cancellationToken)
+    /// <summary>How pip is started: with "-m" Python imports from the working folder, so that is a neutral one.</summary>
+    public static ProcessStartInfo PipStart(PythonInterpreter python, IReadOnlyList<string> arguments)
     {
         var start = new ProcessStartInfo(python.Executable)
         {
+            WorkingDirectory = Programs.NeutralFolder,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true, // pip must never wait for an answer: its input is closed at once
@@ -134,8 +136,13 @@ public static partial class PythonPackages
         }
         start.Environment["PYTHONIOENCODING"] = "utf-8"; // package names and paths with any characters
         start.Environment["PIP_NO_INPUT"] = "1";
+        return start;
+    }
 
-        using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
+    private static async Task<int> RunPipAsync(PythonInterpreter python, IReadOnlyList<string> arguments, IProgress<string> output,
+        CancellationToken cancellationToken)
+    {
+        using var process = new Process { StartInfo = PipStart(python, arguments), EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => Report(e.Data);
         process.ErrorDataReceived += (_, e) => Report(e.Data);
         try

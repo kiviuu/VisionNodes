@@ -44,7 +44,7 @@ internal sealed record VideoFrame(Mat Image, int Frame, double Time) : IDisposab
 /// </remarks>
 [Node("io.video", "Video", Category = "Input/Output",
     Description = "Frames of a video file: the editor shows one, a batch run processes every n-th frame.")]
-public sealed class VideoNode : Node
+public sealed class VideoNode : Node, IFileSource
 {
     public const string OutputPort = "out";
     public const string FramePort = "frame";
@@ -139,6 +139,8 @@ public sealed class VideoNode : Node
 
     private string RequirePath() =>
         string.IsNullOrWhiteSpace(FilePath) ? throw new InvalidOperationException("No video selected.") : FilePath;
+
+    public string? GetFileStamp() => BatchFrame is null ? FileStamp.Of(FilePath) : null;
 
     protected internal override void Evaluate(NodeInputs inputs, NodeOutputs outputs, CancellationToken cancellationToken)
     {
