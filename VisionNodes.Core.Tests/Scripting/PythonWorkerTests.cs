@@ -362,6 +362,23 @@ public sealed class PythonWorkerTests : IDisposable
                     pass
             """));
         Assert.False(_worker.IsAlive); // killed - the pool starts a new one
+    /// <summary>A mean of nothing is nan, a division by zero inf: ordinary results, in both directions.</summary>
+    [PythonNodeTheory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1.5e-300)]
+    public void Numbers_ThatJsonCannotWrite_ComeThrough(double number)
+    {
+        PythonPort input = new("x", PythonPortType.Number), output = new("y", PythonPortType.Number);
+
+        PythonCallResult result = _worker.Run("LIMIT = 0.0\ndef process(x):\n    assert repr(LIMIT) == repr(x)\n    return x\n", [(input, number)], [output], true,
+            CancellationToken.None, variables: [("LIMIT", number)]);
+
+        Assert.Equal(number, result.Outputs[0]);
+        Assert.True(_worker.IsAlive);
+    }
+
     }
 
     [PythonNodeFact]

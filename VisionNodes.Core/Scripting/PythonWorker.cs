@@ -322,7 +322,7 @@ public sealed class PythonWorker : IDisposable
                     inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "none" });
                     break;
                 case double number:
-                    inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "number", ["value"] = number });
+                    inputSpecs.Add(new JsonObject { ["name"] = port.Name, ["type"] = port.Type.ToString(), ["kind"] = "number", ["value"] = NumberToJson(number) });
                     break;
                 case Mat mat:
                     inputSpecs.Add(new JsonObject
@@ -349,7 +349,7 @@ public sealed class PythonWorker : IDisposable
                 string => "str",
                 _ => throw new ArgumentException($"Variable '{name}': unsupported value {value.GetType().Name}.", nameof(variables))
             };
-            variableSpecs.Add(new JsonArray(name, type, JsonValue.Create(value)));
+            variableSpecs.Add(new JsonArray(name, type, value is double number ? NumberToJson(number) : JsonValue.Create(value)));
         }
         var request = new JsonObject
         {
@@ -471,6 +471,27 @@ public sealed class PythonWorker : IDisposable
                 BinaryPrimitives.WriteUInt64LittleEndian(length, (ulong)bytes.Length);
                 _input.Write(length);
                 _input.Write(bytes);
+    /// <summary>A number for the protocol: NaN and the infinities as text - JSON has none, Python's float() reads these.</summary>
+    private static JsonNode NumberToJson(double value) => double.IsFinite(value)
+        ? JsonValue.Create(value)
+        : JsonValue.Create(double.IsNaN(value) ? "nan" : value > 0 ? "inf" : "-inf");
+
+    /// <summary>The same back (the worker writes Python's repr); null for anything else.</summary>
+    private static double? NumberFromJson(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+        {
+            return null;
+        }
+        if (value.TryGetValue(out double number))
+        {
+            return number;
+        }
+        return value.TryGetValue(out string? text)
+            ? text switch { "nan" => double.NaN, "inf" => double.PositiveInfinity, "-inf" => double.NegativeInfinity, _ => null }
+            : null;
+    }
+
             }
             finally
             {
@@ -530,7 +551,7 @@ public sealed class PythonWorker : IDisposable
                         values.Add(null);
                         break;
                     case "number" when outputs[i].Type == PythonPortType.Number:
-                        values.Add(spec["value"]!.GetValue<double>());
+                        values.Add(NumberFromJson(spec["value"]) ?? throw Broken($"a value that is no number for output '{outputs[i].Name}'"));
                         break;
                     case "array" when outputs[i].Type != PythonPortType.Number:
                         values.Add(ReadArray(spec, outputs[i], ref total, cancellationToken));

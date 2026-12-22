@@ -356,7 +356,8 @@ def _from_python(value, spec, rgb):
     if value is None:
         return {"kind": "none"}, None
     if isinstance(value, float):
-        return {"kind": "number", "value": value}, None
+        # JSON has no nan / inf (json.dumps would write them all the same, as no other reader accepts): as text.
+        return {"kind": "number", "value": value if np.isfinite(value) else repr(value)}, None
     return {"kind": "array", "dtype": value.dtype.str, "shape": list(value.shape)}, value.tobytes()
 
 def _run(header, blobs, printed):
